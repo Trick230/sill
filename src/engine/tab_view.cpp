@@ -116,7 +116,9 @@ void TabView::Subscribe() {
             if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
             UINT key = 0;
             args->get_VirtualKey(&key);
-            if (delegate_->OnViewKey(key)) args->put_Handled(TRUE);
+            COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
+            args->get_PhysicalKeyStatus(&status);
+            if (delegate_->OnViewKey(key, status.WasKeyDown != FALSE)) args->put_Handled(TRUE);
           })
           .get(),
       &token);

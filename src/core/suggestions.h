@@ -1,4 +1,4 @@
-// What the field offers while the user types, from the pages visited.
+// What the field offers while the user types, from the pages visited and kept.
 #pragma once
 
 #include <cstdint>
@@ -17,7 +17,8 @@ struct Suggestion {
 
 class SuggestionSource {
  public:
-  SuggestionSource(const std::vector<Visit>& visits, int64_t now);
+  SuggestionSource(const std::vector<Visit>& visits, const std::vector<Visit>& bookmarks,
+                   int64_t now);
 
   // The best ones first. Every word of the text has to be in the address or the title.
   std::vector<Suggestion> Find(std::wstring_view text, size_t limit) const;

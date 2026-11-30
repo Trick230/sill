@@ -5,16 +5,18 @@
 
 namespace sill {
 
-enum class InternalPage { kNone, kHistory, kDownloads, kSettings };
+enum class InternalPage { kNone, kHistory, kDownloads, kSettings, kBookmarks };
 
 inline constexpr wchar_t kHistoryUrl[] = L"sill:history";
 inline constexpr wchar_t kDownloadsUrl[] = L"sill:downloads";
 inline constexpr wchar_t kSettingsUrl[] = L"sill:settings";
+inline constexpr wchar_t kBookmarksUrl[] = L"sill:bookmarks";
 
 constexpr InternalPage InternalPageOf(std::wstring_view url) {
   if (url == kHistoryUrl) return InternalPage::kHistory;
   if (url == kDownloadsUrl) return InternalPage::kDownloads;
   if (url == kSettingsUrl) return InternalPage::kSettings;
+  if (url == kBookmarksUrl) return InternalPage::kBookmarks;
   return InternalPage::kNone;
 }
 
@@ -29,6 +31,8 @@ constexpr const wchar_t* TitleOf(InternalPage page) {
       return L"Downloads";
     case InternalPage::kSettings:
       return L"Settings";
+    case InternalPage::kBookmarks:
+      return L"Bookmarks";
     default:
       return L"";
   }

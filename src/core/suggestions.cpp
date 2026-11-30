@@ -12,6 +12,7 @@ namespace {
 
 constexpr int64_t kDay = 24 * 60 * 60;
 constexpr int kMaxCount = 20;
+constexpr int kBookmarkWeight = 20;
 
 // Without what nobody types.
 std::wstring Bare(std::wstring_view url) {
@@ -31,10 +32,12 @@ bool StartsAWord(std::wstring_view text, std::wstring_view word) {
 
 }  // namespace
 
-SuggestionSource::SuggestionSource(const std::vector<Visit>& visits, int64_t now) {
+SuggestionSource::SuggestionSource(const std::vector<Visit>& visits,
+                                   const std::vector<Visit>& bookmarks, int64_t now) {
   struct Seen {
     int count = 0;
     const Visit* last = nullptr;
+    bool kept = false;
   };
   std::map<std::wstring_view, Seen> seen;
   for (const Visit& visit : visits) {
@@ -42,16 +45,22 @@ SuggestionSource::SuggestionSource(const std::vector<Visit>& visits, int64_t now
     ++s.count;
     if (!s.last || visit.time >= s.last->time) s.last = &visit;
   }
+  for (const Visit& page : bookmarks) {
+    Seen& s = seen[page.url];
+    s.kept = true;
+    if (!s.last) s.last = &page;
+  }
   places_.reserve(seen.size());
   for (const auto& [url, s] : seen) {
     const int64_t age = now - s.last->time;
     const int fresh = age < kDay ? 10 : age < 7 * kDay ? 6 : age < 30 * kDay ? 3 : 0;
-    places_.push_back({.url = std::wstring(url),
-                       .title = s.last->title,
-                       .address = Bare(url),
-                       .words = LowerCase(s.last->title),
-                       .weight = std::min(s.count, kMaxCount) + fresh,
-                       .last = s.last->time});
+    places_.push_back(
+        {.url = std::wstring(url),
+         .title = s.last->title,
+         .address = Bare(url),
+         .words = LowerCase(s.last->title),
+         .weight = std::min(s.count, kMaxCount) + fresh + (s.kept ? kBookmarkWeight : 0),
+         .last = s.last->time});
   }
 }
 

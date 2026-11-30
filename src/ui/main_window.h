@@ -36,6 +36,8 @@ enum class Command {
   kHistory,
   kDownloads,
   kSettings,
+  kBookmarks,
+  kToggleBookmark,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -49,6 +51,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
+    std::function<bool(const std::wstring& url)> is_bookmarked;
     std::function<void()> on_field_closed;
     // Extra messages, used by the end-to-end tests. True when handled.
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
@@ -69,12 +72,13 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void SetDispatching(bool dispatching) { dispatching_ = dispatching; }
 
   // Runs a shortcut later. True when the key is one.
-  bool HandleKey(UINT virtual_key);
+  bool HandleKey(UINT virtual_key, bool repeated);
   void ShowField();
   void HideField();
   void SetAppearance(const Appearance& look);
   void ShowPanel(PanelPage page, bool fresh);
   void HidePanel() { panel_.Clear(); }
+  void OnBookmarksChanged() { InvalidateSidebar(); }
   void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
   bool field_visible() const { return field_.visible(); }
 
@@ -84,7 +88,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnTabClosing(TabId id) override;
 
   // TabHostDelegate
-  bool OnHostKey(UINT virtual_key) override { return HandleKey(virtual_key); }
+  bool OnHostKey(UINT virtual_key, bool repeated) override {
+    return HandleKey(virtual_key, repeated);
+  }
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
   void OnHostLoading(TabId id, bool loading) override;

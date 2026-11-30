@@ -36,7 +36,7 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; SelectTab = 14 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; SelectTab = 16 }
 $qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
@@ -408,6 +408,19 @@ try {
   Start-Sill
   [void](Wait-For { (Get-State Status) -eq 2 })
   Test-That 'a visit is written down' (Wait-For { (Test-Path "$data\history.txt") -and (Get-Content "$data\history.txt" -Raw).Contains("$url/plain`tplain") } 8)
+  $marks = { if (Test-Path "$data\bookmarks.txt") { [IO.File]::ReadAllText("$data\bookmarks.txt") } else { '' } }
+  Send-Command $cmd.ToggleBookmark
+  Test-That 'a page is kept as a bookmark' ((& $marks).Contains("$url/plain`tplain"))
+  Save-Shot 'star'
+  Send-Command $cmd.Bookmarks
+  Test-That 'the bookmarks open in a tab' (Wait-For { (Get-State Status) -eq 5 } 3)
+  Start-Sleep -Milliseconds 600; Save-Shot 'bookmarks'
+  Send-Command $cmd.ToggleBookmark
+  Test-That 'a page of Sill is not kept' (-not (& $marks).Contains('sill:'))
+  Send-Command $cmd.CloseTab
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Send-Command $cmd.ToggleBookmark
+  Test-That 'and no longer when asked again' ((& $marks) -eq '')
   $save = 'void (() => { const a = document.createElement("a"); a.href = "/echo"; a.download = "got.txt"; document.body.append(a); a.click() })()'
   [IO.File]::WriteAllText("$work\dl\got.txt", 'there before')
   [void](Invoke-Page $port "$url/plain" $save $true)

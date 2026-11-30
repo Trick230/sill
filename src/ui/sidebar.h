@@ -29,9 +29,11 @@ struct SidebarHit {
     kForward,
     kReload,
     kAddress,
+    kStar,
     kNewTab,
     kHistory,
     kDownloads,
+    kBookmarks,
     kSettings,
     kTab,
     kTabClose,
@@ -57,6 +59,9 @@ class Sidebar {
   void SetAddressNote(std::function<std::wstring(const Tab&)> note) { note_ = std::move(note); }
   void SetNavigation(std::function<Navigation()> navigation) {
     navigation_ = std::move(navigation);
+  }
+  void SetBookmarked(std::function<bool(const std::wstring& url)> bookmarked) {
+    bookmarked_ = std::move(bookmarked);
   }
   void SetDivider(bool divider) { divider_ = divider; }
   void SetEditing(bool editing) { editing_ = editing; }
@@ -111,6 +116,8 @@ class Sidebar {
   static constexpr size_t kKinds = static_cast<size_t>(SidebarHit::Kind::kTabClose) + 1;
 
   RECT NavigationRect(int from_left) const;
+  RECT StarRect() const;  // in the address
+  bool HasStar() const;
   RECT CaptionButtonRect(int from_right) const;
   RECT FooterRect(int from_left) const;
   RECT ListRect() const;
@@ -136,6 +143,7 @@ class Sidebar {
   IconCache& icons_;
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
+  std::function<bool(const std::wstring& url)> bookmarked_;
   UINT dpi_ = 96;
   int left_ = 0;
   int width_ = 232;

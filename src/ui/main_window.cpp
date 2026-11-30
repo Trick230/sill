@@ -151,6 +151,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
+  sidebar_.SetBookmarked(callbacks_.is_bookmarked);
   sidebar_.SetNavigation([this] {
     return Sidebar::Navigation{.back = host_.CanGoBack(),
                                .forward = host_.CanGoForward(),
@@ -403,7 +404,7 @@ void MainWindow::OnHostFullscreen(bool on) {
   Layout();
 }
 
-bool MainWindow::HandleKey(UINT key) {
+bool MainWindow::HandleKey(UINT key, bool repeated) {
   const bool control = GetKeyState(VK_CONTROL) < 0;
   const bool shift = GetKeyState(VK_SHIFT) < 0;
   if (GetKeyState(VK_MENU) < 0) return false;
@@ -418,6 +419,11 @@ bool MainWindow::HandleKey(UINT key) {
     command = Command::kCloseTab;
   } else if (control && !shift && key == 'H') {
     command = Command::kHistory;
+  } else if (control && !shift && key == 'D') {
+    if (repeated) return true;  // held down: it would come and go
+    command = Command::kToggleBookmark;
+  } else if (control && shift && key == 'O') {
+    command = Command::kBookmarks;
   } else if (control && !shift && key == 'J') {
     command = Command::kDownloads;
   } else if (control && !shift && key == VK_OEM_COMMA) {
@@ -550,6 +556,12 @@ void MainWindow::OnClick(POINT point, bool middle) {
       break;
     case Kind::kSettings:
       callbacks_.on_command(Command::kSettings);
+      break;
+    case Kind::kBookmarks:
+      callbacks_.on_command(Command::kBookmarks);
+      break;
+    case Kind::kStar:
+      callbacks_.on_command(Command::kToggleBookmark);
       break;
     case Kind::kAddress:
       ShowField();
@@ -755,7 +767,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       if (lparam == 0 && callbacks_.on_command) callbacks_.on_command(static_cast<Command>(wparam));
       return 0;
     case WM_KEYDOWN:
-      if (HandleKey(static_cast<UINT>(wparam))) return 0;
+      if (HandleKey(static_cast<UINT>(wparam), (HIWORD(lparam) & KF_REPEAT) != 0)) return 0;
       if (panel_visible()) {
         // Held down, Enter would also confirm what it asked.
         const bool again = (lparam & (1 << 30)) != 0;

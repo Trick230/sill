@@ -69,6 +69,7 @@ constexpr CategoryLook kCategories[] = {
 constexpr size_t kMaxRows = 3'000;
 constexpr size_t kMaxSuggestionBytes = 2 << 20;  // of the end of the history
 constexpr uint64_t kConfirmMs = 700;
+constexpr int64_t kNewBookmarkSeconds = 30;
 
 constexpr int64_t kBudgets[] = {400, 600, 900, 1'500, 3'000};
 constexpr int64_t kMinutesToSuspend[] = {1, 2, 5, 15};
@@ -166,8 +167,26 @@ std::wstring StateText(const Download& d, bool exists) {
 
 }  // namespace
 
-Pages::Pages(Settings& settings, Downloads& downloads, std::wstring history_path)
-    : settings_(settings), downloads_(downloads), history_path_(std::move(history_path)) {}
+Pages::Pages(Settings& settings, Downloads& downloads, std::wstring history_path,
+             std::wstring bookmarks_path)
+    : settings_(settings),
+      downloads_(downloads),
+      history_path_(std::move(history_path)),
+      bookmarks_path_(std::move(bookmarks_path)) {
+  const bool exists = FileExists(bookmarks_path_);
+  const auto data = ReadWholeFile(bookmarks_path_);
+  bookmarks_read_ = data || !exists;
+  if (!bookmarks_read_) return;
+  if (data) bookmarks_ = Bookmarks::Decode(*data);
+  if (!bookmarks_.items().empty() || (data && data->empty())) return;
+  // Lost or damaged. What could not be understood is kept: the next save must not destroy it.
+  if (exists) {
+    CopyFileW(bookmarks_path_.c_str(), (bookmarks_path_ + L".unreadable").c_str(), FALSE);
+  }
+  if (const auto before = ReadWholeFile(bookmarks_path_ + L".bak")) {
+    bookmarks_ = Bookmarks::Decode(*before);
+  }
+}
 
 void Pages::Show(InternalPage page) {
   page_ = page;
@@ -186,6 +205,10 @@ void Pages::Refresh(bool fresh) {
   switch (page_) {
     case InternalPage::kHistory:
       page.rows = HistoryRows();
+      page.search = L"Type to search";
+      break;
+    case InternalPage::kBookmarks:
+      page.rows = BookmarkRows();
       page.search = L"Type to search";
       break;
     case InternalPage::kDownloads:
@@ -227,6 +250,8 @@ void Pages::OnAction(size_t row, int action) {
   if (action != asked_) asked_ = 0;
   if (page_ == InternalPage::kHistory) {
     OnHistoryAction(target, action);
+  } else if (page_ == InternalPage::kBookmarks) {
+    OnBookmarkAction(target, action);
   } else if (page_ == InternalPage::kDownloads) {
     OnDownloadAction(target, action);
   } else if (page_ == InternalPage::kSettings) {
@@ -237,7 +262,7 @@ void Pages::OnAction(size_t row, int action) {
 void Pages::OnQuery(const std::wstring& query) {
   query_ = query;
   note_.clear();
-  if (page_ == InternalPage::kHistory || page_ == InternalPage::kSettings) Refresh(false);
+  if (page_ != InternalPage::kNone && page_ != InternalPage::kDownloads) Refresh(false);
 }
 
 void Pages::OnDownloadsChanged() {
@@ -262,6 +287,13 @@ void Pages::WriteHistory(const std::vector<Visit>& visits) {
 }
 
 void Pages::Record(const std::wstring& url, const std::wstring& title) {
+  // Kept while it was loading, under the title of the page before.
+  const auto& kept = bookmarks_.items();
+  const auto mark = std::ranges::find(kept, url, &Visit::url);
+  if (mark != kept.end() && UnixNow() - mark->time < kNewBookmarkSeconds) {
+    Bookmarks changed = bookmarks_;
+    if (changed.Retitle(url, title)) SaveBookmarks(std::move(changed));
+  }
   if (settings_.history_days == 0 || !IsWorthKeeping(url)) return;
   AppendFile(history_path_, EncodeVisit({UnixNow(), url, title}));
 }
@@ -276,15 +308,16 @@ void Pages::TidyHistoryFile() {
 }
 
 std::vector<Suggestion> Pages::Suggest(const std::wstring& text) {
-  if (settings_.history_days == 0 || text.empty()) return {};
+  if (text.empty()) return {};
   if (!suggestions_) {
-    const std::string data = ReadWholeFile(history_path_).value_or("");
+    const std::string data =
+        settings_.history_days == 0 ? "" : ReadWholeFile(history_path_).value_or("");
     std::string_view recent = data;
     if (recent.size() > kMaxSuggestionBytes) {
       recent.remove_prefix(recent.size() - kMaxSuggestionBytes);
       recent.remove_prefix(std::min(recent.find('\n'), recent.size() - 1) + 1);
     }
-    suggestions_.emplace(DecodeHistory(recent), UnixNow());
+    suggestions_.emplace(DecodeHistory(recent), bookmarks_.items(), UnixNow());
   }
   return suggestions_->Find(text, SuggestionList::kMaxRows);
 }
@@ -369,6 +402,68 @@ void Pages::OnHistoryAction(const Target& target, int action) {
     WriteHistory({});
     visits_.reset();
   }
+  Refresh(false);
+}
+
+// Bookmarks
+
+bool Pages::SaveBookmarks(Bookmarks bookmarks) {
+  if (!bookmarks_read_ || !WriteFileAtomic(bookmarks_path_, bookmarks.Encode())) return false;
+  bookmarks_ = std::move(bookmarks);
+  suggestions_.reset();
+  callbacks_.bookmarks_changed();
+  return true;
+}
+
+void Pages::ToggleBookmark(const std::wstring& url, const std::wstring& title) {
+  Bookmarks changed = bookmarks_;
+  if (changed.Remove(url) || changed.Add({UnixNow(), url, title})) {
+    if (!SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
+  }
+}
+
+std::vector<PanelRow> Pages::BookmarkRows() {
+  std::vector<PanelRow> rows;
+  if (!bookmarks_read_) {
+    rows.push_back(Note(L"The bookmarks could not be read."));
+    return rows;
+  }
+  if (!note_.empty()) rows.push_back(Note(note_));
+  std::vector<Visit> found;
+  if (!query_.empty()) found = SearchHistory(bookmarks_.items(), query_);
+  const std::vector<Visit>& pages = query_.empty() ? bookmarks_.items() : found;
+  if (pages.empty()) {
+    rows.push_back(Note(query_.empty()
+                            ? L"Ctrl+D, or the star beside the address, keeps a page here."
+                            : L"Nothing matches."));
+    return rows;
+  }
+  std::vector<Target> targets(rows.size());
+  for (const Visit& page : pages) {
+    if (rows.size() >= kMaxRows) break;
+    PanelRow row;
+    row.action = kOpen;
+    row.text = page.title.empty() ? DisplayHost(page.url) : page.title;
+    row.detail = DisplayHost(page.url);
+    row.icon_url = page.url;
+    row.remove = kRemove;
+    row.buttons.push_back({kRemove, L"Remove"});
+    rows.push_back(std::move(row));
+    targets.push_back({.time = page.time, .url = page.url, .download = 0});
+  }
+  targets_ = std::move(targets);
+  return rows;
+}
+
+void Pages::OnBookmarkAction(const Target& target, int action) {
+  if (action == kOpen) {
+    callbacks_.open(target.url);
+    return;
+  }
+  if (action != kRemove) return;
+  Bookmarks changed = bookmarks_;
+  changed.Remove(target.url);
+  note_ = SaveBookmarks(std::move(changed)) ? L"" : L"The bookmarks could not be saved.";
   Refresh(false);
 }
 
@@ -566,6 +661,8 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"Ctrl+L", L"Address"},
       {L"Ctrl+Tab", L"Next tab"},
       {L"Ctrl+Shift+B", L"Blocking on this site"},
+      {L"Ctrl+D", L"Bookmark the page, or no longer"},
+      {L"Ctrl+Shift+O", L"Bookmarks"},
       {L"Ctrl+H", L"History"},
       {L"Ctrl+J", L"Downloads"},
       {L"Ctrl+,", L"Settings"},

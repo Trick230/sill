@@ -1,5 +1,6 @@
 add_executable(unit_tests
   unit/main.cpp
+  unit/bookmarks_test.cpp
   unit/cosmetic_rules_test.cpp
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp

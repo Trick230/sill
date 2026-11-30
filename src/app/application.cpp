@@ -59,7 +59,8 @@ Application::Application(Options options)
       session_path_(options_.data_dir + L"\\session.txt"),
       instance_(options_.data_dir),
       downloads_(ui_thread_, options_.data_dir + L"\\downloads.txt"),
-      pages_(settings_, downloads_, options_.data_dir + L"\\history.txt"),
+      pages_(settings_, downloads_, options_.data_dir + L"\\history.txt",
+             options_.data_dir + L"\\bookmarks.txt"),
       model_(Now),
       host_(model_, ui_thread_, HostConfig()),
       window_(model_, host_, options_.data_dir + L"\\Icons") {}
@@ -111,6 +112,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
+  callbacks.is_bookmarked = [this](const std::wstring& address) {
+    return pages_.IsBookmarked(address);
+  };
   callbacks.on_field_closed = [this] { pages_.ForgetSuggestions(); };
   callbacks.panel.on_query = [this](const std::wstring& query) { pages_.OnQuery(query); };
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
@@ -123,6 +127,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.show = [this](PanelPage page, bool fresh) { window_.ShowPanel(std::move(page), fresh); };
   pages.open = [this](const std::wstring& address) { model_.Add(address, true); };
   pages.settings_changed = [this] { ApplySettings(); };
+  pages.bookmarks_changed = [this] { window_.OnBookmarksChanged(); };
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
@@ -152,7 +157,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     // Shortcuts work wherever the focus is inside Sill's own windows.
-    if (message.message == WM_KEYDOWN && window_.HandleKey(static_cast<UINT>(message.wParam))) {
+    if (message.message == WM_KEYDOWN &&
+        window_.HandleKey(static_cast<UINT>(message.wParam),
+                          (HIWORD(message.lParam) & KF_REPEAT) != 0)) {
       continue;
     }
     TranslateMessage(&message);
@@ -274,6 +281,14 @@ void Application::OnCommand(Command command) {
       break;
     case Command::kSettings:
       OpenInternal(kSettingsUrl);
+      break;
+    case Command::kBookmarks:
+      OpenInternal(kBookmarksUrl);
+      break;
+    case Command::kToggleBookmark:
+      if (const Tab* active = model_.Find(model_.active_id())) {
+        pages_.ToggleBookmark(active->url, active->title);
+      }
       break;
     case Command::kSelectLastTab:
       model_.SelectIndex(model_.tabs().size() - 1);

@@ -21,6 +21,8 @@
 | Ctrl+Shift+T | Reopen the last closed tab, up to 50 |
 | Ctrl+L | Address field |
 | Ctrl+Shift+B | Turn content blocking off or on for the site of the page |
+| Ctrl+D | Bookmark the page, or no longer |
+| Ctrl+Shift+O | Bookmarks |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | Ctrl+1 to Ctrl+8, Ctrl+9 | Tab by position, last tab |
 | F5, Ctrl+R | Reload, also after a page stopped working |
@@ -44,7 +46,12 @@ Ctrl+H, Ctrl+J and Ctrl+, open them, as do the buttons at the bottom of the colu
 History is kept on this PC for 90 days, which the settings change; only http and https pages are in it. The
 settings take effect at once, except turning blocking on or off, which waits for the next start.
 
-The field suggests pages from the history as you type: choose with the arrows or the mouse.
+The field suggests pages from the history and the bookmarks as you type: choose with the arrows or the mouse.
+
+## Bookmarks
+Ctrl+D, or the star at the right of the address, keeps the page; the same again lets it go. Ctrl+Shift+O or the
+button at the bottom of the column lists them, newest first; type there to search. They are in `bookmarks.txt` in
+the profile and stay when the history is cleared.
 
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use

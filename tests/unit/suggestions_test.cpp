@@ -22,7 +22,7 @@ const std::vector<Visit>& Visits() {
 
 std::vector<std::wstring> Found(std::wstring_view text, size_t limit = 6) {
   std::vector<std::wstring> urls;
-  for (const Suggestion& s : SuggestionSource(Visits(), kNow).Find(text, limit)) {
+  for (const Suggestion& s : SuggestionSource(Visits(), {}, kNow).Find(text, limit)) {
     urls.push_back(s.url);
   }
   return urls;
@@ -51,12 +51,23 @@ TEST(SuggestionsIgnoreTheSchemeAndCase) {
 }
 
 TEST(SuggestionsOneForEachAddress) {
-  const auto found = SuggestionSource(Visits(), kNow).Find(L"news", 6);
+  const auto found = SuggestionSource(Visits(), {}, kNow).Find(L"news", 6);
   CHECK(found.size() == 1);
   CHECK(found[0].title == L"Café opens");  // the latest one
 }
 
 TEST(SuggestionsLimit) {
   CHECK(Found(L"e", 2).size() == 2);
-  CHECK(SuggestionSource({}, kNow).Find(L"a", 6).empty());
+  CHECK(SuggestionSource({}, {}, kNow).Find(L"a", 6).empty());
+}
+
+TEST(SuggestionsPutBookmarksBeforeSimilarPages) {
+  const std::vector<Visit> bookmarks = {
+      {kNow - 900 * kDay, L"https://old.test/gitlab", L"Git lab"}};
+  const auto urls = SuggestionSource(Visits(), bookmarks, kNow).Find(L"about", 6);
+  CHECK(urls.size() == 1);
+  const auto found = SuggestionSource(Visits(), bookmarks, kNow).Find(L"git", 6);
+  CHECK(found.size() == 4);
+  CHECK(found[2].url == L"https://old.test/gitlab");
+  CHECK(SuggestionSource({}, bookmarks, kNow).Find(L"lab", 6).size() == 1);
 }

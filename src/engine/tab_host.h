@@ -20,7 +20,7 @@ namespace sill {
 
 class TabHostDelegate {
  public:
-  virtual bool OnHostKey(UINT virtual_key) = 0;
+  virtual bool OnHostKey(UINT virtual_key, bool repeated) = 0;
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
@@ -115,7 +115,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
-  bool OnViewKey(UINT virtual_key) override;
+  bool OnViewKey(UINT virtual_key, bool repeated) override;
 
  private:
   struct Page {

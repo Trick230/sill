@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cwctype>
 
+#include "core/history.h"
 #include "core/url_input.h"
 
 namespace sill {
@@ -21,7 +22,11 @@ constexpr wchar_t kGlyphForward[] = L"\uE72A";
 constexpr wchar_t kGlyphReload[] = L"\uE72C";
 constexpr wchar_t kGlyphHistory[] = L"\uE81C";
 constexpr wchar_t kGlyphDownloads[] = L"\uE896";
+constexpr wchar_t kGlyphBookmarks[] = L"\uE728";
+constexpr wchar_t kGlyphStar[] = L"\uE734";
+constexpr wchar_t kGlyphStarFull[] = L"\uE735";
 constexpr wchar_t kGlyphSettings[] = L"\uE713";
+constexpr int kStarWidth = 30;
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
@@ -157,6 +162,16 @@ RECT Sidebar::AddressRect() const {
           top + Scale(metrics::kAddressHeight, dpi_)};
 }
 
+RECT Sidebar::StarRect() const {
+  const RECT address = AddressRect();
+  return {address.right - Scale(kStarWidth, dpi_), address.top, address.right, address.bottom};
+}
+
+bool Sidebar::HasStar() const {
+  const Tab* tab = model_.Find(model_.active_id());
+  return !editing_ && tab && IsWorthKeeping(tab->url);
+}
+
 RECT Sidebar::FooterRect(int from_left) const {
   const int size = Scale(metrics::kNavButton, dpi_);
   const int left = left_ + Scale(metrics::kMargin - 2, dpi_) +
@@ -198,12 +213,14 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (navigation.forward && Contains(NavigationRect(1), point)) return {Kind::kForward, kNoTab};
   if (navigation.reload && Contains(NavigationRect(2), point)) return {Kind::kReload, kNoTab};
   if (point.y < Scale(metrics::kCaptionHeight, dpi_)) return {Kind::kCaption, kNoTab};
+  if (HasStar() && Contains(StarRect(), point)) return {Kind::kStar, kNoTab};
   if (Contains(AddressRect(), point)) {
     return {ActiveIsBlank() ? Kind::kCaption : Kind::kAddress, kNoTab};
   }
   if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
   if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
-  if (Contains(FooterRect(2), point)) return {Kind::kSettings, kNoTab};
+  if (Contains(FooterRect(2), point)) return {Kind::kBookmarks, kNoTab};
+  if (Contains(FooterRect(3), point)) return {Kind::kSettings, kNoTab};
   const RECT list = ListRect();
   if (!Contains(list, point)) return {};
   const auto index = static_cast<size_t>((point.y - list.top + scroll_) / RowPitch());
@@ -286,14 +303,23 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   const Tab& tab = *model_.Find(model_.active_id());
   const RECT rect = AddressRect();
   painter.FillRound(rect, Radius(), theme.surface);
-  if (const float hover = HoverOf(Kind::kAddress); hover > 0) {
+  const float hover = std::max(HoverOf(Kind::kAddress), HoverOf(Kind::kStar));
+  if (hover > 0) {
     painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
   }
   if (editing_) return;
   RECT text = rect;
-  InflateRect(&text, -Scale(metrics::kRowLead, dpi_), 0);
+  InflateRect(&text, -Scale(HasStar() ? kStarWidth : metrics::kRowLead, dpi_), 0);
   painter.Text(DisplayHost(tab.url) + (note_ ? note_(tab) : std::wstring()), text, TextStyle::kBody,
                theme.text, TextAlign::kCenter);
+  if (!HasStar()) return;
+  // Always there for a page that is kept, and under the pointer for the others.
+  const bool kept = bookmarked_ && bookmarked_(tab.url);
+  const Color color = hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
+  if (kept || hover > 0) {
+    painter.Text(kept ? kGlyphStarFull : kGlyphStar, StarRect(), TextStyle::kIcon,
+                 Faded(color, kept ? 1.0f : hover), TextAlign::kCenter);
+  }
 }
 
 void Sidebar::PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect,
@@ -351,7 +377,8 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
 void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
   PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
   PaintButton(painter, theme, Kind::kDownloads, kGlyphDownloads, FooterRect(1), true);
-  PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(2), true);
+  PaintButton(painter, theme, Kind::kBookmarks, kGlyphBookmarks, FooterRect(2), true);
+  PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(3), true);
   if (downloading_ < 0) return;
   const RECT button = FooterRect(1);
   const auto left = static_cast<float>(button.left + Scale(4, dpi_));

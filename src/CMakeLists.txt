@@ -1,5 +1,6 @@
 # Layers, each depending only on the ones above it: core, platform, engine, ui, app.
 add_library(sill_core STATIC
+  core/bookmarks.cpp
   core/cosmetic_rules.cpp
   core/discard_policy.cpp
   core/download_list.cpp

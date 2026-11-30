@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "core/bookmarks.h"
 #include "core/history.h"
 #include "core/internal_pages.h"
 #include "core/settings.h"
@@ -21,13 +22,15 @@ class Pages {
     std::function<void(PanelPage page, bool fresh)> show;
     std::function<void(const std::wstring& url)> open;
     std::function<void()> settings_changed;
+    std::function<void()> bookmarks_changed;
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
     std::function<HWND()> window;
   };
 
-  Pages(Settings& settings, Downloads& downloads, std::wstring history_path);
+  Pages(Settings& settings, Downloads& downloads, std::wstring history_path,
+        std::wstring bookmarks_path);
 
   void SetCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
@@ -39,7 +42,11 @@ class Pages {
 
   // A page was visited.
   void Record(const std::wstring& url, const std::wstring& title);
-  // From the history. What it needs is read at the first call and kept until ForgetSuggestions.
+  bool IsBookmarked(const std::wstring& url) const { return bookmarks_.Contains(url); }
+  // Keeps the page, or no longer when it is kept.
+  void ToggleBookmark(const std::wstring& url, const std::wstring& title);
+  // From the history and the bookmarks. What it needs is read at the first call and kept until
+  // ForgetSuggestions.
   std::vector<Suggestion> Suggest(const std::wstring& text);
   void ForgetSuggestions() { suggestions_.reset(); }
 
@@ -55,6 +62,7 @@ class Pages {
 
   void Refresh(bool fresh);
   std::vector<PanelRow> HistoryRows();
+  std::vector<PanelRow> BookmarkRows();
   std::vector<PanelRow> DownloadRows();
   struct Setting {
     int category = 0;
@@ -64,16 +72,21 @@ class Pages {
   std::vector<Setting> AllSettings() const;
   void ShowSettings(bool fresh);
   void OnHistoryAction(const Target& target, int action);
+  void OnBookmarkAction(const Target& target, int action);
   void OnDownloadAction(const Target& target, int action);
   void OnSettingsAction(const Target& target, int action);
   // Nothing when the file could not be read: it must not be written back then.
   std::optional<std::vector<Visit>> ReadHistory() const;
   void WriteHistory(const std::vector<Visit>& visits);
+  bool SaveBookmarks(Bookmarks bookmarks);
   bool Confirm(int action);  // true the second time in a row
 
   Settings& settings_;
   Downloads& downloads_;
   std::wstring history_path_;
+  std::wstring bookmarks_path_;
+  Bookmarks bookmarks_;
+  bool bookmarks_read_ = true;  // false when the file must not be written over
   Callbacks callbacks_;
   InternalPage page_ = InternalPage::kNone;
   std::wstring query_;

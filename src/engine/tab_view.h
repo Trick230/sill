@@ -34,7 +34,7 @@ class TabViewDelegate {
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
   // True when the key is a Sill shortcut and the page must not see it.
-  virtual bool OnViewKey(UINT virtual_key) = 0;
+  virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
 
  protected:
   ~TabViewDelegate() = default;
