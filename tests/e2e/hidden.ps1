@@ -46,7 +46,7 @@ public static class HiddenDesktop {
 $path = (Resolve-Path $args[0]).Path
 $log = Join-Path $env:TEMP ("sill-hidden-" + [guid]::NewGuid().ToString('N') + '.txt')
 $arguments = ($args | Select-Object -Skip 1 | ForEach-Object { if ($_ -match '\s') { "'$_'" } else { $_ } }) -join ' '
-$command = "& '$path' $arguments *> '$log'; exit `$LASTEXITCODE"
+$command = "try { & '$path' $arguments *> '$log'; exit `$LASTEXITCODE } catch { (`$_ | Out-String) + `$_.ScriptStackTrace >> '$log'; exit 1 }"
 $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
 $code = [HiddenDesktop]::Run("powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded",
                              "SillTest" + [guid]::NewGuid().ToString('N').Substring(0, 8))

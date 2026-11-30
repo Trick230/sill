@@ -28,40 +28,102 @@ constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
 constexpr wchar_t kSitesFile[] = L"\\sites.txt";
 
 // Left out of the rules: YouTube serves its ads from the same addresses as its videos. The player
-// is told that there are none.
+// is asked for without ads, and told that there are none.
 constexpr char kYouTubeScript[] = R"js((() => {
-  const keys = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
-  const strip = (part) => {
-    if (!part || typeof part !== 'object') return;
-    if (part.adPlacements || part.adSlots || part.playerAds) {
-      for (const key of keys) part[key] = undefined;
-    }
-  };
+  // Renamed in the text, so that the fields never exist.
+  const fields = /"(?:adPlacements|adSlots|playerAds|adBreakHeartbeatParams)"/g;
+  const rename = (text) => text.replace(fields, '"no_ads"');
+  const isAd = (e) => e?.command?.reelWatchEndpoint?.adClientParams?.isAd;
   const clean = (value) => {
-    if (!value || typeof value !== 'object') return value;
-    strip(value);
-    strip(value.playerResponse);
-    if (Array.isArray(value)) {
-      for (let i = 0; i < value.length && i < 8; ++i) strip(value[i]?.playerResponse);
-    } else if (Array.isArray(value.entries)) {
-      value.entries = value.entries.filter(
-          (e) => !e?.command?.reelWatchEndpoint?.adClientParams?.isAd);
-    }
+    if (Array.isArray(value?.entries)) value.entries = value.entries.filter((e) => !isAd(e));
     return value;
   };
-  const wrap = (owner, name, after) => {
-    owner[name] = new Proxy(owner[name], {
-      apply: (target, self, args) => after(Reflect.apply(target, self, args)),
-    });
-  };
-  wrap(JSON, 'parse', clean);
-  wrap(Response.prototype, 'json', (promise) => promise.then(clean));
+  const wrap = (owner, name, apply) => { owner[name] = new Proxy(owner[name], { apply }); };
+  wrap(JSON, 'parse', (target, self, args) => {
+    const text = args[0];
+    if (typeof text === 'string' && text.length > 1000 && text.includes('"ad')) {
+      args[0] = rename(text);
+    }
+    return clean(Reflect.apply(target, self, args));
+  });
+  const parse = JSON.parse;
+  wrap(Response.prototype, 'json', (target, self, args) =>
+      /\/youtubei\/v1\/(player|get_watch|reel)/.test(self.url) ? self.text().then((s) => parse(s))
+                                                               : Reflect.apply(target, self, args));
+
+  // The server makes a player that asks for ads wait for them, shown or not. So it is asked as a page
+  // that has none. The next way is tried when the video does not start.
+  const ways = [(request) => { request.params = 'eAFgAQ'; }, () => {}];
+  let way = 0;
+  wrap(JSON, 'stringify', (target, self, args) => {
+    const request = args[0];
+    if (request && typeof request === 'object' && (request.context || request.playerRequest)) {
+      for (const part of [request, request.playerRequest]) {
+        const player = part?.attestationRequest || part?.playbackContext;
+        const client = part?.context?.client ?? request.context?.client;
+        if (player && client?.clientName === 'WEB') ways[way](part);
+      }
+    }
+    return Reflect.apply(target, self, args);
+  });
+  wrap(window, 'setTimeout', (target, self, args) => {
+    if (args[1] === 17000 && String(args[0]).includes('[native code]')) args[1] = 17;
+    return Reflect.apply(target, self, args);
+  });
+
+  // The answer inside the document was made with ads, so the player has to ask again.
   let initial;
+  let stale = '';
   Object.defineProperty(window, 'ytInitialPlayerResponse', {
     configurable: true,
     get: () => initial,
-    set: (value) => { initial = clean(value); },
+    set: (value) => {
+      if (value && (value.adPlacements || value.adSlots || value.playerAds)) {
+        stale = value.videoDetails?.videoId || '';
+        value.adPlacements = value.adSlots = value.playerAds = value.adBreakHeartbeatParams =
+            undefined;
+      }
+      initial = value;
+    },
   });
+
+  if (window !== top) return;
+  // Asks for the video again when its answer was stale, and when it has no data after some seconds. Runs
+  // only until the video starts.
+  let timer = 0;
+  const watch = () => {
+    clearInterval(timer);
+    if (location.pathname !== '/watch') return;
+    const query = new URLSearchParams(location.search);
+    const id = query.get('v');
+    let tick = 0, empty = 0, tries = 0;
+    way = 0;
+    timer = setInterval(() => {
+      const player = document.getElementById('movie_player');
+      const video = player?.querySelector('video');
+      if (stale === id && player?.loadVideoById) {
+        stale = '';
+        player.loadVideoById(id, parseInt(query.get('t')) || 0);
+        return;
+      }
+      if (++tick % 10) return;
+      // "Experiencing interruptions?", in the languages that share the word.
+      for (const toast of document.querySelectorAll(
+               '.ytSnackbarContainerHost, tp-yt-paper-toast, yt-notification-action-renderer')) {
+        if (/interrup/i.test(toast.textContent)) toast.style.display = 'none';
+      }
+      if (tick > 600) return clearInterval(timer);
+      if (video?.currentTime > 1) return;
+      const state = player?.getPlayerState?.();
+      empty = video && video.readyState < 2 && (state === 3 || state === -1) ? empty + 1 : 0;
+      if (empty < 3 || tries === ways.length - 1) return;
+      empty = 0;
+      way = ++tries;
+      player.loadVideoById(id, player.getCurrentTime?.() ?? 0);
+    }, 100);
+  };
+  document.addEventListener('yt-navigate-finish', watch);
+  watch();
 })();
 )js";
 
