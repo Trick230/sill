@@ -7,6 +7,7 @@
 [![ci](https://github.com/Trick230/sill/actions/workflows/ci.yml/badge.svg)](https://github.com/Trick230/sill/actions/workflows/ci.yml)
 ![Platform](https://img.shields.io/badge/platform-Windows%2011%20x64-0078d4)
 ![Language](https://img.shields.io/badge/C%2B%2B-23-00599c)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
 
@@ -116,3 +117,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [CMake](https://cmake.org) and
   [Ninja](https://ninja-build.org), the build tools
 - [Search](https://github.com/driceroland/Search) by Office Commun, the inspiration for the interface
+
+## License
+
+Released under the [MIT License](LICENSE).
