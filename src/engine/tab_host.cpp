@@ -300,6 +300,13 @@ void TabHost::OnViewHistory(TabId id) {
   if (delegate_ && id == model_.active_id()) delegate_->OnHostPageChanged();
 }
 
+void TabHost::OnViewContent(TabId id, std::wstring url) {
+  TabView* view = ViewOf(id);
+  if (!view || !url.starts_with(L"http")) return;
+  const std::wstring script = blocker_.HideScript(Host(url));
+  if (!script.empty()) view->Run(script);
+}
+
 void TabHost::OnViewLoaded(TabId id) {
   if (delegate_) delegate_->OnHostLoading(id, false);
   const auto it = pages_.find(id);

@@ -13,6 +13,9 @@ std::optional<std::wstring> ResolveInput(std::wstring_view input);
 // True for http and https, the only schemes another process may ask Sill to open.
 bool IsWebUrl(std::wstring_view url);
 
+// Host part of a URL as it is, with the port, or empty.
+std::wstring Host(std::wstring_view url);
+
 // Host part of a URL without "www.", or the URL itself when it has no host.
 std::wstring DisplayHost(std::wstring_view url);
 

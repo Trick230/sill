@@ -18,13 +18,23 @@ bool Has(const std::string& json, std::string_view part) {
 
 }  // namespace
 
-TEST(FilterDomainsShareOneRule) {
+TEST(FilterManyDomainsShareOneRule) {
+  std::string list = "||third.example^$third-party\n";
+  for (int i = 0; i < 150; ++i) list += "||ads" + std::to_string(i) + ".example^\r\n";
   FilterRules rules;
-  rules.AddList("||ads.example^\n||track.example^\r\n||third.example^$third-party\n");
+  rules.AddList(list);
   CHECK(rules.rule_count() == 2);
-  CHECK(rules.domain_count() == 3);
-  CHECK(Has(rules.ToJson(), "\"requestDomains\":[\"ads.example\",\"track.example\"]"));
+  CHECK(rules.domain_count() == 151);
+  CHECK(Has(rules.ToJson(), "\"requestDomains\":[\"ads0.example\",\"ads1.example\","));
   CHECK(Has(rules.ToJson(), "\"domainType\":\"thirdParty\""));
+}
+
+TEST(FilterFewDomainsAreFoundByAddress) {
+  FilterRules rules;
+  rules.AddList("||ads.example^\n||track.example^\n");
+  CHECK(rules.rule_count() == 2);
+  CHECK(Has(rules.ToJson(), "\"urlFilter\":\"||ads.example^\""));
+  CHECK(!Has(rules.ToJson(), "requestDomains"));
 }
 
 TEST(FilterPatternsAndTypes) {

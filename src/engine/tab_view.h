@@ -18,6 +18,7 @@ class TabViewDelegate {
   virtual void OnViewTitle(TabId id, std::wstring title) = 0;
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
+  virtual void OnViewContent(TabId id, std::wstring url) = 0;  // the new document exists
   virtual void OnViewLoaded(TabId id) = 0;
   virtual void OnViewSound() = 0;            // the page started to play
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
@@ -57,6 +58,7 @@ class TabView {
   bool CanGoBack() const;
   bool CanGoForward() const;
   void ScrollTo(double y);
+  void Run(const std::wstring& script) { view_->ExecuteScript(script.c_str(), nullptr); }
   void Show(const RECT& bounds);
   void Hide();
   void SetBounds(const RECT& bounds);

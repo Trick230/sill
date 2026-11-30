@@ -244,10 +244,10 @@ try {
     '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
     '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
     '/plain' = '<title>plain</title>plain'
-    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n"
+    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n##.sill-generic`nlocalhost##.sill-site`n"
     '/banner/x' = 'x'
     '/banner/ok' = 'x'
-    '/ads' = '<title>ads</title><link rel=icon href="data:image/png;base64,{ICON}"><script>
+    '/ads' = '<title>ads</title><link rel=icon href="data:image/png;base64,{ICON}"><p class=sill-generic>a<p class=sill-site>b<p class=kept>c<script>
       const get = (u) => fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => 1, () => 0);
       (async () => document.title = "banner " + await get("/banner/x") + " exception " + await get("/banner/ok") +
         " domain " + await get("http://ads.test:" + location.port + "/x") + " plain " + await get("/plain"))();
@@ -301,8 +301,11 @@ try {
   Test-That 'rules are installed' (Wait-For { (Get-State Rules) -eq 1 })
   [void](Invoke-Page $port "$url/ads" 'location.reload()')
   Test-That 'pattern and domain blocked, exception and rest pass' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
+  $shown = { Invoke-Page $port "$url/ads" '["sill-generic", "sill-site", "kept"].map((c) => getComputedStyle(document.querySelector("." + c)).display).join(" ")' }
+  Test-That 'elements are hidden, by the list and for the site' (Wait-For { (& $shown) -eq 'none none block' } 10) "($(& $shown))"
   Send-Command $cmd.ToggleBlocking
   Test-That 'blocking turns off for the site' (Wait-For { (& $ads) -eq 'banner 1 exception 1 domain 1 plain 1' } 10) "($(& $ads))"
+  Test-That 'and shows the elements again' (Wait-For { (& $shown) -eq 'block block block' } 10) "($(& $shown))"
   Save-Shot 'ads-allowed'
   Send-Command $cmd.ToggleBlocking
   Test-That 'and on again' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"

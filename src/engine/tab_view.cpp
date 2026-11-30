@@ -166,8 +166,12 @@ void TabView::SubscribePage() {
   // The theme colour avoids a flash while the engine starts. Pages expect a white canvas.
   view_->add_ContentLoading(
       SILL_CALLBACK(ContentLoadingEventHandler,
-                    [this](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) {
+                    [this](ICoreWebView2* sender, ICoreWebView2ContentLoadingEventArgs*) {
                       SetCanvasColor(RGB(255, 255, 255));
+                      CoString url;
+                      if (SUCCEEDED(sender->get_Source(url.Out()))) {
+                        delegate_->OnViewContent(id_, url.c_str());
+                      }
                     })
           .get(),
       &token);

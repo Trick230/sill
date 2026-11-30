@@ -78,14 +78,19 @@ std::wstring EditableUrl(std::wstring_view url) {
   return std::wstring(same ? shown : url);
 }
 
-std::wstring DisplayHost(std::wstring_view url) {
+std::wstring Host(std::wstring_view url) {
   const size_t scheme = url.find(L"://");
-  if (scheme == std::wstring_view::npos) return std::wstring(url);
+  if (scheme == std::wstring_view::npos) return {};
   std::wstring_view host = url.substr(scheme + 3);
   host = host.substr(0, host.find_first_of(L"/?#"));
   if (const size_t at = host.rfind(L'@'); at != std::wstring_view::npos) host.remove_prefix(at + 1);
-  if (host.starts_with(L"www.")) host.remove_prefix(4);
-  return std::wstring(host.empty() ? url : host);
+  return std::wstring(host);
+}
+
+std::wstring DisplayHost(std::wstring_view url) {
+  const std::wstring host = Host(url);
+  const std::wstring shown = host.starts_with(L"www.") ? host.substr(4) : host;
+  return shown.empty() ? std::wstring(url) : shown;
 }
 
 }  // namespace sill

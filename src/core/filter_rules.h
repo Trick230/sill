@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -30,8 +31,6 @@ class FilterRules {
   size_t domain_count() const;
 
  private:
-  template <class Function>
-  static void ForEachFilter(std::string_view text, Function function);
   void AddFilter(std::string_view filter);
 
   // Filters that only name a domain, grouped by everything else they say. One rule holds them all.
@@ -43,6 +42,10 @@ class FilterRules {
 
 // One rule that turns blocking off on pages of these hosts and their subdomains.
 std::string AllowedSitesJson(const std::set<std::string, std::less<>>& hosts);
+
+// Every filter of a list that counts here, cosmetic ones included.
+void ForEachFilterLine(std::string_view text,
+                       const std::function<void(std::string_view)>& function);
 
 // Lower-case ASCII host that is safe inside a rule.
 bool IsRuleHost(std::string_view host);

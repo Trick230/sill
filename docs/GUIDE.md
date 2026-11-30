@@ -66,7 +66,10 @@ days. A list that does not answer is used as it was, or left out, and is tried a
 earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
-covers the subdomains too. Cosmetic filters and filters the engine cannot express exactly, such as regular expressions, are skipped.
+covers the subdomains too. Elements are hidden with style sheets: the filters for every site through the extension, on the page itself
+and not in its frames, and those for one site by Sill. Filters that need a script and those the engine
+cannot express exactly, such as regular expressions, are skipped. On YouTube a small script removes the
+ads from the data of the player.
 
 ## Discarding
 Background pages are suspended after a minute, which stops their scripts. So is the page in front while

@@ -52,3 +52,10 @@ TEST(DisplayHosts) {
   CHECK(DisplayHost(L"https://bank.com@evil.example/") == L"evil.example");
   CHECK(DisplayHost(L"about:blank") == L"about:blank");
 }
+
+TEST(HostOfUrl) {
+  CHECK(Host(L"https://u@www.a.example:8080/x?y") == L"www.a.example:8080");
+  CHECK(Host(L"about:blank").empty());
+  CHECK(DisplayHost(L"https://www.a.example/x") == L"a.example");
+  CHECK(DisplayHost(L"about:blank") == L"about:blank");
+}

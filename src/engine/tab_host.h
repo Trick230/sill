@@ -88,6 +88,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewTitle(TabId id, std::wstring title) override;
   void OnViewUrl(TabId id, std::wstring url) override;
   void OnViewLoading(TabId id) override;
+  void OnViewContent(TabId id, std::wstring url) override;
   void OnViewLoaded(TabId id) override;
   void OnViewSound() override;
   void OnViewHistory(TabId id) override;

@@ -6,6 +6,7 @@
 #include <thread>
 #include <utility>
 
+#include "core/cosmetic_rules.h"
 #include "core/filter_rules.h"
 #include "core/utf.h"
 #include "platform/file.h"
@@ -20,22 +21,49 @@ constexpr uint64_t kRetryMs = 60ull * 60 * 1000;
 constexpr size_t kMaxListBytes = 16 << 20;
 constexpr wchar_t kRulesHashFile[] = L"\\rules.txt";
 constexpr wchar_t kListsFile[] = L"\\lists.txt";
+constexpr char kManifestVersion[] = "2";  // raised when Manifest() writes something else
+constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
+constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
+constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
 constexpr wchar_t kSitesFile[] = L"\\sites.txt";
 
-constexpr char kManifest[] = R"({
-  "manifest_version": 3,
-  "name": "Sill content blocking",
-  "version": "1.0",
-  "permissions": ["declarativeNetRequest"],
-  "host_permissions": ["<all_urls>"],
-  "declarative_net_request": {
-    "rule_resources": [
-      { "id": "lists", "enabled": true, "path": "rules.json" },
-      { "id": "sites", "enabled": true, "path": "sites.json" }
-    ]
-  }
-}
-)";
+// Left out of the rules: YouTube serves its ads from the same addresses as its videos. The player
+// is told that there are none.
+constexpr char kYouTubeScript[] = R"js((() => {
+  const keys = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+  const strip = (part) => {
+    if (!part || typeof part !== 'object') return;
+    if (part.adPlacements || part.adSlots || part.playerAds) {
+      for (const key of keys) part[key] = undefined;
+    }
+  };
+  const clean = (value) => {
+    if (!value || typeof value !== 'object') return value;
+    strip(value);
+    strip(value.playerResponse);
+    if (Array.isArray(value)) {
+      for (let i = 0; i < value.length && i < 8; ++i) strip(value[i]?.playerResponse);
+    } else if (Array.isArray(value.entries)) {
+      value.entries = value.entries.filter(
+          (e) => !e?.command?.reelWatchEndpoint?.adClientParams?.isAd);
+    }
+    return value;
+  };
+  const wrap = (owner, name, after) => {
+    owner[name] = new Proxy(owner[name], {
+      apply: (target, self, args) => after(Reflect.apply(target, self, args)),
+    });
+  };
+  wrap(JSON, 'parse', clean);
+  wrap(Response.prototype, 'json', (promise) => promise.then(clean));
+  let initial;
+  Object.defineProperty(window, 'ytInitialPlayerResponse', {
+    configurable: true,
+    get: () => initial,
+    set: (value) => { initial = clean(value); },
+  });
+})();
+)js";
 
 std::string Hash(std::string_view data) {
   uint64_t hash = 14695981039346656037ull;  // FNV-1a
@@ -46,6 +74,20 @@ std::string Hash(std::string_view data) {
   return std::to_string(hash);
 }
 
+// One host per line.
+std::set<std::string, std::less<>> ReadHosts(const std::wstring& path) {
+  std::set<std::string, std::less<>> hosts;
+  const std::string data = ReadWholeFile(path).value_or("");
+  std::string_view rest = data;
+  while (!rest.empty()) {
+    const size_t end = rest.find('\n');
+    const std::string_view host = rest.substr(0, end);
+    if (IsRuleHost(host)) hosts.emplace(host);
+    rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+  }
+  return hosts;
+}
+
 std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
   std::string out;
   for (const std::string& line : lines) out += line + '\n';
@@ -53,7 +95,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out;
+  std::string out = "2\n";  // raised when the same lists give other files
   for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
   return out;
 }
@@ -103,11 +145,16 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
   for (const std::string& text : texts) rules.AddBadFilters(text);
   for (const std::string& text : texts) rules.AddList(text);
   if (rules.rule_count() == 0) return false;
+  CosmeticRules cosmetic;
+  for (const std::string& text : texts) cosmetic.AddList(text);
   const std::string json = rules.ToJson();
-  return EnsureDirectory(extension_dir) &&
-         WriteFileAtomic(extension_dir + L"\\manifest.json", kManifest) &&
-         WriteFileAtomic(extension_dir + L"\\rules.json", json) &&
-         WriteFileAtomic(dir + kRulesHashFile, Hash(json)) &&
+  const std::string css = cosmetic.GenericCss();
+  const std::string exceptions = cosmetic.GenericExceptions();
+  return EnsureDirectory(extension_dir) && WriteFileAtomic(extension_dir + L"\\rules.json", json) &&
+         WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
+         WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
+         WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
+         WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
          (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists)));
 }
@@ -121,19 +168,43 @@ Blocker::Blocker(UiThread& ui_thread, Config config, ViewProvider any_view)
       extension_dir_(config_.dir + L"\\extension") {
   if (!enabled()) return;
   installed_ = ReadWholeFile(config_.marker_path).value_or("");
-  std::string sites = ReadWholeFile(config_.dir + kSitesFile).value_or("");
-  std::string_view rest = sites;
-  while (!rest.empty()) {
-    const size_t end = rest.find('\n');
-    const std::string_view host = rest.substr(0, end);
-    if (IsRuleHost(host)) allowed_sites_.emplace(host);
-    rest = end == std::string_view::npos ? std::string_view() : rest.substr(end + 1);
+  allowed_sites_ = ReadHosts(config_.dir + kSitesFile);
+}
+
+std::string Blocker::Manifest() const {
+  std::string allowed;
+  for (const std::string& host : allowed_sites_) allowed += ",\"*://*." + host + "/*\"";
+  std::string exceptions = allowed;
+  for (const std::string& host : ReadHosts(config_.dir + kGenericExceptionsFile)) {
+    exceptions += ",\"*://*." + host + "/*\"";
   }
+  const auto excluded = [](const std::string& list) {
+    return list.empty() ? std::string() : ",\"exclude_matches\":[" + list.substr(1) + "]";
+  };
+  std::string out =
+      "{\"manifest_version\":3,\"name\":\"Sill content blocking\",\"version\":\"1.0\","
+      "\"permissions\":[\"declarativeNetRequest\"],\"host_permissions\":[\"<all_urls>\"],"
+      "\"declarative_net_request\":{\"rule_resources\":["
+      "{\"id\":\"lists\",\"enabled\":true,\"path\":\"rules.json\"},"
+      "{\"id\":\"sites\",\"enabled\":true,\"path\":\"sites.json\"}]},\"content_scripts\":["
+      "{\"matches\":[\"*://*.youtube.com/*\",\"*://*.youtube-nocookie.com/*\"],"
+      "\"js\":[\"youtube.js\"],\"world\":\"MAIN\",\"all_frames\":true,"
+      "\"run_at\":\"document_start\"" +
+      excluded(allowed) + "}";
+  // The page only: in every frame it made a page with 12 of them 46 ms slower to load.
+  if (!ReadWholeFile(extension_dir_ + kGenericCssFile).value_or("").empty()) {
+    out +=
+        ",{\"matches\":[\"http://*/*\",\"https://*/*\"],\"css\":[\"generic.css\"],"
+        "\"run_at\":\"document_start\"" +
+        excluded(exceptions) + "}";
+  }
+  return out + "]}";
 }
 
 std::string Blocker::Generation() const {
   const auto hash = ReadWholeFile(config_.dir + kRulesHashFile);
-  return hash ? *hash + "-" + Hash(JoinLines(allowed_sites_)) : std::string();
+  return hash ? *hash + "-" + Hash(kManifestVersion + JoinLines(allowed_sites_) + kYouTubeScript)
+              : std::string();
 }
 
 bool Blocker::ListsAreOld() const {
@@ -176,6 +247,8 @@ void Blocker::Install() {
   const auto profile7 = SILL_AS(profile, ICoreWebView2Profile7);
   const std::string generation = Generation();
   if (!profile7 || generation.empty() ||
+      !WriteFileAtomic(extension_dir_ + L"\\manifest.json", Manifest()) ||
+      !WriteFileAtomic(extension_dir_ + L"\\youtube.js", kYouTubeScript) ||
       !WriteFileAtomic(extension_dir_ + L"\\sites.json", AllowedSitesJson(allowed_sites_))) {
     return;
   }
@@ -205,6 +278,14 @@ void Blocker::FinishInstall(const std::string& generation, bool ok) {
   }
   const auto waiting = std::exchange(waiting_, {});
   for (const auto& callback : waiting) callback();
+}
+
+std::wstring Blocker::HideScript(std::wstring_view host) const {
+  if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
+  // Read for each page rather than kept: Windows caches the file, and Sill stays small.
+  const auto index = ReadWholeFile(config_.dir + kSiteIndexFile);
+  const std::string css = index ? SiteCss(*index, SiteOf(host)) : std::string();
+  return css.empty() ? std::wstring() : FromUtf8(StyleScript(css));
 }
 
 bool Blocker::IsSiteAllowed(std::wstring_view host) const {

@@ -11,6 +11,9 @@ constexpr int kBlockPriority = 1;
 constexpr int kAllowPriority = 2;
 constexpr int kImportantPriority = 3;
 constexpr int kSitePriority = 100;
+// A rule that holds domains and no pattern is tried on every request, while the engine finds one
+// with a pattern by the address. So only many domains are worth a rule of their own.
+constexpr size_t kMinGroup = 100;
 constexpr size_t kMinPattern = 4;  // shorter ones match too much to be trusted alone
 
 struct TypeName {
@@ -317,8 +320,8 @@ bool IsRuleHost(std::string_view host) {
   });
 }
 
-template <class Function>
-void FilterRules::ForEachFilter(std::string_view text, Function function) {
+void ForEachFilterLine(std::string_view text,
+                       const std::function<void(std::string_view)>& function) {
   std::vector<bool> open;  // one for each "!#if" around the line: whether its lines count
   while (!text.empty()) {
     const std::string_view line = Trim(TakeUntil(text, '\n'));
@@ -329,14 +332,14 @@ void FilterRules::ForEachFilter(std::string_view text, Function function) {
     } else if (line.starts_with("!#endif") && !open.empty()) {
       open.pop_back();
     } else if (!line.empty() && line.front() != '!' && line.front() != '[' &&
-               std::ranges::find(open, false) == open.end() && !IsCosmetic(line)) {
+               std::ranges::find(open, false) == open.end()) {
       function(line);
     }
   }
 }
 
 void FilterRules::AddBadFilters(std::string_view text) {
-  ForEachFilter(text, [this](std::string_view line) {
+  ForEachFilterLine(text, [this](std::string_view line) {
     if (line.find("badfilter") == std::string_view::npos) return;
     bool bad = false;
     std::string canonical = Canonical(line, bad);
@@ -345,7 +348,8 @@ void FilterRules::AddBadFilters(std::string_view text) {
 }
 
 void FilterRules::AddList(std::string_view text) {
-  ForEachFilter(text, [this](std::string_view line) {
+  ForEachFilterLine(text, [this](std::string_view line) {
+    if (IsCosmetic(line)) return;
     bool bad = false;
     if (!bad_filters_.empty() && bad_filters_.contains(Canonical(line, bad))) return;
     AddFilter(line);
@@ -395,7 +399,11 @@ void FilterRules::AddFilter(std::string_view line) {
 }
 
 size_t FilterRules::rule_count() const {
-  return std::min(kMaxRules, domains_by_rule_.size() + rules_.size());
+  size_t count = rules_.size();
+  for (const auto& [rule, domains] : domains_by_rule_) {
+    count += domains.size() < kMinGroup ? domains.size() : 1;
+  }
+  return std::min(kMaxRules, count);
 }
 
 size_t FilterRules::domain_count() const {
@@ -415,10 +423,19 @@ std::string FilterRules::ToJson() const {
   };
   // The domains first: they hold most of the filters, so they are never the ones cut off.
   for (const auto& [rule, domains] : domains_by_rule_) {
+    if (domains.size() < kMinGroup) continue;
     if (id == kMaxRules) break;
     open(rule);
     AppendList(out, "requestDomains", domains);
     out += "}}";
+  }
+  for (const auto& [rule, domains] : domains_by_rule_) {
+    if (domains.size() >= kMinGroup) continue;
+    for (const std::string& domain : domains) {
+      if (id == kMaxRules) break;
+      open(rule);
+      out += ",\"urlFilter\":\"||" + domain + "^\"}}";
+    }
   }
   for (const std::string& rule : rules_) {
     if (id == kMaxRules) break;

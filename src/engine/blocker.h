@@ -1,5 +1,6 @@
 // Content blocking. The engine does the matching: Sill only writes the rules of a small extension,
-// so no request passes through Sill and no extension process runs.
+// so no request passes through Sill and no extension process runs. The sheet that hides elements on
+// every page is also part of it.
 #pragma once
 
 #include <cstdint>
@@ -38,6 +39,9 @@ class Blocker {
 
   bool IsSiteAllowed(std::wstring_view host) const;
 
+  // A script that hides what the lists name on this host, or empty. For pages that start to load.
+  std::wstring HideScript(std::wstring_view host) const;
+
   // Turns blocking off, or on again, for a site. `done` runs once the engine uses the new rules.
   void ToggleSite(std::wstring_view host, std::function<void()> done);
 
@@ -48,6 +52,7 @@ class Blocker {
   void StartUpdate();
   void Install();
   void FinishInstall(const std::string& generation, bool ok);
+  std::string Manifest() const;
   std::string Generation() const;  // of the rules on disk, empty when there are none
 
   UiThread& ui_thread_;
