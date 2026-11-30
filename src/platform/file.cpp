@@ -1,0 +1,82 @@
+#include "platform/file.h"
+
+#include <windows.h>
+
+#include <shlobj.h>
+
+#include "platform/handle.h"
+
+namespace sill {
+namespace {
+
+constexpr LONGLONG kMaxFileSize = 64 << 20;
+
+std::wstring ExecutableDir() {
+  std::wstring path(32'768, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+  const size_t slash = path.find_last_of(L'\\');
+  return slash == std::wstring::npos ? std::wstring(L".") : path.substr(0, slash);
+}
+
+bool IsDirectory(const std::wstring& path) {
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+}  // namespace
+
+std::optional<std::string> ReadWholeFile(const std::wstring& path) {
+  const UniqueHandle file(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+  LARGE_INTEGER size{};
+  if (!file || !GetFileSizeEx(file.get(), &size) || size.QuadPart > kMaxFileSize) {
+    return std::nullopt;
+  }
+  std::string data(static_cast<size_t>(size.QuadPart), '\0');
+  DWORD read = 0;
+  if (!ReadFile(file.get(), data.data(), static_cast<DWORD>(data.size()), &read, nullptr) ||
+      read != data.size()) {
+    return std::nullopt;
+  }
+  return data;
+}
+
+bool WriteFileAtomic(const std::wstring& path, std::string_view data) {
+  const std::wstring temp = path + L".tmp";
+  {
+    const UniqueHandle file(CreateFileW(temp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                        FILE_ATTRIBUTE_NORMAL, nullptr));
+    DWORD written = 0;
+    if (!file ||
+        !WriteFile(file.get(), data.data(), static_cast<DWORD>(data.size()), &written, nullptr) ||
+        written != data.size() || !FlushFileBuffers(file.get())) {
+      return false;
+    }
+  }
+  const std::wstring backup = path + L".bak";
+  if (ReplaceFileW(path.c_str(), temp.c_str(), backup.c_str(), REPLACEFILE_IGNORE_MERGE_ERRORS,
+                   nullptr, nullptr)) {
+    return true;
+  }
+  return MoveFileExW(temp.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+}
+
+bool EnsureDirectory(const std::wstring& path) {
+  const int result = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
+  return result == ERROR_SUCCESS || IsDirectory(path);
+}
+
+std::wstring DefaultDataDir() {
+  std::wstring portable = ExecutableDir() + L"\\data";
+  if (IsDirectory(portable)) return portable;
+  PWSTR folder = nullptr;
+  std::wstring result = portable;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder))) {
+    result = std::wstring(folder) + L"\\Sill";
+  }
+  CoTaskMemFree(folder);
+  return result;
+}
+
+}  // namespace sill

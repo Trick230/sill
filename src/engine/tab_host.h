@@ -1,0 +1,113 @@
+// Connects the tab model to live pages: creates them on demand and discards them.
+#pragma once
+
+#include <functional>
+#include <map>
+#include <memory>
+#include <string>
+
+#include "core/discard_policy.h"
+#include "core/tab_model.h"
+#include "engine/environment.h"
+#include "engine/tab_view.h"
+#include "platform/ui_thread.h"
+
+namespace sill {
+
+class TabHostDelegate {
+ public:
+  virtual bool OnHostKey(UINT virtual_key) = 0;
+  virtual void OnHostFullscreen(bool on) = 0;
+  // The page area has something new to say: a page appeared, stopped or could not start.
+  virtual void OnHostPageChanged() = 0;
+
+ protected:
+  ~TabHostDelegate() = default;
+};
+
+enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing };
+
+class TabHost : public TabModelObserver, public TabViewDelegate {
+ public:
+  TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir,
+          DiscardLimits limits, std::function<uint64_t()> clock);
+  ~TabHost();
+  TabHost(const TabHost&) = delete;
+  TabHost& operator=(const TabHost&) = delete;
+
+  void Attach(HWND parent, TabHostDelegate* delegate) {
+    parent_ = parent;
+    delegate_ = delegate;
+  }
+
+  void Navigate(TabId id, std::wstring url);
+  void ReloadStopped();  // brings back the active page after it stopped
+  void CloseAll();       // before the parent window is destroyed
+  void SetBounds(const RECT& bounds);
+  void SetBackground(COLORREF color) { background_ = color; }
+  void SetWindowVisible(bool visible);
+  void FocusPage();
+  void NotifyMoved();
+
+  // Suspends and discards background pages. Cheap when there is at most one live page.
+  void Maintain(bool low_memory);
+
+  PageStatus ActiveStatus() const;
+  size_t live_count() const;
+  size_t suspended_count() const;
+  uint64_t CommitMb() const { return environment_.CommitMb(); }
+
+  // TabModelObserver
+  void OnTabsChanged() override {}
+  void OnActiveTabChanged(TabId previous, TabId current) override;
+  void OnTabClosing(TabId id) override;
+
+  // TabViewDelegate
+  void OnViewTitle(TabId id, std::wstring title) override;
+  void OnViewUrl(TabId id, std::wstring url) override;
+  void OnViewLoaded(TabId id) override;
+  void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;
+  void OnViewCloseRequested(TabId id) override;
+  void OnViewProcessGone(TabId id, bool whole_browser) override;
+  void OnViewFullscreen(TabId id, bool on) override;
+  bool OnViewKey(UINT virtual_key) override;
+
+ private:
+  struct Page {
+    std::unique_ptr<TabView> view;
+    uint32_t generation = 0;       // rejects a view created for an earlier request
+    double restore_scroll = 0;
+    uint64_t probe_started_ms = 0;  // non-zero while a discard probe is in flight
+    uint64_t refused_last_used_ms = UINT64_MAX;  // unsent input found at this last use
+    bool stopped = false;
+    bool failed = false;
+  };
+  using ViewReady = std::function<void(TabView&)>;
+
+  void EnsureLive(TabId id);
+  void CreateView(TabId id, ViewReady ready);
+  void OnControllerCreated(TabId id, uint32_t generation, ICoreWebView2Controller* controller,
+                           const ViewReady& ready);
+  void FailPage(TabId id, uint32_t generation);
+  void ShowIfActive(TabId id);
+  void StartDiscard(TabId id);
+  void FinishDiscard(TabId id, ProbeResult result);
+  TabView* ViewOf(TabId id) const;
+
+  TabModel& model_;
+  UiThread& ui_thread_;
+  DiscardLimits limits_;
+  std::function<uint64_t()> clock_;
+  HWND parent_ = nullptr;
+  TabHostDelegate* delegate_ = nullptr;
+  COLORREF background_ = RGB(255, 255, 255);
+  RECT bounds_{};
+  bool window_visible_ = true;
+  uint32_t next_generation_ = 1;
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+  // Declared before the pages, so the views are closed first.
+  Environment environment_;
+  std::map<TabId, Page> pages_;
+};
+
+}  // namespace sill

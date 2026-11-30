@@ -1,0 +1,279 @@
+#include "engine/tab_view.h"
+
+#include <cstdlib>
+#include <string_view>
+
+namespace sill {
+namespace {
+
+// Returns "1 <scroll>" when nothing typed would be lost, otherwise "0 <scroll>".
+constexpr wchar_t kProbeScript[] = LR"js((() => {
+  const typed = [...document.querySelectorAll('input,textarea')].some((e) =>
+      !['hidden', 'submit', 'button', 'reset', 'image'].includes(e.type) &&
+      (e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked
+                                                   : e.value !== e.defaultValue));
+  const editing = [...document.querySelectorAll('[contenteditable]')].some((e) =>
+      e.isContentEditable && e.textContent.trim() !== '');
+  return (typed || editing ? '0 ' : '1 ') + Math.round(window.scrollY);
+})())js";
+
+// ExecuteScript returns JSON, so the string arrives with quotes around it.
+ProbeResult ParseProbe(std::wstring_view json) {
+  ProbeResult result;
+  if (json.size() < 4 || json[0] != L'"') return result;
+  result.safe = json[1] == L'1';
+  result.scroll_y = std::wcstod(json.data() + 3, nullptr);
+  return result;
+}
+
+COREWEBVIEW2_COLOR ToEngineColor(COLORREF color) {
+  return {255, GetRValue(color), GetGValue(color), GetBValue(color)};
+}
+
+}  // namespace
+
+TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDelegate* delegate,
+                 COLORREF background)
+    : id_(id), controller_(std::move(controller)), delegate_(delegate) {
+  controller_->put_IsVisible(FALSE);
+  SetCanvasColor(background);
+  if (FAILED(controller_->get_CoreWebView2(view_.Out()))) return;
+  ConfigureSettings();
+  Subscribe();
+  SubscribePage();
+  SubscribeDownloads();
+}
+
+TabView::~TabView() { controller_->Close(); }
+
+void TabView::SetCanvasColor(COLORREF color) {
+  if (canvas_color_ == color) return;
+  canvas_color_ = color;
+  if (const auto controller2 = SILL_AS(controller_, ICoreWebView2Controller2)) {
+    controller2->put_DefaultBackgroundColor(ToEngineColor(color));
+  }
+}
+
+void TabView::ConfigureSettings() {
+  ComPtr<ICoreWebView2Settings> settings;
+  if (FAILED(view_->get_Settings(settings.Out()))) return;
+  settings->put_AreHostObjectsAllowed(FALSE);
+  settings->put_IsWebMessageEnabled(FALSE);
+}
+
+void TabView::Subscribe() {
+  EventRegistrationToken token;
+  controller_->add_AcceleratorKeyPressed(
+      SILL_CALLBACK(AcceleratorKeyPressedEventHandler,
+                    [this](ICoreWebView2Controller*,
+                           ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
+                      COREWEBVIEW2_KEY_EVENT_KIND kind{};
+                      args->get_KeyEventKind(&kind);
+                      if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
+                      UINT key = 0;
+                      args->get_VirtualKey(&key);
+                      if (delegate_->OnViewKey(key)) args->put_Handled(TRUE);
+                    })
+          .get(),
+      &token);
+  view_->add_NewWindowRequested(
+      SILL_CALLBACK(NewWindowRequestedEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) {
+                      delegate_->OnViewNewWindow(id_, args);
+                    })
+          .get(),
+      &token);
+  view_->add_WindowCloseRequested(
+      SILL_CALLBACK(WindowCloseRequestedEventHandler,
+                    [this](ICoreWebView2*, IUnknown*) { delegate_->OnViewCloseRequested(id_); })
+          .get(),
+      &token);
+  view_->add_ContainsFullScreenElementChanged(
+      SILL_CALLBACK(ContainsFullScreenElementChangedEventHandler,
+                    [this](ICoreWebView2* sender, IUnknown*) {
+                      BOOL on = FALSE;
+                      sender->get_ContainsFullScreenElement(&on);
+                      delegate_->OnViewFullscreen(id_, on != FALSE);
+                    })
+          .get(),
+      &token);
+  view_->add_ProcessFailed(
+      SILL_CALLBACK(ProcessFailedEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2ProcessFailedEventArgs* args) {
+                      COREWEBVIEW2_PROCESS_FAILED_KIND kind{};
+                      args->get_ProcessFailedKind(&kind);
+                      if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+                        delegate_->OnViewProcessGone(id_, true);
+                      } else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+                        delegate_->OnViewProcessGone(id_, false);
+                      }
+                    })
+          .get(),
+      &token);
+}
+
+void TabView::SubscribePage() {
+  EventRegistrationToken token;
+  view_->add_DocumentTitleChanged(
+      SILL_CALLBACK(DocumentTitleChangedEventHandler,
+                    [this](ICoreWebView2* sender, IUnknown*) {
+                      CoString title;
+                      sender->get_DocumentTitle(title.Out());
+                      delegate_->OnViewTitle(id_, title.c_str());
+                    })
+          .get(),
+      &token);
+  view_->add_SourceChanged(
+      SILL_CALLBACK(SourceChangedEventHandler,
+                    [this](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) {
+                      CoString url;
+                      sender->get_Source(url.Out());
+                      delegate_->OnViewUrl(id_, url.c_str());
+                    })
+          .get(),
+      &token);
+  view_->add_NavigationStarting(
+      SILL_CALLBACK(NavigationStartingEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
+                      // A page that answered a form cannot be reproduced by loading its URL.
+                      ComPtr<ICoreWebView2HttpRequestHeaders> headers;
+                      BOOL body = FALSE;
+                      if (SUCCEEDED(args->get_RequestHeaders(headers.Out())) && headers) {
+                        headers->Contains(L"Content-Type", &body);
+                      }
+                      has_request_body_ = body != FALSE;
+                      capture_granted_ = false;
+                    })
+          .get(),
+      &token);
+  // The theme colour avoids a flash while the engine starts. Pages expect a white canvas.
+  view_->add_ContentLoading(
+      SILL_CALLBACK(ContentLoadingEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2ContentLoadingEventArgs*) {
+                      SetCanvasColor(RGB(255, 255, 255));
+                    })
+          .get(),
+      &token);
+  view_->add_NavigationCompleted(
+      SILL_CALLBACK(NavigationCompletedEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) {
+                      delegate_->OnViewLoaded(id_);
+                    })
+          .get(),
+      &token);
+  view_->add_PermissionRequested(
+      SILL_CALLBACK(PermissionRequestedEventHandler,
+                    [this](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
+                      COREWEBVIEW2_PERMISSION_KIND kind{};
+                      args->get_PermissionKind(&kind);
+                      if (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
+                          kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA) {
+                        capture_granted_ = true;
+                      }
+                    })
+          .get(),
+      &token);
+}
+
+void TabView::SubscribeDownloads() {
+  const auto view4 = SILL_AS(view_, ICoreWebView2_4);
+  if (!view4) return;
+  EventRegistrationToken token;
+  view4->add_DownloadStarting(
+      SILL_CALLBACK(
+          DownloadStartingEventHandler,
+          [active = downloads_](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) {
+            ComPtr<ICoreWebView2DownloadOperation> operation;
+            if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
+            ++*active;
+            EventRegistrationToken state_token;
+            operation->add_StateChanged(
+                SILL_CALLBACK(StateChangedEventHandler,
+                              [active, counted = true](ICoreWebView2DownloadOperation* sender,
+                                                       IUnknown*) mutable {
+                                COREWEBVIEW2_DOWNLOAD_STATE state{};
+                                sender->get_State(&state);
+                                const bool running =
+                                    state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+                                if (running != counted) *active += running ? 1 : -1;
+                                counted = running;
+                              })
+                    .get(),
+                &state_token);
+          })
+          .get(),
+      &token);
+}
+
+void TabView::Navigate(const std::wstring& url) {
+  Resume();
+  if (view_->Navigate(url.c_str()) == E_INVALIDARG) view_->Navigate(L"about:blank");
+}
+
+void TabView::ScrollTo(double y) {
+  const std::wstring script =
+      L"window.scrollTo(0," + std::to_wstring(static_cast<long long>(y)) + L")";
+  view_->ExecuteScript(script.c_str(), nullptr);
+}
+
+void TabView::Show(const RECT& bounds) {
+  Resume();
+  controller_->put_Bounds(bounds);
+  controller_->put_IsVisible(TRUE);
+  visible_ = true;
+}
+
+void TabView::Hide() {
+  controller_->put_IsVisible(FALSE);
+  visible_ = false;
+}
+
+void TabView::SetBounds(const RECT& bounds) { controller_->put_Bounds(bounds); }
+
+void TabView::Focus() { controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
+
+void TabView::NotifyMoved() { controller_->NotifyParentWindowPositionChanged(); }
+
+void TabView::Suspend() {
+  const auto view3 = SILL_AS(view_, ICoreWebView2_3);
+  if (!view3 || visible_ || suspended_ || suspending_) return;
+  suspending_ = true;
+  const std::weak_ptr<int> alive = alive_;
+  const HRESULT result = view3->TrySuspend(
+      SILL_CALLBACK(TrySuspendCompletedHandler,
+                    [this, alive](HRESULT status, BOOL ok) {
+                      if (alive.expired()) return;
+                      suspending_ = false;
+                      suspended_ = SUCCEEDED(status) && ok && !visible_;
+                    })
+          .get());
+  if (FAILED(result)) suspending_ = false;
+}
+
+void TabView::Resume() {
+  if (!suspended_ && !suspending_) return;
+  if (const auto view3 = SILL_AS(view_, ICoreWebView2_3)) view3->Resume();
+  suspended_ = false;
+}
+
+bool TabView::IsBusy() const {
+  if (capture_granted_ || has_request_body_ || *downloads_ > 0) return true;
+  BOOL audio = FALSE;
+  if (const auto view8 = SILL_AS(view_, ICoreWebView2_8)) view8->get_IsDocumentPlayingAudio(&audio);
+  return audio != FALSE;
+}
+
+void TabView::Probe(std::function<void(ProbeResult)> callback) {
+  Resume();
+  const std::weak_ptr<int> alive = alive_;
+  view_->ExecuteScript(
+      kProbeScript,
+      SILL_CALLBACK(ExecuteScriptCompletedHandler,
+                    [alive, callback = std::move(callback)](HRESULT status, LPCWSTR json) {
+                      if (alive.expired()) return;
+                      callback(SUCCEEDED(status) && json ? ParseProbe(json) : ProbeResult{});
+                    })
+          .get());
+}
+
+}  // namespace sill

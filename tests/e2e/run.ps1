@@ -1,0 +1,200 @@
+# End-to-end tests: drives the real browser on local pages, with a throwaway profile.
+# Usage: tests\e2e\run.ps1 [-Shots DIR] [-NoLimits]   Exit code 0 when every check passes.
+param([string]$Exe = "$PSScriptRoot\..\..\build\bin\sill.exe", [string]$Shots = '', [switch]$NoLimits)
+$ErrorActionPreference = 'Stop'
+
+Add-Type -ReferencedAssemblies System.Drawing @'
+using System;
+using System.Runtime.InteropServices;
+public static class Native {
+  public delegate bool EnumProc(IntPtr hwnd, IntPtr lparam);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, string l);
+  [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr p, IntPtr a, string c, string t);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  public struct Rect { public int L, T, R, B; }
+}
+'@
+[void][Native]::SetProcessDPIAware()
+
+$Exe = (Resolve-Path $Exe).Path
+$work = Join-Path $env:TEMP ("sill-e2e-" + [guid]::NewGuid().ToString('N'))
+$data = Join-Path $work 'profile'
+New-Item -ItemType Directory -Force $data | Out-Null
+$script:failures = 0
+$script:process = $null
+$script:hwnd = [IntPtr]::Zero
+
+# Mirrors enum Command in main_window.h and TestQuery in application.cpp.
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; SelectTab = 8 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6 }
+$WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
+
+function Test-That([string]$name, [bool]$ok, $detail = '') {
+  if ($ok) { "  ok    $name $detail" } else { "  FAIL  $name $detail"; $script:failures++ }
+}
+function Wait-For([scriptblock]$condition, [int]$seconds = 20) {
+  $end = (Get-Date).AddSeconds($seconds)
+  while ((Get-Date) -lt $end) { if (& $condition) { return $true }; Start-Sleep -Milliseconds 100 }
+  return $false
+}
+function Get-State([string]$what) { [int64][Native]::SendMessageW($hwnd, $WM_TESTQUERY, [IntPtr]$qry[$what], [IntPtr]::Zero) }
+function Send-Command([int]$id) { [void][Native]::SendMessageW($hwnd, 0x111, [IntPtr]$id, [IntPtr]::Zero) }
+function Send-LowMemory { [void][Native]::SendMessageW($hwnd, $WM_LOWMEM, [IntPtr]::Zero, [IntPtr]::Zero) }
+function Get-Engine { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) }) }
+function Start-Sill([string[]]$extra = @()) {
+  $script:process = Start-Process $Exe -ArgumentList (@("--data-dir=$data", '--test-hooks') + $extra) -PassThru
+  $script:hwnd = [IntPtr]::Zero
+  $found = Wait-For {
+    $h = [IntPtr]::Zero
+    while (($h = [Native]::FindWindowExW([IntPtr]::Zero, $h, 'SillWindow', [NullString]::Value)) -ne [IntPtr]::Zero) {
+      $owner = 0; [void][Native]::GetWindowThreadProcessId($h, [ref]$owner)
+      if ($owner -eq $process.Id) { $script:hwnd = $h; return $true }
+    }
+    return $false
+  }
+  if (-not $found) { throw 'window did not appear' }
+}
+function Stop-Sill {
+  [void][Native]::PostMessageW($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+  if (-not $process.WaitForExit(10000)) { return $false }
+  return $process.ExitCode -eq 0
+}
+function Set-Session([string[]]$lines) {
+  $text = "sill-session 1`n" + (($lines | ForEach-Object { $_ + "`n" }) -join '')
+  [IO.File]::WriteAllText("$data\session.txt", $text, (New-Object Text.UTF8Encoding $false))
+}
+function New-Page([string]$name, [string]$body) {
+  $path = Join-Path $work "$name.html"
+  [IO.File]::WriteAllText($path, "<!doctype html><title>$name</title><body>$body</body>")
+  return ([Uri]$path).AbsoluteUri
+}
+function Get-PageColor {
+  $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
+  $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $g = [Drawing.Graphics]::FromImage($bitmap); $dc = $g.GetHdc()
+  [void][Native]::PrintWindow($hwnd, $dc, 2); $g.ReleaseHdc($dc)
+  $color = $bitmap.GetPixel([int]($bitmap.Width * 0.7), [int]($bitmap.Height * 0.7))
+  $g.Dispose(); $bitmap.Dispose()
+  return $color.ToArgb() -band 0xFFFFFF
+}
+function Save-Shot([string]$name) {
+  if (-not $Shots) { return }
+  New-Item -ItemType Directory -Force $Shots | Out-Null
+  $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
+  $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $g = [Drawing.Graphics]::FromImage($bitmap); $dc = $g.GetHdc()
+  [void][Native]::PrintWindow($hwnd, $dc, 2)
+  $g.ReleaseHdc($dc); $bitmap.Save((Join-Path $Shots "$name.png")); $g.Dispose(); $bitmap.Dispose()
+}
+function Send-Input([string]$text) {
+  $frame = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'SillAddressField', [NullString]::Value)
+  $edit = [Native]::FindWindowExW($frame, [IntPtr]::Zero, 'Edit', [NullString]::Value)
+  [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, $text)
+  [void][Native]::SendMessageW($edit, 0x100, [IntPtr]13, [IntPtr]::Zero)
+}
+
+try {
+  'blank start'
+  Start-Sill
+  Start-Sleep -Seconds 2
+  $process.Refresh()
+  Test-That 'one blank tab' ((Get-State Tabs) -eq 1 -and (Get-State Status) -eq 0)
+  Test-That 'field is open' ((Get-State Field) -eq 1)
+  Test-That 'no engine process' ((Get-Engine).Count -eq 0)
+  $mb = [math]::Round($process.PrivateMemorySize64 / 1MB, 1)
+  Test-That 'shell under 12 MB private' ($NoLimits -or $mb -lt 12) "($mb MB)"
+  $cpu = $process.TotalProcessorTime.TotalMilliseconds
+  Start-Sleep -Seconds 5; $process.Refresh()
+  $cpu = $process.TotalProcessorTime.TotalMilliseconds - $cpu
+  Test-That 'no CPU while blank' ($cpu -lt 50) "($cpu ms in 5 s)"
+  Save-Shot 'blank'
+  Test-That 'clean exit' (Stop-Sill)
+
+  'restore and discard'
+  $tall = New-Page 'tall' '<div style="height:9000px">tall</div>'
+  $plain = New-Page 'plain' 'plain'
+  $dirty = New-Page 'dirty' '<input id=i><script>setTimeout(()=>i.value="typed",50)</script>'
+  $last = New-Page 'last' 'last'
+  Set-Session @("0`t1200`t$tall`ttall", "0`t0`t$plain`tplain", "0`t0`t$dirty`tdirty", "1`t0`t$last`tlast")
+  Start-Sill
+  Test-That 'four tabs restored' ((Get-State Tabs) -eq 4)
+  Test-That 'active page goes live' (Wait-For { (Get-State Status) -eq 2 })
+  Start-Sleep -Seconds 1
+  Test-That 'only the active page is live' ((Get-State Live) -eq 1)
+  foreach ($i in 0, 1, 2) {
+    Send-Command ($cmd.SelectTab + $i)
+    [void](Wait-For { (Get-State Status) -eq 2 })
+    Start-Sleep -Milliseconds 1500
+  }
+  Test-That 'visited pages are live' ((Get-State Live) -eq 4)
+  Save-Shot 'page'
+  Send-Command ($cmd.SelectTab + 3)
+  foreach ($i in 1..4) { Send-LowMemory; Start-Sleep -Milliseconds 1500 }
+  Test-That 'unsent text and the active page survive' ((Get-State Live) -eq 2) "(live $(Get-State Live))"
+  Send-Command ($cmd.SelectTab + 0)
+  Test-That 'discarded page comes back' (Wait-For { (Get-State Status) -eq 2 })
+  Start-Sleep -Seconds 2
+  Send-Command ($cmd.SelectTab + 3)
+  foreach ($i in 1..3) { Send-LowMemory; Start-Sleep -Milliseconds 1500 }
+  Start-Sleep -Seconds 3
+  $saved = [IO.File]::ReadAllText("$data\session.txt")
+  Test-That 'scroll kept across two discards' ($saved -match "0`t1200`t[^`t]*tall")
+
+  'tabs and field'
+  Send-Command $cmd.NewTab
+  Test-That 'new tab opens the field' ((Get-State Tabs) -eq 5 -and (Get-State Field) -eq 1)
+  Send-Command $cmd.NewTab
+  Test-That 'one blank tab is enough' ((Get-State Tabs) -eq 5)
+  Send-Input $plain
+  Test-That 'typed address loads' (Wait-For { (Get-State Status) -eq 2 })
+  Test-That 'page canvas is white' (Wait-For { (Get-PageColor) -eq 0xFFFFFF })
+  Test-That 'field closes' ((Get-State Field) -eq 0)
+  Send-Command $cmd.FocusField
+  Start-Sleep -Milliseconds 500
+  Save-Shot 'field-over-page'
+  Test-That 'field opens over the page' ((Get-State Field) -eq 1)
+  Send-Command $cmd.CloseTab
+  Test-That 'close tab' ((Get-State Tabs) -eq 4 -and (Get-State Field) -eq 0)
+  Send-Command $cmd.ReopenTab
+  Test-That 'reopen tab' ((Get-State Tabs) -eq 5)
+
+  'second process'
+  $second = Start-Process $Exe -ArgumentList "--data-dir=$data", 'https://example.com/' -PassThru
+  Test-That 'second process exits' ($second.WaitForExit(10000))
+  Test-That 'its address opens here' (Wait-For { (Get-State Tabs) -eq 6 })
+
+  'engine crash'
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Get-Engine | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+  Test-That 'window survives' (Wait-For { (Get-State Status) -eq 3 })
+  Save-Shot 'stopped'
+  Send-Command $cmd.Reload
+  Test-That 'page comes back' (Wait-For { (Get-State Status) -eq 2 })
+
+  'many tabs'
+  Test-That 'clean exit' (Stop-Sill)
+  Test-That 'no engine process left' (Wait-For { (Get-Engine).Count -eq 0 })
+  Set-Session (@("1`t0`t$last`tlast") + (1..399 | ForEach-Object { "0`t0`t$plain`?n=$_`tplain $_" }))
+  Start-Sill
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Start-Sleep -Seconds 3; $process.Refresh()
+  $mb = [math]::Round($process.PrivateMemorySize64 / 1MB, 1)
+  Test-That '400 tabs, one live page' ((Get-State Tabs) -eq 400 -and (Get-State Live) -eq 1)
+  Test-That 'shell under 16 MB private' ($NoLimits -or $mb -lt 16) "($mb MB, engine commit $(Get-State CommitMb) MB)"
+  Save-Shot 'many-tabs'
+  Test-That 'clean exit' (Stop-Sill)
+} catch {
+  "  FAIL  $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
+  $script:failures++
+} finally {
+  if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+"$script:failures failed checks"
+exit [int]($script:failures -ne 0)

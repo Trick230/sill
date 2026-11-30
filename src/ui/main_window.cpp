@@ -1,0 +1,440 @@
+#include "ui/main_window.h"
+
+#include <dwmapi.h>
+#include <windowsx.h>
+
+#include <utility>
+
+#include "core/url_input.h"
+
+namespace sill {
+namespace {
+
+using Kind = SidebarHit::Kind;
+
+constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
+constexpr int kDefaultWidth = 1280;
+constexpr int kDefaultHeight = 820;
+constexpr int kMinWidth = 560;
+constexpr int kMinHeight = 360;
+constexpr size_t kMaxRemoteUrl = 8'192;
+
+RECT ClientRect(HWND hwnd) {
+  RECT rect;
+  GetClientRect(hwnd, &rect);
+  return rect;
+}
+
+POINT PointFrom(LPARAM lparam) { return {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}; }
+
+Kind KindFromHitCode(WPARAM code) {
+  switch (code) {
+    case HTMINBUTTON: return Kind::kMinimize;
+    case HTMAXBUTTON: return Kind::kMaximize;
+    case HTCLOSE: return Kind::kClose;
+    default: return Kind::kNone;
+  }
+}
+
+}  // namespace
+
+MainWindow::~MainWindow() {
+  if (hwnd_) {
+    SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
+    DestroyWindow(hwnd_);
+  }
+}
+
+bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
+  callbacks_ = std::move(callbacks);
+  if (!painter_.Create()) return false;
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = WndProc;
+  wc.hInstance = instance;
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  wc.lpszClassName = kMainWindowClass;
+  if (!RegisterClassExW(&wc)) return false;
+  const UINT dpi = GetDpiForSystem();
+  hwnd_ = CreateWindowExW(0, kMainWindowClass, L"Sill", kStyle, CW_USEDEFAULT, CW_USEDEFAULT,
+                          Scale(kDefaultWidth, dpi), Scale(kDefaultHeight, dpi), nullptr, nullptr,
+                          instance, this);
+  if (!hwnd_) return false;
+  dpi_ = GetDpiForWindow(hwnd_);
+  const MARGINS margins{0, 0, 1, 0};  // keeps the window shadow
+  DwmExtendFrameIntoClientArea(hwnd_, &margins);
+  AddressField::Callbacks field;
+  field.on_submit = [this](std::wstring text) {
+    if (callbacks_.on_input) callbacks_.on_input(std::move(text));
+  };
+  field.on_cancel = [this] {
+    if (field_.over_page()) HideField();
+  };
+  if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
+  host_.Attach(hwnd_, this);
+  OnThemeChanged();
+  SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  Layout();
+  return true;
+}
+
+void MainWindow::Show(int show_command) {
+  ShowWindow(hwnd_, show_command);
+  UpdateWindow(hwnd_);
+}
+
+RECT MainWindow::PageRect() const {
+  RECT rect = ClientRect(hwnd_);
+  if (!fullscreen_) rect.left = sidebar_.width();
+  if (rect.right < rect.left) rect.right = rect.left;
+  return rect;
+}
+
+void MainWindow::Layout() {
+  sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
+  const RECT page = PageRect();
+  host_.SetBounds(page);
+  field_.Layout(page, dpi_);
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::InvalidateSidebar() {
+  RECT rect = ClientRect(hwnd_);
+  rect.right = sidebar_.width();
+  InvalidateRect(hwnd_, &rect, FALSE);
+}
+
+void MainWindow::ShowField() {
+  const Tab* tab = model_.Find(model_.active_id());
+  const bool blank = !tab || tab->IsBlank();
+  if (fullscreen_) OnHostFullscreen(false);
+  field_.Show(PageRect(), dpi_, !blank, blank ? std::wstring() : tab->url);
+}
+
+void MainWindow::HideField() {
+  const bool focused = field_.HasFocus();
+  field_.Hide();
+  if (focused) {
+    SetFocus(hwnd_);
+    host_.FocusPage();
+  }
+}
+
+void MainWindow::OnTabsChanged() {
+  const Tab* tab = model_.Find(model_.active_id());
+  const bool blank = !tab || tab->IsBlank();
+  std::wstring title = blank ? L"Sill" : (tab->title.empty() ? DisplayHost(tab->url) : tab->title);
+  SetWindowTextW(hwnd_, title.c_str());
+  if (!blank && field_.visible() && !field_.over_page()) HideField();
+  sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
+  InvalidateSidebar();
+}
+
+void MainWindow::OnActiveTabChanged(TabId, TabId current) {
+  if (fullscreen_) OnHostFullscreen(false);
+  const Tab* tab = model_.Find(current);
+  if (!tab || tab->IsBlank()) {
+    ShowField();
+  } else {
+    HideField();
+  }
+  // The engine window that had the focus may be gone, and shortcuts with it.
+  if (GetForegroundWindow() == hwnd_ && !field_.visible()) {
+    SetFocus(hwnd_);
+    host_.FocusPage();
+  }
+  sidebar_.RevealActive();
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::OnHostPageChanged() { InvalidateRect(hwnd_, nullptr, FALSE); }
+
+void MainWindow::OnHostFullscreen(bool on) {
+  if (on == fullscreen_) return;
+  fullscreen_ = on;
+  if (on) {
+    field_.Hide();
+    placement_.length = sizeof(placement_);
+    GetWindowPlacement(hwnd_, &placement_);
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
+    const RECT& r = monitor.rcMonitor;
+    SetWindowLongPtrW(hwnd_, GWL_STYLE,
+                      static_cast<LONG_PTR>((kStyle & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW)) | WS_POPUP) |
+                          (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
+    SetWindowPos(hwnd_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                 SWP_FRAMECHANGED);
+  } else {
+    SetWindowLongPtrW(hwnd_, GWL_STYLE,
+                      static_cast<LONG_PTR>(kStyle) |
+                          (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
+    SetWindowPlacement(hwnd_, &placement_);
+    SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
+                 SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
+  }
+  Layout();
+}
+
+bool MainWindow::HandleKey(UINT key) {
+  const bool control = GetKeyState(VK_CONTROL) < 0;
+  const bool shift = GetKeyState(VK_SHIFT) < 0;
+  if (GetKeyState(VK_MENU) < 0) return false;
+  Command command;
+  if (control && key == 'T') {
+    command = shift ? Command::kReopenTab : Command::kNewTab;
+  } else if (control && key == VK_TAB) {
+    command = shift ? Command::kPreviousTab : Command::kNextTab;
+  } else if (control && !shift && (key == 'W' || key == VK_F4)) {
+    command = Command::kCloseTab;
+  } else if (control && !shift && key == 'L') {
+    command = Command::kFocusField;
+  } else if (control && !shift && key >= '1' && key <= '8') {
+    command = static_cast<Command>(static_cast<int>(Command::kSelectTab1) +
+                                   static_cast<int>(key - '1'));
+  } else if (control && !shift && key == '9') {
+    command = Command::kSelectLastTab;
+  } else if ((key == VK_F5 || (control && key == 'R')) &&
+             host_.ActiveStatus() != PageStatus::kLive) {
+    command = Command::kReload;  // a live page reloads itself
+  } else {
+    return false;
+  }
+  PostMessageW(hwnd_, WM_COMMAND, static_cast<WPARAM>(command), 0);
+  return true;
+}
+
+void MainWindow::SetHover(SidebarHit hit) {
+  if (sidebar_.SetHover(hit)) InvalidateSidebar();
+}
+
+void MainWindow::OnMouseMove(POINT point) {
+  SetHover(sidebar_.HitTest(point));
+  if (!tracking_mouse_) {
+    TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+    tracking_mouse_ = TrackMouseEvent(&track) != FALSE;
+  }
+}
+
+void MainWindow::OnClick(POINT point, bool middle) {
+  const SidebarHit hit = sidebar_.HitTest(point);
+  if (middle) {
+    if (hit.tab != kNoTab) model_.Close(hit.tab);
+    return;
+  }
+  switch (hit.kind) {
+    case Kind::kTab:
+      model_.Select(hit.tab);
+      host_.ReloadStopped();
+      break;
+    case Kind::kTabClose: model_.Close(hit.tab); break;
+    case Kind::kNewTab: callbacks_.on_command(Command::kNewTab); break;
+    case Kind::kAddress: ShowField(); break;
+    default: break;
+  }
+}
+
+void MainWindow::OnFocus() {
+  if (field_.visible()) {
+    field_.Focus();
+  } else {
+    host_.FocusPage();
+  }
+}
+
+bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
+  const size_t length = data.cbData / sizeof(wchar_t);
+  if (!data.lpData || length > kMaxRemoteUrl) return false;
+  std::wstring url(static_cast<const wchar_t*>(data.lpData), length);
+  if (!url.empty() && !IsWebUrl(url)) return false;
+  if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+  SetForegroundWindow(hwnd_);
+  if (!url.empty() && callbacks_.on_remote_url) callbacks_.on_remote_url(std::move(url));
+  return true;
+}
+
+void MainWindow::OnThemeChanged() {
+  theme_ = Theme::System();
+  const BOOL dark = theme_.dark;
+  DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  field_.SetTheme(theme_);
+  host_.SetBackground(theme_.background);
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::OnSize(WPARAM kind) {
+  host_.SetWindowVisible(kind != SIZE_MINIMIZED);
+  if (kind != SIZE_MINIMIZED) Layout();
+}
+
+void MainWindow::PaintPageArea(Painter& painter, const RECT& page) const {
+  const wchar_t* message = nullptr;
+  if (host_.ActiveStatus() == PageStatus::kStopped) {
+    message = L"This page stopped working. Press F5 to load it again.";
+  } else if (host_.ActiveStatus() == PageStatus::kEngineMissing) {
+    message = L"The WebView2 engine could not start. Press F5 to try again.";
+  }
+  if (message) {
+    painter.Text(message, page, TextStyle::kMessage, theme_.text_muted, TextAlign::kCenter);
+  }
+}
+
+void MainWindow::Paint() {
+  PAINTSTRUCT ps;
+  const HDC dc = BeginPaint(hwnd_, &ps);
+  RECT client = ClientRect(hwnd_);
+  const RECT page = PageRect();
+  const bool live = host_.ActiveStatus() == PageStatus::kLive;
+  // Under a live page only the column is drawn.
+  if (live) client.right = page.left;
+  const int width = static_cast<int>(client.right);
+  const int height = static_cast<int>(client.bottom);
+  if (width > 0 && height > 0) {
+    const HDC memory = CreateCompatibleDC(dc);
+    const HBITMAP bitmap = CreateCompatibleBitmap(dc, width, height);
+    const HGDIOBJ old = SelectObject(memory, bitmap);
+    if (painter_.Begin(memory, client, dpi_)) {
+      painter_.Fill(client, theme_.background);
+      if (!live) PaintPageArea(painter_, page);
+      if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
+      painter_.End();
+    }
+    BitBlt(dc, 0, 0, width, height, memory, 0, 0, SRCCOPY);
+    SelectObject(memory, old);
+    DeleteObject(bitmap);
+    DeleteDC(memory);
+  }
+  EndPaint(hwnd_, &ps);
+}
+
+LRESULT MainWindow::OnCalcSize(WPARAM wparam, LPARAM lparam) {
+  if (!wparam || fullscreen_) return wparam ? 0 : DefWindowProcW(hwnd_, WM_NCCALCSIZE, wparam, lparam);
+  // The standard frame, without its title bar.
+  RECT& rect = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
+  const LONG top = rect.top;
+  const LRESULT result = DefWindowProcW(hwnd_, WM_NCCALCSIZE, wparam, lparam);
+  rect.top = top;
+  if (IsZoomed(hwnd_)) {
+    const UINT dpi = GetDpiForWindow(hwnd_);
+    rect.top += GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) +
+                GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+  }
+  return result;
+}
+
+LRESULT MainWindow::OnHitTest(LPARAM lparam) {
+  const LRESULT hit = DefWindowProcW(hwnd_, WM_NCHITTEST, 0, lparam);
+  if (hit != HTCLIENT || fullscreen_) return hit;
+  POINT point = PointFrom(lparam);
+  ScreenToClient(hwnd_, &point);
+  if (!IsZoomed(hwnd_) && point.y < Scale(metrics::kResizeBorder, dpi_)) return HTTOP;
+  switch (sidebar_.HitTest(point).kind) {
+    case Kind::kCaption: return HTCAPTION;
+    case Kind::kMinimize: return HTMINBUTTON;
+    case Kind::kMaximize: return HTMAXBUTTON;  // Windows shows the snap layouts here
+    case Kind::kClose: return HTCLOSE;
+    default: return HTCLIENT;
+  }
+}
+
+bool MainWindow::OnFrameMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result) {
+  *result = 0;
+  switch (message) {
+    case WM_NCCALCSIZE:
+      *result = OnCalcSize(wparam, lparam);
+      return true;
+    case WM_NCHITTEST:
+      *result = OnHitTest(lparam);
+      return true;
+    case WM_NCMOUSEMOVE:
+      SetHover({KindFromHitCode(wparam), kNoTab});
+      return false;
+    case WM_NCMOUSELEAVE:
+      SetHover({});
+      return false;
+    case WM_NCLBUTTONDOWN:
+      // Handled on release; the default would draw a classic button.
+      return KindFromHitCode(wparam) != Kind::kNone;
+    case WM_NCLBUTTONUP:
+      switch (KindFromHitCode(wparam)) {
+        case Kind::kMinimize: ShowWindow(hwnd_, SW_MINIMIZE); return true;
+        case Kind::kMaximize: ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE); return true;
+        case Kind::kClose: PostMessageW(hwnd_, WM_CLOSE, 0, 0); return true;
+        default: return false;
+      }
+    default:
+      return false;
+  }
+}
+
+LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  LRESULT result = 0;
+  if (OnFrameMessage(message, wparam, lparam, &result)) return result;
+  if (callbacks_.on_message && callbacks_.on_message(message, wparam, lparam, &result)) {
+    return result;
+  }
+  switch (message) {
+    case WM_PAINT: Paint(); return 0;
+    case WM_ERASEBKGND: return 1;
+    case WM_SIZE: OnSize(wparam); return 0;
+    case WM_MOVE: host_.NotifyMoved(); return 0;
+    case WM_SETFOCUS: OnFocus(); return 0;
+    case WM_COMMAND:
+      if (lparam == 0 && callbacks_.on_command) callbacks_.on_command(static_cast<Command>(wparam));
+      return 0;
+    case WM_KEYDOWN:
+      if (HandleKey(static_cast<UINT>(wparam))) return 0;
+      break;
+    case WM_MOUSEMOVE: OnMouseMove(PointFrom(lparam)); return 0;
+    case WM_MOUSELEAVE:
+      tracking_mouse_ = false;
+      SetHover({});
+      return 0;
+    case WM_LBUTTONDOWN: OnClick(PointFrom(lparam), false); return 0;
+    case WM_MBUTTONDOWN: OnClick(PointFrom(lparam), true); return 0;
+    case WM_MOUSEWHEEL:
+      if (sidebar_.Scroll(GET_WHEEL_DELTA_WPARAM(wparam))) InvalidateSidebar();
+      return 0;
+    case WM_GETMINMAXINFO: {
+      auto& info = *reinterpret_cast<MINMAXINFO*>(lparam);
+      info.ptMinTrackSize = {Scale(kMinWidth, dpi_), Scale(kMinHeight, dpi_)};
+      return 0;
+    }
+    case WM_DPICHANGED: {
+      dpi_ = HIWORD(wparam);
+      const RECT& r = *reinterpret_cast<const RECT*>(lparam);
+      SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+      Layout();
+      return 0;
+    }
+    case WM_SETTINGCHANGE:
+      if (lparam && lstrcmpW(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
+        OnThemeChanged();
+      }
+      break;
+    case WM_COPYDATA: return OnCopyData(*reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+    case WM_CLOSE:
+    case WM_ENDSESSION:
+      if (message == WM_ENDSESSION && !wparam) return 0;
+      if (callbacks_.on_closing) callbacks_.on_closing();
+      return 0;
+    default: break;
+  }
+  return DefWindowProcW(hwnd_, message, wparam, lparam);
+}
+
+LRESULT CALLBACK MainWindow::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_NCCREATE) {
+    auto* self = static_cast<MainWindow*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+    self->hwnd_ = hwnd;
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+  }
+  auto* self = reinterpret_cast<MainWindow*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  return self ? self->OnMessage(message, wparam, lparam)
+              : DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+}  // namespace sill

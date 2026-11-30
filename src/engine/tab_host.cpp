@@ -1,0 +1,327 @@
+#include "engine/tab_host.h"
+
+#include <algorithm>
+#include <utility>
+#include <vector>
+
+namespace sill {
+namespace {
+
+// A page that has not answered the probe by now is hung; another one is tried instead.
+constexpr uint64_t kProbeTimeoutMs = 10'000;
+
+}  // namespace
+
+TabHost::TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir,
+                 DiscardLimits limits, std::function<uint64_t()> clock)
+    : model_(model),
+      ui_thread_(ui_thread),
+      limits_(limits),
+      clock_(std::move(clock)),
+      environment_(std::move(user_data_dir)) {}
+
+TabHost::~TabHost() = default;
+
+void TabHost::Navigate(TabId id, std::wstring url) {
+  model_.SetTitle(id, {});
+  model_.SetScroll(id, 0);
+  model_.SetUrl(id, url);
+  Page& page = pages_[id];
+  page.restore_scroll = 0;
+  if (page.view) {
+    page.view->Navigate(url);
+    ShowIfActive(id);
+  } else {
+    EnsureLive(id);
+  }
+}
+
+void TabHost::ReloadStopped() {
+  const auto it = pages_.find(model_.active_id());
+  if (it == pages_.end() || !(it->second.stopped || it->second.failed)) return;
+  pages_.erase(it);
+  EnsureLive(model_.active_id());
+}
+
+void TabHost::CloseAll() {
+  delegate_ = nullptr;
+  pages_.clear();
+}
+
+void TabHost::EnsureLive(TabId id) {
+  const Tab* tab = model_.Find(id);
+  if (!tab || tab->IsBlank()) return;
+  Page& page = pages_[id];
+  if (page.view || page.generation != 0) return;  // live, or on its way
+  page.restore_scroll = tab->scroll_y;
+  CreateView(id, [this, id](TabView& view) {
+    // The URL is read now, so a navigation asked for while starting wins.
+    if (const Tab* current = model_.Find(id)) view.Navigate(current->url);
+  });
+}
+
+void TabHost::CreateView(TabId id, ViewReady ready) {
+  Page& page = pages_[id];
+  const uint32_t generation = next_generation_++;
+  page.generation = generation;
+  page.stopped = false;
+  page.failed = false;
+  const std::weak_ptr<int> alive = alive_;
+  environment_.Get([this, alive, id, generation,
+                    ready = std::move(ready)](ICoreWebView2Environment* environment) {
+    if (alive.expired()) return;
+    if (!environment) {
+      FailPage(id, generation);
+      return;
+    }
+    auto handler = SILL_CALLBACK(
+        CreateCoreWebView2ControllerCompletedHandler,
+        [this, alive, id, generation, ready](HRESULT result, ICoreWebView2Controller* controller) {
+          if (alive.expired()) {
+            if (controller) controller->Close();
+          } else {
+            OnControllerCreated(id, generation, SUCCEEDED(result) ? controller : nullptr, ready);
+          }
+        });
+    if (FAILED(environment->CreateCoreWebView2Controller(parent_, handler.get()))) {
+      FailPage(id, generation);
+    }
+  });
+}
+
+void TabHost::OnControllerCreated(TabId id, uint32_t generation,
+                                  ICoreWebView2Controller* controller, const ViewReady& ready) {
+  if (!controller) {
+    FailPage(id, generation);
+    return;
+  }
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || it->second.generation != generation) {
+    controller->Close();  // the tab was closed while its page was starting
+    return;
+  }
+  auto view = std::make_unique<TabView>(id, ComPtr<ICoreWebView2Controller>::Share(controller),
+                                        this, background_);
+  if (!view->valid()) {
+    FailPage(id, generation);
+    return;
+  }
+  it->second.view = std::move(view);
+  ready(*it->second.view);
+  ShowIfActive(id);
+  if (delegate_) delegate_->OnHostPageChanged();
+}
+
+void TabHost::FailPage(TabId id, uint32_t generation) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || it->second.generation != generation) return;
+  it->second.generation = 0;
+  it->second.failed = true;
+  if (delegate_) delegate_->OnHostPageChanged();
+}
+
+void TabHost::ShowIfActive(TabId id) {
+  TabView* view = ViewOf(id);
+  if (!view || id != model_.active_id() || !window_visible_) return;
+  view->Show(bounds_);
+  const HWND focus = GetFocus();
+  if (GetForegroundWindow() == parent_ && (focus == parent_ || !focus)) view->Focus();
+}
+
+void TabHost::SetBounds(const RECT& bounds) {
+  bounds_ = bounds;
+  if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(bounds);
+}
+
+void TabHost::SetWindowVisible(bool visible) {
+  if (window_visible_ == visible) return;
+  window_visible_ = visible;
+  if (visible) {
+    ShowIfActive(model_.active_id());
+  } else if (TabView* view = ViewOf(model_.active_id())) {
+    view->Hide();
+  }
+}
+
+void TabHost::FocusPage() {
+  TabView* view = ViewOf(model_.active_id());
+  if (view && view->visible()) view->Focus();
+}
+
+void TabHost::NotifyMoved() {
+  if (TabView* view = ViewOf(model_.active_id())) view->NotifyMoved();
+}
+
+void TabHost::OnActiveTabChanged(TabId previous, TabId current) {
+  // Show the new page before hiding the old one, so the window never flashes.
+  EnsureLive(current);
+  ShowIfActive(current);
+  if (previous != current) {
+    if (TabView* view = ViewOf(previous)) view->Hide();
+  }
+}
+
+void TabHost::OnTabClosing(TabId id) { pages_.erase(id); }
+
+void TabHost::OnViewTitle(TabId id, std::wstring title) { model_.SetTitle(id, std::move(title)); }
+
+void TabHost::OnViewUrl(TabId id, std::wstring url) {
+  if (!url.empty() && url != L"about:blank") model_.SetUrl(id, std::move(url));
+}
+
+void TabHost::OnViewLoaded(TabId id) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || !it->second.view) return;
+  const double y = std::exchange(it->second.restore_scroll, 0);
+  if (y > 0) it->second.view->ScrollTo(y);
+}
+
+void TabHost::OnViewNewWindow(TabId, ICoreWebView2NewWindowRequestedEventArgs* args) {
+  BOOL user_initiated = FALSE;
+  args->get_IsUserInitiated(&user_initiated);
+  if (!user_initiated) {
+    args->put_Handled(TRUE);  // unrequested popup
+    return;
+  }
+  ComPtr<ICoreWebView2WindowFeatures> features;
+  BOOL sized = FALSE;
+  if (SUCCEEDED(args->get_WindowFeatures(features.Out()))) features->get_HasSize(&sized);
+  // The engine does not say how a link was clicked. A popup with a size is always wanted in front.
+  const bool middle = GetAsyncKeyState(VK_MBUTTON) != 0;  // down now or pressed since last asked
+  const bool background = !sized && (middle || GetAsyncKeyState(VK_CONTROL) < 0);
+  ComPtr<ICoreWebView2Deferral> deferral;
+  if (FAILED(args->GetDeferral(deferral.Out()))) return;
+  CoString uri;
+  args->get_Uri(uri.Out());
+  std::wstring url = uri.c_str();
+  if (url.empty()) url = L"about:blank";
+  // The new page must be handed to the opener, otherwise sign-in popups lose window.opener.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), url = std::move(url), deferral,
+                   background,
+                   request = ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args)] {
+    if (alive.expired()) return;
+    request->put_Handled(TRUE);
+    const TabId id = model_.Add({}, false);
+    CreateView(id, [request, deferral](TabView& view) {
+      request->put_NewWindow(view.core());
+      deferral->Complete();
+    });
+    model_.SetUrl(id, url);
+    if (!background) model_.Select(id);
+  });
+}
+
+void TabHost::OnViewCloseRequested(TabId id) {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
+    if (!alive.expired()) model_.Close(id);
+  });
+}
+
+void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, whole_browser] {
+    if (alive.expired()) return;
+    const TabId active = model_.active_id();
+    if (whole_browser) {
+      pages_.clear();
+      environment_.Reset();
+      pages_[active].stopped = true;
+    } else if (pages_.erase(id) > 0 && id == active) {
+      pages_[active].stopped = true;
+    }
+    if (delegate_) {
+      if (id == active || whole_browser) delegate_->OnHostFullscreen(false);
+      delegate_->OnHostPageChanged();
+    }
+  });
+}
+
+void TabHost::OnViewFullscreen(TabId id, bool on) {
+  if (delegate_ && id == model_.active_id()) delegate_->OnHostFullscreen(on);
+}
+
+bool TabHost::OnViewKey(UINT virtual_key) {
+  return delegate_ && delegate_->OnHostKey(virtual_key);
+}
+
+void TabHost::Maintain(bool low_memory) {
+  if (live_count() < 2 && !low_memory) return;
+  const uint64_t now = clock_();
+  std::vector<PageState> states;
+  for (const auto& [id, page] : pages_) {
+    const Tab* tab = model_.Find(id);
+    if (!page.view || !tab) continue;
+    if (page.probe_started_ms != 0) {
+      if (now - page.probe_started_ms < kProbeTimeoutMs) return;  // one at a time
+      continue;
+    }
+    PageState state;
+    state.id = id;
+    state.last_used_ms = tab->last_used_ms;
+    state.visible = id == model_.active_id();
+    state.suspended = page.view->suspended();
+    const bool refused = page.refused_last_used_ms == tab->last_used_ms;
+    state.busy = !state.visible && (refused || page.view->IsBusy());
+    states.push_back(state);
+  }
+  const DiscardDecision decision =
+      DecideDiscard(states, limits_, environment_.CommitMb(), low_memory, now);
+  for (const TabId id : decision.suspend) {
+    if (TabView* view = ViewOf(id)) view->Suspend();
+  }
+  if (decision.discard) StartDiscard(*decision.discard);
+}
+
+void TabHost::StartDiscard(TabId id) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || !it->second.view) return;
+  it->second.probe_started_ms = clock_();
+  it->second.view->Probe([this, id](ProbeResult result) {
+    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, result] {
+      if (!alive.expired()) FinishDiscard(id, result);
+    });
+  });
+}
+
+void TabHost::FinishDiscard(TabId id, ProbeResult result) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || !it->second.view) return;
+  it->second.probe_started_ms = 0;
+  // The user may have come back, or the page may have become busy, while it was asked.
+  if (id == model_.active_id() || it->second.view->IsBusy()) return;
+  if (!result.safe) {
+    // Not asked again until the user has been back, so it cannot starve the other pages.
+    const Tab* tab = model_.Find(id);
+    it->second.refused_last_used_ms = tab ? tab->last_used_ms : 0;
+    return;
+  }
+  model_.SetScroll(id, result.scroll_y);
+  pages_.erase(it);
+}
+
+PageStatus TabHost::ActiveStatus() const {
+  const Tab* tab = model_.Find(model_.active_id());
+  if (!tab || tab->IsBlank()) return PageStatus::kBlank;
+  const auto it = pages_.find(tab->id);
+  if (it == pages_.end()) return PageStatus::kStarting;
+  if (it->second.view) return PageStatus::kLive;
+  if (it->second.stopped) return PageStatus::kStopped;
+  return it->second.failed ? PageStatus::kEngineMissing : PageStatus::kStarting;
+}
+
+size_t TabHost::live_count() const {
+  return static_cast<size_t>(
+      std::ranges::count_if(pages_, [](const auto& entry) { return entry.second.view != nullptr; }));
+}
+
+size_t TabHost::suspended_count() const {
+  return static_cast<size_t>(std::ranges::count_if(pages_, [](const auto& entry) {
+    return entry.second.view && entry.second.view->suspended();
+  }));
+}
+
+TabView* TabHost::ViewOf(TabId id) const {
+  const auto it = pages_.find(id);
+  return it == pages_.end() ? nullptr : it->second.view.get();
+}
+
+}  // namespace sill

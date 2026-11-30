@@ -1,16 +1,17 @@
-# Builds with the toolchain in deps/ only. Usage: tools\build.ps1 [-Target name]
-param([string]$Target = 'all')
+# Builds with the toolchain in deps/ only. Usage: tools\build.ps1 [-Target name] [-Sanitize]
+param([string]$Target = 'all', [switch]$Sanitize)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $d = Join-Path $root 'deps'
-$llvm = "$d\llvm-20261117\bin"
+$llvm = "$d\llvm-20261117\bin".Replace('\', '/')
 $cmake = "$d\cmake-4.5.1\bin\cmake.exe"
-$build = "$root\build"
+$build = if ($Sanitize) { "$root\build\sanitize" } else { "$root\build" }
 $env:PATH = "$llvm;$d\ninja-1.13.2;$env:SystemRoot\System32;$env:SystemRoot"
 
 # CMake caches absolute paths: a copied project folder must be reconfigured.
 $cmakeArgs = @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=None',
-  "-DCMAKE_CXX_COMPILER=$llvm\x86_64-w64-mingw32-clang++.exe")
+  "-DCMAKE_CXX_COMPILER=$llvm/x86_64-w64-mingw32-clang++.exe", "-DCMAKE_RC_COMPILER=$llvm/x86_64-w64-mingw32-windres.exe")
+$cmakeArgs += "-DSILL_SANITIZE=$(if ($Sanitize) { 'ON' } else { 'OFF' })"
 $cache = "$build\CMakeCache.txt"
 if (Test-Path $cache) {
   $here = "CMAKE_HOME_DIRECTORY:INTERNAL=" + $root.Replace('\', '/')

@@ -1,0 +1,94 @@
+// The frameless window: column on the left, page on the right.
+#pragma once
+
+#include <windows.h>
+
+#include <functional>
+#include <string>
+
+#include "core/tab_model.h"
+#include "engine/tab_host.h"
+#include "ui/address_field.h"
+#include "ui/painter.h"
+#include "ui/sidebar.h"
+#include "ui/theme.h"
+
+namespace sill {
+
+inline constexpr wchar_t kMainWindowClass[] = L"SillWindow";
+
+enum class Command {
+  kNewTab, kCloseTab, kReopenTab, kNextTab, kPreviousTab, kFocusField, kReload, kSelectLastTab,
+  kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
+};
+
+class MainWindow : public TabModelObserver, public TabHostDelegate {
+ public:
+  struct Callbacks {
+    std::function<void(Command)> on_command;
+    std::function<void(std::wstring)> on_input;       // text submitted in the field
+    std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
+    std::function<void()> on_closing;
+    // Extra messages, used by the end-to-end tests. True when handled.
+    std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
+  };
+
+  MainWindow(TabModel& model, TabHost& host) : model_(model), host_(host), sidebar_(model) {}
+  ~MainWindow();
+  MainWindow(const MainWindow&) = delete;
+  MainWindow& operator=(const MainWindow&) = delete;
+
+  bool Create(HINSTANCE instance, Callbacks callbacks);
+  void Show(int show_command);
+  HWND hwnd() const { return hwnd_; }
+
+  // Runs a shortcut later. True when the key is one.
+  bool HandleKey(UINT virtual_key);
+  void ShowField();
+  void HideField();
+  bool field_visible() const { return field_.visible(); }
+
+  // TabModelObserver
+  void OnTabsChanged() override;
+  void OnActiveTabChanged(TabId previous, TabId current) override;
+  void OnTabClosing(TabId) override {}
+
+  // TabHostDelegate
+  bool OnHostKey(UINT virtual_key) override { return HandleKey(virtual_key); }
+  void OnHostFullscreen(bool on) override;
+  void OnHostPageChanged() override;
+
+ private:
+  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+  LRESULT OnMessage(UINT message, WPARAM wparam, LPARAM lparam);
+  bool OnFrameMessage(UINT message, WPARAM wparam, LPARAM lparam, LRESULT* result);
+  LRESULT OnCalcSize(WPARAM wparam, LPARAM lparam);
+  LRESULT OnHitTest(LPARAM lparam);
+  void OnMouseMove(POINT point);
+  void OnClick(POINT point, bool middle);
+  void OnFocus();
+  bool OnCopyData(const COPYDATASTRUCT& data);
+  void OnThemeChanged();
+  void OnSize(WPARAM kind);
+  void Paint();
+  void PaintPageArea(Painter& painter, const RECT& page) const;
+  void Layout();
+  RECT PageRect() const;
+  void SetHover(SidebarHit hit);
+  void InvalidateSidebar();
+
+  TabModel& model_;
+  TabHost& host_;
+  Callbacks callbacks_;
+  HWND hwnd_ = nullptr;
+  UINT dpi_ = 96;
+  Theme theme_;
+  Painter painter_;
+  Sidebar sidebar_;
+  AddressField field_;
+  bool fullscreen_ = false;
+  bool tracking_mouse_ = false;
+  WINDOWPLACEMENT placement_{};  // before fullscreen
+};
+
+}  // namespace sill

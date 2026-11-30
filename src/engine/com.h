@@ -1,64 +1,87 @@
-// Minimal COM helpers: a smart pointer and lambda-based WebView2 callbacks.
+// Minimal COM helpers: a smart pointer, an owned string and lambda-based WebView2 callbacks.
 #pragma once
+
 #include <windows.h>
+
 #include <WebView2.h>
+
 #include <utility>
+
+namespace sill {
 
 template <class T>
 class ComPtr {
-  T* p_ = nullptr;
-
  public:
   ComPtr() = default;
-  ComPtr(const ComPtr& o) : p_(o.p_) {
-    if (p_) p_->AddRef();
+  ComPtr(const ComPtr& other) : ptr_(other.ptr_) {
+    if (ptr_) ptr_->AddRef();
   }
-  ComPtr(ComPtr&& o) noexcept : p_(std::exchange(o.p_, nullptr)) {}
-  ComPtr& operator=(ComPtr o) noexcept {
-    std::swap(p_, o.p_);
+  ComPtr(ComPtr&& other) noexcept : ptr_(std::exchange(other.ptr_, nullptr)) {}
+  ComPtr& operator=(ComPtr other) noexcept {
+    std::swap(ptr_, other.ptr_);
     return *this;
   }
-  ~ComPtr() { reset(); }
-  static ComPtr attach(T* p) {
-    ComPtr r;
-    r.p_ = p;
-    return r;
+  ~ComPtr() { Reset(); }
+
+  static ComPtr Attach(T* ptr) {
+    ComPtr result;
+    result.ptr_ = ptr;
+    return result;
   }
-  static ComPtr copy(T* p) {
-    if (p) p->AddRef();
-    return attach(p);
+  static ComPtr Share(T* ptr) {
+    if (ptr) ptr->AddRef();
+    return Attach(ptr);
   }
-  void reset() {
-    if (T* p = std::exchange(p_, nullptr)) p->Release();
+
+  void Reset() {
+    if (T* ptr = std::exchange(ptr_, nullptr)) ptr->Release();
   }
-  T* get() const { return p_; }
-  T* operator->() const { return p_; }
-  explicit operator bool() const { return p_ != nullptr; }
-  T** put() {
-    reset();
-    return &p_;
+  T* get() const { return ptr_; }
+  T* operator->() const { return ptr_; }
+  explicit operator bool() const { return ptr_ != nullptr; }
+  T** Out() {
+    Reset();
+    return &ptr_;
   }
   template <class U>
-  ComPtr<U> as(REFIID iid) const {
-    U* u = nullptr;
-    if (p_) p_->QueryInterface(iid, reinterpret_cast<void**>(&u));
-    return ComPtr<U>::attach(u);
+  ComPtr<U> As(REFIID iid) const {
+    U* result = nullptr;
+    if (ptr_) ptr_->QueryInterface(iid, reinterpret_cast<void**>(&result));
+    return ComPtr<U>::Attach(result);
   }
+
+ private:
+  T* ptr_ = nullptr;
 };
 
-// QueryInterface using the IIDs the WebView2 SDK defines in its header.
-#define SILL_AS(ptr, Iface) ((ptr).template as<Iface>(IID_##Iface))
+// QueryInterface with the IIDs the WebView2 SDK defines in its header.
+#define SILL_AS(ptr, Interface) ((ptr).As<Interface>(IID_##Interface))
 
-template <class I, const IID& Iid, class F, class Sig>
-struct Callback;
+// Owns a string returned by WebView2.
+class CoString {
+ public:
+  CoString() = default;
+  CoString(const CoString&) = delete;
+  CoString& operator=(const CoString&) = delete;
+  ~CoString() { CoTaskMemFree(ptr_); }
+  LPWSTR* Out() { return &ptr_; }
+  const wchar_t* c_str() const { return ptr_ ? ptr_ : L""; }
 
-template <class I, const IID& Iid, class F, class... A>
-struct Callback<I, Iid, F, HRESULT (STDMETHODCALLTYPE I::*)(A...)> final : I {
-  F f;
-  LONG refs = 1;
-  explicit Callback(F fn) : f(std::move(fn)) {}
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
-    if (id == IID_IUnknown || id == Iid) {
+ private:
+  LPWSTR ptr_ = nullptr;
+};
+
+template <class Interface, const IID& kIid, class Function, class Signature>
+class Callback;
+
+template <class Interface, const IID& kIid, class Function, class... Args>
+class Callback<Interface, kIid, Function, HRESULT (STDMETHODCALLTYPE Interface::*)(Args...)> final
+    : public Interface {
+ public:
+  explicit Callback(Function function) : function_(std::move(function)) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+    if (iid == IID_IUnknown || iid == kIid) {
       *out = this;
       AddRef();
       return S_OK;
@@ -66,33 +89,32 @@ struct Callback<I, Iid, F, HRESULT (STDMETHODCALLTYPE I::*)(A...)> final : I {
     *out = nullptr;
     return E_NOINTERFACE;
   }
-  ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
-  ULONG STDMETHODCALLTYPE Release() override {
-    ULONG n = InterlockedDecrement(&refs);
-    if (!n) delete this;
-    return n;
+  ULONG STDMETHODCALLTYPE AddRef() override {
+    return static_cast<ULONG>(InterlockedIncrement(&references_));
   }
-  HRESULT STDMETHODCALLTYPE Invoke(A... a) override {
-    f(a...);
+  ULONG STDMETHODCALLTYPE Release() override {
+    const LONG left = InterlockedDecrement(&references_);
+    if (left == 0) delete this;
+    return static_cast<ULONG>(left);
+  }
+  HRESULT STDMETHODCALLTYPE Invoke(Args... args) override {
+    function_(args...);
     return S_OK;
   }
+
+ private:
+  Function function_;
+  LONG references_ = 1;
 };
 
-template <class I, const IID& Iid, class F>
-ComPtr<I> makeCallback(F f) {
-  return ComPtr<I>::attach(new Callback<I, Iid, F, decltype(&I::Invoke)>(std::move(f)));
+template <class Interface, const IID& kIid, class Function>
+ComPtr<Interface> MakeCallback(Function function) {
+  return ComPtr<Interface>::Attach(
+      new Callback<Interface, kIid, Function, decltype(&Interface::Invoke)>(std::move(function)));
 }
 
-// SILL_CB(NavigationStartingEventHandler, lambda).get() is a ready handler.
-#define SILL_CB(Name, ...) \
-  makeCallback<ICoreWebView2##Name, IID_ICoreWebView2##Name>(__VA_ARGS__)
+// SILL_CALLBACK(NavigationStartingEventHandler, lambda).get() is a ready handler.
+#define SILL_CALLBACK(Name, ...) \
+  ::sill::MakeCallback<ICoreWebView2##Name, IID_ICoreWebView2##Name>(__VA_ARGS__)
 
-// Owns a string returned by WebView2.
-struct CoString {
-  LPWSTR p = nullptr;
-  CoString() = default;
-  CoString(const CoString&) = delete;
-  CoString& operator=(const CoString&) = delete;
-  ~CoString() { CoTaskMemFree(p); }
-  const wchar_t* c_str() const { return p ? p : L""; }
-};
+}  // namespace sill

@@ -7,3 +7,35 @@ add_library(sill_core STATIC
   core/utf.cpp)
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_core PUBLIC sill_options)
+
+add_library(sill_platform STATIC
+  platform/file.cpp
+  platform/ui_thread.cpp)
+target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uuid)
+
+add_library(sill_engine STATIC
+  engine/environment.cpp
+  engine/tab_host.cpp
+  engine/tab_view.cpp)
+target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2)
+
+add_library(sill_ui STATIC
+  ui/address_field.cpp
+  ui/main_window.cpp
+  ui/painter.cpp
+  ui/sidebar.cpp
+  ui/theme.cpp)
+target_link_libraries(sill_ui PUBLIC sill_core sill_engine
+  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 user32 uuid)
+
+add_executable(sill
+  app/application.cpp
+  app/main.cpp
+  app/options.cpp
+  app/single_instance.cpp
+  "${CMAKE_SOURCE_DIR}/resources/sill.rc")
+target_link_libraries(sill PRIVATE sill_ui shell32)
+target_link_options(sill PRIVATE -municode -mwindows)
+add_custom_command(TARGET sill POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+  "${WEBVIEW2_DIR}/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:sill>")

@@ -1,0 +1,38 @@
+// The single WebView2 browser process group. Started by the first page, not by the window.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "engine/com.h"
+
+namespace sill {
+
+class Environment {
+ public:
+  // Null when the WebView2 runtime is missing or failed to start.
+  using ReadyCallback = std::function<void(ICoreWebView2Environment*)>;
+
+  explicit Environment(std::wstring user_data_dir) : user_data_dir_(std::move(user_data_dir)) {}
+  Environment(const Environment&) = delete;
+  Environment& operator=(const Environment&) = delete;
+
+  void Get(ReadyCallback callback);
+
+  // Forgets a browser process that died, so the next Get starts a new one.
+  void Reset();
+
+  // Memory committed by every engine process, in MB. Zero when none runs.
+  uint64_t CommitMb() const;
+
+ private:
+  void Finish(ICoreWebView2Environment* environment);
+
+  std::wstring user_data_dir_;
+  ComPtr<ICoreWebView2Environment> environment_;
+  std::vector<ReadyCallback> waiting_;
+};
+
+}  // namespace sill

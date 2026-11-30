@@ -1,0 +1,88 @@
+// One live page: a WebView2 controller and the state needed to discard it safely.
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <string>
+
+#include "core/tab_model.h"
+#include "engine/com.h"
+
+namespace sill {
+
+// Called on the UI thread, possibly from inside an engine callback: implementations must not
+// destroy the view before returning.
+class TabViewDelegate {
+ public:
+  virtual void OnViewTitle(TabId id, std::wstring title) = 0;
+  virtual void OnViewUrl(TabId id, std::wstring url) = 0;
+  virtual void OnViewLoaded(TabId id) = 0;
+  virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
+  virtual void OnViewCloseRequested(TabId id) = 0;
+  virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
+  virtual void OnViewFullscreen(TabId id, bool on) = 0;
+  // True when the key is a Sill shortcut and the page must not see it.
+  virtual bool OnViewKey(UINT virtual_key) = 0;
+
+ protected:
+  ~TabViewDelegate() = default;
+};
+
+struct ProbeResult {
+  bool safe = false;  // nothing typed and not sent
+  double scroll_y = 0;
+};
+
+class TabView {
+ public:
+  TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDelegate* delegate,
+          COLORREF background);
+  ~TabView();
+  TabView(const TabView&) = delete;
+  TabView& operator=(const TabView&) = delete;
+
+  // False when the controller came without a usable page.
+  bool valid() const { return static_cast<bool>(view_); }
+  ICoreWebView2* core() const { return view_.get(); }
+
+  void Navigate(const std::wstring& url);
+  void ScrollTo(double y);
+  void Show(const RECT& bounds);
+  void Hide();
+  void SetBounds(const RECT& bounds);
+  void Focus();
+  void NotifyMoved();
+  void Suspend();
+
+  bool visible() const { return visible_; }
+  bool suspended() const { return suspended_; }
+  // Closing this page now would lose something the user is doing.
+  bool IsBusy() const;
+
+  // Asks the page whether it can be discarded. Never called back if the view is destroyed.
+  void Probe(std::function<void(ProbeResult)> callback);
+
+ private:
+  void Resume();
+  void SetCanvasColor(COLORREF color);
+  void ConfigureSettings();
+  void Subscribe();
+  void SubscribePage();
+  void SubscribeDownloads();
+
+  TabId id_;
+  ComPtr<ICoreWebView2Controller> controller_;
+  ComPtr<ICoreWebView2> view_;
+  TabViewDelegate* delegate_;
+  // Expires with the view, so late asynchronous results can be ignored.
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+  std::shared_ptr<int> downloads_ = std::make_shared<int>(0);
+  COLORREF canvas_color_ = CLR_INVALID;
+  bool visible_ = false;
+  bool suspended_ = false;
+  bool suspending_ = false;
+  bool capture_granted_ = false;
+  bool has_request_body_ = false;
+};
+
+}  // namespace sill
