@@ -35,7 +35,7 @@ add_library(sill_ui STATIC
   ui/sidebar.cpp
   ui/theme.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
-  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 user32 uuid windowscodecs)
+  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 shell32 user32 uuid windowscodecs)
 
 add_executable(sill
   app/application.cpp

@@ -1,6 +1,8 @@
 #include "ui/main_window.h"
 
 #include <dwmapi.h>
+#include <propsys.h>
+#include <shellapi.h>
 #include <windowsx.h>
 
 #include <cstdlib>
@@ -28,6 +30,24 @@ constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr int kDragThreshold = 6;
 constexpr int kAppIcon = 1;  // resources/sill.rc
 constexpr size_t kMaxRemoteUrl = 8'192;
+constexpr wchar_t kTaskbarId[] = L"Trick230.Sill.Browser";
+// PKEY_AppUserModel_ID, without the header that defines every key.
+constexpr PROPERTYKEY kTaskbarIdKey{
+    {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
+
+// Makes the taskbar use the window icon: it draws the logo of a package identity on a plate, and an
+// ID for the process does not replace that of the package. Null removes it, as Windows asks before
+// the window goes.
+void SetTaskbarId(HWND hwnd, const wchar_t* id) {
+  ComPtr<IPropertyStore> store;
+  if (FAILED(SHGetPropertyStoreForWindow(hwnd, IID_PPV_ARGS(store.Out())))) return;
+  PROPVARIANT value{};
+  if (id) {
+    value.vt = VT_LPWSTR;
+    value.pwszVal = const_cast<wchar_t*>(id);  // copied by SetValue
+  }
+  if (SUCCEEDED(store->SetValue(kTaskbarIdKey, value))) store->Commit();
+}
 
 RECT ClientRect(HWND hwnd) {
   RECT rect;
@@ -69,6 +89,7 @@ Kind KindFromHitCode(WPARAM code) {
 MainWindow::~MainWindow() {
   if (hwnd_) {
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
+    SetTaskbarId(hwnd_, nullptr);
     DestroyWindow(hwnd_);
   }
 }
@@ -93,6 +114,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
                           Scale(kDefaultWidth, dpi), Scale(kDefaultHeight, dpi), nullptr, nullptr,
                           instance, this);
   if (!hwnd_) return false;
+  SetTaskbarId(hwnd_, kTaskbarId);
   dpi_ = UiDpi(GetDpiForWindow(hwnd_));
   AddressField::Callbacks field;
   field.on_submit = [this](std::wstring text) {

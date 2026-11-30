@@ -10,6 +10,8 @@ $manifest = Join-Path $root 'packaging\identity\AppxManifest.xml'
 
 if ($Register) {
   if (Get-Process sill -ErrorAction SilentlyContinue) { throw 'Close Sill first.' }
+  # Windows looks for the package's logo beside the program, not beside the manifest.
+  Copy-Item (Join-Path (Split-Path $manifest) 'Assets') $bin -Recurse -Force
   Add-AppxPackage -Register $manifest -ExternalLocation $bin
 }
 if ($Unregister) {
