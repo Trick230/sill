@@ -40,9 +40,11 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 | `--test-hooks` | Messages for the end-to-end tests |
 
 ## History, downloads and settings
-Ctrl+H, Ctrl+J and Ctrl+, open them, each in a tab that needs no engine. Type on the history page to search it.
+Ctrl+H, Ctrl+J and Ctrl+, open them, as do the buttons at the bottom of the column, each in a tab that needs no engine. Type on the history page to search it.
 History is kept on this PC for 90 days, which the settings change; only http and https pages are in it. The
 settings take effect at once, except turning blocking on or off, which waits for the next start.
+
+The field suggests pages from the history as you type: choose with the arrows or the mouse.
 
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use

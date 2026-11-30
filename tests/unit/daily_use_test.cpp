@@ -97,6 +97,7 @@ TEST(HistorySearch) {
   CHECK(SearchHistory(visits, L"  SILL github ").size() == 1);
   CHECK(SearchHistory(visits, L"sill other").empty());
   CHECK(SearchHistory(visits, L"").size() == 2);
+  CHECK(SearchHistory({At(1, L"https://a.example/", L"\u00c1gua")}, L"\u00e1GUA").size() == 1);
 }
 
 TEST(DownloadsRoundTrip) {
@@ -109,6 +110,8 @@ TEST(DownloadsRoundTrip) {
   const uint32_t id = list.Add(d);
   CHECK(list.Find(id)->Progress() == 0.5);
   CHECK(list.active_count() == 1);
+  CHECK(list.ActiveProgress() == 0.5f);
+  CHECK(DownloadList().ActiveProgress() < 0);
   DownloadList again;
   again.Decode(list.Encode());
   CHECK(again.items().size() == 1);

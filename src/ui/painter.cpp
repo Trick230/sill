@@ -46,11 +46,12 @@ void Painter::CreateFormats(UINT dpi) {
     DWRITE_FONT_WEIGHT weight;
     bool icons;
   };
-  static constexpr Style kStyle[kStyles] = {{14, DWRITE_FONT_WEIGHT_MEDIUM, false},
-                                            {9.5f, DWRITE_FONT_WEIGHT_BOLD, false},
-                                            {10, DWRITE_FONT_WEIGHT_NORMAL, true},
-                                            {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
-                                            {16, DWRITE_FONT_WEIGHT_MEDIUM, false}};
+  static constexpr Style kStyle[kStyles] = {
+      {14, DWRITE_FONT_WEIGHT_MEDIUM, false}, {9.5f, DWRITE_FONT_WEIGHT_BOLD, false},
+      {10, DWRITE_FONT_WEIGHT_NORMAL, true},  {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
+      {16, DWRITE_FONT_WEIGHT_MEDIUM, false}, {12, DWRITE_FONT_WEIGHT_MEDIUM, false},
+      {14, DWRITE_FONT_WEIGHT_BOLD, false},   {14, DWRITE_FONT_WEIGHT_NORMAL, true},
+      {19, DWRITE_FONT_WEIGHT_BOLD, false}};
   for (size_t i = 0; i < kStyles; ++i) {
     const Style& style = kStyle[i];
     const float size = style.size * static_cast<float>(dpi) / 96.0f;

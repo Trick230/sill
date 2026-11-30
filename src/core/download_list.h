@@ -37,6 +37,8 @@ class DownloadList {
 
   const std::vector<Download>& items() const { return items_; }
   size_t active_count() const;
+  // Of all those under way, from 0 to 1. Negative when there are none.
+  float ActiveProgress() const;
 
   std::string Encode() const;
   // Those that were under way did not survive the program.

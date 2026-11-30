@@ -19,6 +19,9 @@ constexpr wchar_t kGlyphAdd[] = L"\uE710";
 constexpr wchar_t kGlyphBack[] = L"\uE72B";
 constexpr wchar_t kGlyphForward[] = L"\uE72A";
 constexpr wchar_t kGlyphReload[] = L"\uE72C";
+constexpr wchar_t kGlyphHistory[] = L"\uE81C";
+constexpr wchar_t kGlyphDownloads[] = L"\uE896";
+constexpr wchar_t kGlyphSettings[] = L"\uE713";
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
@@ -153,10 +156,18 @@ RECT Sidebar::AddressRect() const {
   return {margin, top, width() - margin, top + Scale(metrics::kAddressHeight, dpi_)};
 }
 
+RECT Sidebar::FooterRect(int from_left) const {
+  const int size = Scale(metrics::kNavButton, dpi_);
+  const int left =
+      Scale(metrics::kMargin - 2, dpi_) + from_left * (size + Scale(metrics::kRowGap, dpi_));
+  const int top = height_ - Scale(metrics::kMargin, dpi_) - size;
+  return {left, top, left + size, top + size};
+}
+
 RECT Sidebar::ListRect() const {
   const RECT above = AddressRect();
   return {above.left, above.bottom + Scale(metrics::kGap, dpi_), above.right,
-          height_ - Scale(metrics::kGap, dpi_)};
+          std::max(above.bottom, FooterRect(0).top - Scale(metrics::kGap, dpi_))};
 }
 
 int Sidebar::RowPitch() const { return Scale(metrics::kRowHeight + metrics::kRowGap, dpi_); }
@@ -189,6 +200,9 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (Contains(AddressRect(), point)) {
     return {ActiveIsBlank() ? Kind::kCaption : Kind::kAddress, kNoTab};
   }
+  if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
+  if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
+  if (Contains(FooterRect(2), point)) return {Kind::kSettings, kNoTab};
   const RECT list = ListRect();
   if (!Contains(list, point)) return {};
   const auto index = static_cast<size_t>((point.y - list.top + scroll_) / RowPitch());
@@ -333,6 +347,21 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
   }
 }
 
+void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
+  PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
+  PaintButton(painter, theme, Kind::kDownloads, kGlyphDownloads, FooterRect(1), true);
+  PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(2), true);
+  if (downloading_ < 0) return;
+  const RECT button = FooterRect(1);
+  const auto left = static_cast<float>(button.left + Scale(4, dpi_));
+  const auto right = static_cast<float>(button.right - Scale(4, dpi_));
+  const auto bottom = static_cast<float>(button.bottom);
+  const auto line = static_cast<float>(Scale(2, dpi_));
+  painter.FillRoundF(left, bottom - line, right, bottom, line / 2, theme.selected);
+  painter.FillRoundF(left, bottom - line, left + (right - left) * std::min(downloading_, 1.0f),
+                     bottom, line / 2, theme.text);
+}
+
 void Sidebar::PaintNewTab(Painter& painter, const Theme& theme) const {
   RECT row = RowRect(0);
   OffsetRect(&row, 0,
@@ -389,6 +418,7 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   painter.PopClip();
   PaintCaption(painter, theme, maximized);
   PaintAddress(painter, theme);
+  PaintFooter(painter, theme);
   painter.Fill({width() - 1, 0, width(), height_}, theme.divider);
 }
 }  // namespace sill

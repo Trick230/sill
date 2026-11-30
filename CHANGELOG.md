@@ -23,6 +23,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Empty stand-ins for blocked files, and links that only lead elsewhere are skipped.
 - Script filters of eleven kinds, with code of our own.
 - History, downloads and settings pages, drawn by Sill.
+- Suggestions from the history in the field, and buttons for the pages of Sill.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
 

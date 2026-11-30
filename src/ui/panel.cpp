@@ -26,17 +26,36 @@ constexpr int kSwitchWidth = 38;
 constexpr int kSwitchHeight = 22;
 constexpr int kWheelStep = 96;
 constexpr size_t kMaxQuery = 100;
+constexpr int kCard = 60;
+constexpr int kBelow = 38;  // more, for the buttons under the text
+constexpr int kTile = 30;
+constexpr int kNavWidth = 208;
+constexpr int kNavNarrow = 52;  // the icons only
+constexpr int kNavSide = 14;
+constexpr int kNavTop = 112;
+constexpr int kNavRow = 32;
+constexpr int kNavApart = 18;
+constexpr int kMinContent = 360;  // beside the categories
+constexpr wchar_t kGlyphSearch[] = L"\uE721";
 
 int Width(const RECT& r) { return static_cast<int>(r.right - r.left); }
 int Height(const RECT& r) { return static_cast<int>(r.bottom - r.top); }
 
 }  // namespace
 
-void Panel::Set(std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh) {
-  if (rows.size() != rows_.size()) selected_ = kNone;  // it would be on another one
-  title_ = std::move(title);
-  searchable_ = searchable;
-  rows_ = std::move(rows);
+void Panel::Set(PanelPage page, bool fresh) {
+  if (page.rows.size() != rows_.size()) {
+    selected_ = kNone;  // it would be on another one
+  } else if (selected_ != kNone &&
+             page.rows[selected_].buttons.size() != rows_[selected_].buttons.size()) {
+    selected_button_ = kNone;
+  }
+  title_ = std::move(page.title);
+  glyph_ = std::move(page.glyph);
+  search_ = std::move(page.search);
+  nav_title_ = std::move(page.nav_title);
+  nav_ = std::move(page.nav);
+  rows_ = std::move(page.rows);
   hover_ = {};
   if (fresh) {
     scroll_ = 0;
@@ -51,6 +70,9 @@ void Panel::Set(std::wstring title, bool searchable, std::vector<PanelRow> rows,
 
 void Panel::Clear() {
   rows_ = {};
+  nav_ = {};
+  below_ = {};
+  spots_ = {};
   tops_ = {};
   widths_ = {};
   hover_ = {};
@@ -58,23 +80,33 @@ void Panel::Clear() {
 }
 
 void Panel::SetLayout(const RECT& area, UINT dpi) {
+  const bool same = dpi == dpi_ && Width(area) == Width(area_);
+  if (dpi != dpi_) text_widths_.clear();
   area_ = area;
-  if (dpi != dpi_) {
-    dpi_ = dpi;
-    text_widths_.clear();
-    Measure();
-  }
+  dpi_ = dpi;
+  if (!same) Measure();
   SetScroll(scroll_);
 }
 
-int Panel::HeightOf(const PanelRow& row) const {
-  switch (row.kind) {
+int Panel::NavWidth() const {
+  if (nav_.empty()) return 0;
+  return S(IsNavNarrow() ? kNavNarrow : kNavWidth);
+}
+
+bool Panel::IsNavNarrow() const { return Width(area_) < S(kNavWidth + kMinContent); }
+
+int Panel::ContentWidth() const {
+  return std::max(0, std::min(Width(area_) - NavWidth() - 2 * S(kSide), S(kMaxWidth)));
+}
+
+int Panel::HeightOf(size_t row) const {
+  switch (rows_[row].kind) {
     case PanelRow::Kind::kSection:
       return S(kSection);
     case PanelRow::Kind::kNote:
       return S(kNote);
     default:
-      return S(kItem);
+      return rows_[row].card ? S(kCard) + below_[row] * S(kBelow) : S(kItem);
   }
 }
 
@@ -82,8 +114,10 @@ void Panel::Measure() {
   tops_.assign(1, 0);
   tops_.reserve(rows_.size() + 1);
   widths_.assign(rows_.size(), {});
+  below_.assign(rows_.size(), 0);
+  spots_.assign(rows_.size(), {});
   for (size_t i = 0; i < rows_.size(); ++i) {
-    tops_.push_back(tops_.back() + HeightOf(rows_[i]));
+    int total = 0;
     for (const PanelButton& button : rows_[i].buttons) {
       const auto [known, fresh] = text_widths_.try_emplace(button.text, 0);
       if (fresh) {
@@ -91,7 +125,26 @@ void Panel::Measure() {
                         2 * S(kButtonPad);
       }
       widths_[i].push_back(known->second);
+      total += known->second;
     }
+    const bool below = rows_[i].card && rows_[i].choices &&
+                       (rows_[i].buttons.size() > 3 || total > ContentWidth() / 2);
+    if (below) {
+      const int lead = S(kPad) + (rows_[i].glyph.empty() ? 0 : S(kTile) + S(kPad)) + S(2);
+      const int room = ContentWidth() - lead - S(kPad);
+      int x = 0;
+      int line = 0;
+      for (const int width : widths_[i]) {
+        if (x > 0 && x + width > room) {
+          x = 0;
+          ++line;
+        }
+        spots_[i].push_back({x, line});
+        x += width;
+      }
+      below_[i] = line + 1;
+    }
+    tops_.push_back(tops_.back() + HeightOf(i));
   }
 }
 
@@ -109,18 +162,59 @@ void Panel::Changed() const {
 }
 
 RECT Panel::RowRect(size_t index) const {
-  const int width = std::min(Width(area_) - 2 * S(kSide), S(kMaxWidth));
-  const int left = static_cast<int>(area_.left) + (Width(area_) - width) / 2;
+  const int width = ContentWidth();
+  const int start = static_cast<int>(area_.left) + NavWidth();
+  const int left = start + (static_cast<int>(area_.right) - start - width) / 2;
   const int top = ViewTop() + tops_[index] - scroll_;
   return {left, top, left + width, ViewTop() + tops_[index + 1] - scroll_};
 }
 
+int Panel::TextLeft(size_t row) const {
+  const int left = static_cast<int>(RowRect(row).left) + S(kPad);
+  return rows_[row].glyph.empty() ? left : left + S(kTile) + S(kPad);
+}
+
+RECT Panel::NavRect(size_t index) const {
+  const bool narrow = IsNavNarrow();
+  int top = static_cast<int>(area_.top) + S(narrow ? 24 : kNavTop);
+  for (size_t i = 0; i <= index; ++i) {
+    if (nav_[i].apart) top += S(kNavApart);
+    if (i < index) top += S(kNavRow) + S(2);
+  }
+  const int side = S(narrow ? 8 : kNavSide);
+  return {area_.left + side, top, area_.left + NavWidth() - side, top + S(kNavRow)};
+}
+
+RECT Panel::SearchRect() const {
+  if (NavWidth() > 0 && !IsNavNarrow()) {
+    const int top = static_cast<int>(area_.top) + S(62);
+    return {area_.left + S(kNavSide), top, area_.left + NavWidth() - S(kNavSide), top + S(32)};
+  }
+  const int width = ContentWidth();
+  const int start = static_cast<int>(area_.left) + NavWidth();
+  const int right = start + (static_cast<int>(area_.right) - start + width) / 2;
+  const int middle = static_cast<int>(area_.top) + S(48);
+  return {right - S(kSearchWidth), middle - S(kSearchHeight) / 2, right,
+          middle + S(kSearchHeight) / 2};
+}
+
 RECT Panel::ButtonRect(size_t row, size_t button) const {
-  RECT r = RowRect(row);
-  int right = static_cast<int>(r.right) - S(kPad) / 2;
-  for (size_t i = rows_[row].buttons.size(); i-- > button + 1;) right -= widths_[row][i] + S(4);
-  const int middle = static_cast<int>(r.top + r.bottom) / 2;
-  return {right - widths_[row][button], middle - S(kButtonHeight) / 2, right,
+  const RECT r = RowRect(row);
+  const int gap = rows_[row].choices ? 0 : S(4);
+  int left = 0;
+  int middle = 0;
+  if (below_[row] > 0) {
+    const POINT spot = spots_[row][button];
+    left = TextLeft(row) + S(2) + static_cast<int>(spot.x);
+    middle = static_cast<int>(r.bottom) - S(5) -
+             S(kBelow) * (below_[row] - static_cast<int>(spot.y)) + S(kBelow) / 2;
+  } else {
+    int right = static_cast<int>(r.right) - S(kPad);
+    for (size_t i = rows_[row].buttons.size(); i-- > button + 1;) right -= widths_[row][i] + gap;
+    left = right - widths_[row][button];
+    middle = static_cast<int>(r.top + r.bottom) / 2;
+  }
+  return {left, middle - S(kButtonHeight) / 2, left + widths_[row][button],
           middle + S(kButtonHeight) / 2};
 }
 
@@ -132,16 +226,24 @@ size_t Panel::RowAt(int y) const {
 }
 
 Panel::Hit Panel::HitTest(POINT point) const {
-  if (!Contains(point) || point.y < ViewTop()) return {};
+  if (!Contains(point)) return {};
+  if (point.x < area_.left + NavWidth()) {
+    for (size_t i = 0; i < nav_.size(); ++i) {
+      const RECT rect = NavRect(i);
+      if (PtInRect(&rect, point)) return {kNone, nav_[i].action, kNone, i};
+    }
+    return {};
+  }
+  if (point.y < ViewTop()) return {};
   const size_t index = RowAt(static_cast<int>(point.y));
   if (index >= rows_.size()) return {};
   const RECT rect = RowRect(index);
   if (!PtInRect(&rect, point)) return {};
   for (size_t i = 0; i < rows_[index].buttons.size(); ++i) {
     const RECT button = ButtonRect(index, i);
-    if (PtInRect(&button, point)) return {index, rows_[index].buttons[i].action, i};
+    if (PtInRect(&button, point)) return {index, rows_[index].buttons[i].action, i, kNone};
   }
-  return {index, rows_[index].action, kNone};
+  return {index, rows_[index].action, kNone, kNone};
 }
 
 void Panel::OnMouseMove(POINT point) {
@@ -205,7 +307,15 @@ void Panel::MoveSelection(int step) {
 }
 
 void Panel::MoveButton(int step) {
-  if (selected_ == kNone) return;
+  if (selected_ == kNone) {
+    // Between the categories, when no row has the keys.
+    const auto it = std::ranges::find_if(nav_, &PanelNav::on);
+    if (it == nav_.end() || !callbacks_.on_action) return;
+    const auto at = static_cast<int>(it - nav_.begin()) + step;
+    if (at < 0 || at >= static_cast<int>(nav_.size())) return;
+    callbacks_.on_action(kNoRow, nav_[static_cast<size_t>(at)].action);
+    return;
+  }
   const PanelRow& row = rows_[selected_];
   // The row itself comes before its buttons, when it does something.
   const int first = row.action != 0 ? -1 : 0;
@@ -245,17 +355,15 @@ bool Panel::OnKey(UINT key) {
       MoveButton(1);
       return true;
     case VK_SPACE:
-      if (searchable_) return false;  // it is typed
+      if (!query_.empty()) return false;  // it is typed
       Activate();
       return true;
     case VK_RETURN:
       Activate();
       return true;
     case VK_DELETE:
-      // The last button is the one that takes away.
-      if (searchable_ && selected_ != kNone && !rows_[selected_].buttons.empty() &&
-          callbacks_.on_action) {
-        callbacks_.on_action(selected_, rows_[selected_].buttons.back().action);
+      if (selected_ != kNone && rows_[selected_].remove != 0 && callbacks_.on_action) {
+        callbacks_.on_action(selected_, rows_[selected_].remove);
       }
       return true;
     default:
@@ -272,7 +380,7 @@ void Panel::SetQuery(std::wstring query) {
 }
 
 bool Panel::OnChar(wchar_t c) {
-  if (!searchable_) return false;
+  if (search_.empty()) return false;
   if (c == L'\b') {
     if (!query_.empty()) {
       // A letter outside the first plane is two units.
@@ -282,38 +390,105 @@ bool Panel::OnChar(wchar_t c) {
     }
   } else if (c == 0x1B) {
     SetQuery({});
+  } else if (c == L' ' && query_.empty()) {
+    return true;  // nothing to look for yet
   } else if (c >= L' ' && c != 0x7F && query_.size() < kMaxQuery) {
     SetQuery(query_ + c);
   }
   return true;
 }
 
+void Panel::PaintButtons(Painter& painter, const Theme& theme, size_t index) const {
+  const PanelRow& row = rows_[index];
+  if (row.buttons.empty()) return;
+  const auto radius = static_cast<float>(S(metrics::kButtonRadius));
+  for (size_t i = 0; row.choices && i < row.buttons.size();) {
+    // A frame for each line of them.
+    size_t end = i;
+    while (end + 1 < row.buttons.size() &&
+           ButtonRect(index, end + 1).top == ButtonRect(index, i).top) {
+      ++end;
+    }
+    RECT track = ButtonRect(index, i);
+    track.right = ButtonRect(index, end).right;
+    InflateRect(&track, S(2), S(2));
+    const float round = radius + static_cast<float>(S(2));
+    painter.FillRound(track, round, theme.surface);
+    painter.StrokeRound(track, round, theme.divider);
+    i = end + 1;
+  }
+  for (size_t i = 0; i < row.buttons.size(); ++i) {
+    const PanelButton& button = row.buttons[i];
+    const RECT rect = ButtonRect(index, i);
+    const bool lit = (hover_.row == index && hover_.button == i) ||
+                     (selected_ == index && selected_button_ == i);
+    if (button.on || lit) {
+      painter.FillRound(rect, radius, button.on ? theme.selected : theme.hover);
+    } else if (!row.choices) {
+      painter.FillRound(rect, radius, theme.surface);
+    }
+    const bool quiet = row.choices && !button.on;
+    painter.Text(button.text, rect, TextStyle::kBody, quiet ? theme.text_muted : theme.text,
+                 TextAlign::kCenter);
+  }
+}
+
+void Panel::PaintSwitch(Painter& painter, const Theme& theme, const RECT& track, bool on) const {
+  const float round = static_cast<float>(Height(track)) / 2;
+  painter.FillRound(track, round, on ? theme.text : theme.surface);
+  if (!on) painter.StrokeRound(track, round, theme.text_faint);
+  const int gap = S(3);
+  const int knob = Height(track) - 2 * gap;
+  const int x =
+      on ? static_cast<int>(track.right) - gap - knob : static_cast<int>(track.left) + gap;
+  const int y = static_cast<int>(track.top) + gap;
+  painter.FillRoundF(static_cast<float>(x), static_cast<float>(y), static_cast<float>(x + knob),
+                     static_cast<float>(y + knob), static_cast<float>(knob) / 2,
+                     on ? Color(theme.solid) : theme.text_muted);
+}
+
 void Panel::PaintRow(Painter& painter, const Theme& theme, size_t index) const {
   const PanelRow& row = rows_[index];
   const RECT rect = RowRect(index);
   if (row.kind == PanelRow::Kind::kSection) {
-    const RECT text{rect.left, rect.top + S(14), rect.right, rect.bottom};
-    painter.Text(row.text, text, TextStyle::kBody, theme.text_muted, TextAlign::kLeft);
+    const bool over_card = index + 1 < rows_.size() && rows_[index + 1].card;
+    const RECT text{rect.left + (over_card ? S(4) : 0), rect.top + S(14), rect.right, rect.bottom};
+    painter.Text(row.text, text, over_card ? TextStyle::kSmall : TextStyle::kBody, theme.text_muted,
+                 TextAlign::kLeft);
     return;
   }
   if (row.kind == PanelRow::Kind::kNote) {
     painter.Text(row.text, rect, TextStyle::kBody, theme.text_faint, TextAlign::kLeft);
     return;
   }
-  const bool hovered = hover_.row == index && (row.action != 0 || !row.buttons.empty());
-  const float radius = static_cast<float>(S(metrics::kRadius));
+  const bool does = row.action != 0 || (!row.buttons.empty() && !row.card);
+  RECT back = rect;
+  if (row.card) InflateRect(&back, -S(3), -S(3));
+  const float radius = static_cast<float>(S(metrics::kButtonRadius));
   if (index == selected_) {
-    painter.FillRound(rect, radius, theme.selected);
-  } else if (hovered) {
-    painter.FillRound(rect, radius, theme.hover);
+    painter.FillRound(back, radius, theme.hover);
+  } else if (hover_.row == index && does) {
+    painter.FillRound(back, radius, theme.hover);
+  }
+  // The line between two rows of a card.
+  if (row.card && index > 0 && rows_[index - 1].card) {
+    painter.Fill({rect.left + S(kPad), rect.top, rect.right - S(kPad), rect.top + 1},
+                 theme.divider);
   }
 
+  const int first =
+      row.card ? static_cast<int>(rect.top) + S(kCard) : static_cast<int>(rect.bottom);
+  const int middle = (static_cast<int>(rect.top) + first) / 2;
   int left = static_cast<int>(rect.left) + S(kPad);
   int right = static_cast<int>(rect.right) - S(kPad);
-  if (!row.icon_url.empty()) {
+  if (!row.glyph.empty()) {
+    const RECT tile{left, middle - S(kTile) / 2, left + S(kTile), middle + S(kTile) / 2};
+    painter.FillRound(tile, radius, theme.surface);
+    painter.Text(row.glyph, tile, TextStyle::kGlyph, theme.text_muted, TextAlign::kCenter);
+    left = TextLeft(index);
+  } else if (!row.icon_url.empty()) {
     const int size = S(metrics::kIcon);
-    const int top = static_cast<int>(rect.top) + (Height(rect) - size) / 2;
-    const RECT icon{left, top, left + size, top + size};
+    const RECT icon{left, middle - size / 2, left + size, middle - size / 2 + size};
     if (const IconImage* image = icons_.Get(row.icon_url, size)) {
       painter.Image(image->pixels.data(), image->size, icon);
     } else {
@@ -326,33 +501,25 @@ void Panel::PaintRow(Painter& painter, const Theme& theme, size_t index) const {
     }
     left += size + S(kPad);
   }
-  for (size_t i = row.buttons.size(); i-- > 0;) {
-    const RECT button = ButtonRect(index, i);
-    const bool lit = (hover_.row == index && hover_.button == i) ||
-                     (selected_ == index && selected_button_ == i);
-    painter.FillRound(button, static_cast<float>(S(metrics::kButtonRadius)),
-                      lit ? theme.selected : theme.surface);
-    painter.Text(row.buttons[i].text, button, TextStyle::kBody, theme.text, TextAlign::kCenter);
-    right = static_cast<int>(button.left) - S(kPad);
+  PaintButtons(painter, theme, index);
+  if (!row.buttons.empty() && below_[index] == 0) {
+    right = static_cast<int>(ButtonRect(index, 0).left) - S(kPad);
   }
   if (row.has_switch) {
-    const int middle = static_cast<int>(rect.top + rect.bottom) / 2;
     const RECT track{right - S(kSwitchWidth), middle - S(kSwitchHeight) / 2, right,
                      middle + S(kSwitchHeight) / 2};
-    const float round = static_cast<float>(Height(track)) / 2;
-    painter.FillRound(track, round, row.on ? theme.text : theme.surface);
-    if (!row.on) painter.StrokeRound(track, round, theme.text_faint);
-    const int gap = S(3);
-    const int knob = Height(track) - 2 * gap;
-    const int x =
-        row.on ? static_cast<int>(track.right) - gap - knob : static_cast<int>(track.left) + gap;
-    painter.FillRoundF(static_cast<float>(x), static_cast<float>(track.top + gap),
-                       static_cast<float>(x + knob), static_cast<float>(track.top + gap + knob),
-                       static_cast<float>(knob) / 2,
-                       row.on ? Color(theme.solid) : theme.text_muted);
+    PaintSwitch(painter, theme, track, row.on);
     right = static_cast<int>(track.left) - S(kPad);
   }
-  if (right > left) {
+  if (right > left && row.card) {
+    const bool two = !row.detail.empty();
+    const RECT text{left, rect.top + (two ? S(10) : 0), right, two ? middle + S(1) : first};
+    painter.Text(row.text, text, TextStyle::kStrong, theme.text, TextAlign::kLeft);
+    if (two) {
+      painter.Text(row.detail, {left, middle + S(1), right, first - S(9)}, TextStyle::kSmall,
+                   theme.text_muted, TextAlign::kLeft);
+    }
+  } else if (right > left) {
     // The text takes what it needs, up to two thirds, and the detail the rest.
     const int space = right - left;
     int width = space;
@@ -379,24 +546,92 @@ void Panel::PaintRow(Painter& painter, const Theme& theme, size_t index) const {
   }
 }
 
-void Panel::Paint(Painter& painter, const Theme& theme) const {
-  if (Width(area_) <= 2 * S(kSide)) return;
-  const int width = std::min(Width(area_) - 2 * S(kSide), S(kMaxWidth));
-  const int left = static_cast<int>(area_.left) + (Width(area_) - width) / 2;
-  const RECT title{left, area_.top + S(26), left + width, area_.top + S(70)};
-  painter.Text(title_, title, TextStyle::kField, theme.text, TextAlign::kLeft);
-  if (searchable_ && width > S(kSearchWidth) * 3 / 2) {
-    const int middle = static_cast<int>(title.top + title.bottom) / 2;
-    const RECT box{left + width - S(kSearchWidth), middle - S(kSearchHeight) / 2, left + width,
-                   middle + S(kSearchHeight) / 2};
-    painter.FillRound(box, static_cast<float>(S(metrics::kRadius)), theme.surface);
-    const RECT text{box.left + S(kPad), box.top, box.right - S(kPad), box.bottom};
-    painter.Text(query_.empty() ? std::wstring(L"Type to search") : query_ + L"|", text,
-                 TextStyle::kBody, query_.empty() ? theme.text_faint : theme.text,
-                 TextAlign::kLeft);
+void Panel::PaintSearch(Painter& painter, const Theme& theme) const {
+  if (search_.empty()) return;
+  const bool beside = NavWidth() > 0 && !IsNavNarrow();
+  if (!beside && ContentWidth() <= S(kSearchWidth) * 3 / 2) return;
+  const RECT box = SearchRect();
+  painter.FillRound(box, static_cast<float>(S(metrics::kRadius)), theme.surface);
+  const int icon = static_cast<int>(box.left) + S(8) + S(18);
+  painter.Text(kGlyphSearch, {box.left + S(8), box.top, icon, box.bottom}, TextStyle::kIcon,
+               theme.text_faint, TextAlign::kCenter);
+  painter.Text(query_.empty() ? search_ : query_ + L"|",
+               {icon + S(4), box.top, box.right - S(8), box.bottom}, TextStyle::kBody,
+               query_.empty() ? theme.text_faint : theme.text, TextAlign::kLeft);
+}
+
+void Panel::PaintNav(Painter& painter, const Theme& theme) const {
+  if (NavWidth() == 0) return;
+  const RECT whole{area_.left, area_.top, area_.left + NavWidth(), area_.bottom};
+  painter.Fill(whole, theme.surface);
+  painter.Fill({whole.right - 1, whole.top, whole.right, whole.bottom}, theme.divider);
+  const bool narrow = IsNavNarrow();
+  if (!narrow) {
+    painter.Text(nav_title_,
+                 {whole.left + S(kNavSide + 8), whole.top + S(22), whole.right, whole.top + S(54)},
+                 TextStyle::kStrong, theme.text, TextAlign::kLeft);
   }
-  painter.PushClip({area_.left, ViewTop(), area_.right, area_.bottom});
-  for (size_t i = RowAt(ViewTop()); i < rows_.size(); ++i) {
+  for (size_t i = 0; i < nav_.size(); ++i) {
+    const RECT rect = NavRect(i);
+    if (nav_[i].apart) {
+      const int y = static_cast<int>(rect.top) - S(kNavApart) / 2 - S(1);
+      painter.Fill({rect.left + S(8), y, rect.right - S(8), y + 1}, theme.divider);
+    }
+    const bool lit = hover_.nav == i;
+    if (nav_[i].on || lit) {
+      painter.FillRound(rect, static_cast<float>(S(metrics::kButtonRadius)),
+                        nav_[i].on ? theme.selected : theme.hover);
+    }
+    const Color color = nav_[i].on || lit ? theme.text : theme.text_muted;
+    if (narrow) {
+      painter.Text(nav_[i].glyph, rect, TextStyle::kGlyph, color, TextAlign::kCenter);
+      continue;
+    }
+    const int icon = static_cast<int>(rect.left) + S(8) + S(18);
+    painter.Text(nav_[i].glyph, {rect.left + S(8), rect.top, icon, rect.bottom}, TextStyle::kGlyph,
+                 color, TextAlign::kCenter);
+    painter.Text(nav_[i].text, {icon + S(10), rect.top, rect.right - S(4), rect.bottom},
+                 nav_[i].on ? TextStyle::kStrong : TextStyle::kBody, color, TextAlign::kLeft);
+  }
+}
+
+void Panel::Paint(Painter& painter, const Theme& theme) const {
+  const int width = ContentWidth();
+  if (width <= 2 * S(kSide)) return;
+  PaintNav(painter, theme);
+  const int start = static_cast<int>(area_.left) + NavWidth();
+  int left = start + (static_cast<int>(area_.right) - start - width) / 2;
+  const RECT title{left, area_.top + S(26), left + width, area_.top + S(70)};
+  if (!glyph_.empty()) {
+    painter.Text(glyph_, {left, title.top, left + S(24), title.bottom}, TextStyle::kGlyph,
+                 theme.text, TextAlign::kCenter);
+    left += S(34);
+  }
+  const bool no_search = (NavWidth() == 0 || IsNavNarrow()) && width <= S(kSearchWidth) * 3 / 2;
+  painter.Text(no_search && !query_.empty() ? query_ : title_,
+               {left, title.top, title.right, title.bottom}, TextStyle::kTitle, theme.text,
+               TextAlign::kLeft);
+  PaintSearch(painter, theme);
+  painter.PushClip({start, ViewTop(), area_.right, area_.bottom});
+  const size_t from = RowAt(ViewTop());
+  // The frames first, whole even where only a part is in sight.
+  size_t group = from;
+  while (group > 0 && group < rows_.size() && rows_[group].card && rows_[group - 1].card) --group;
+  for (size_t i = group; i < rows_.size() && RowRect(i).top < area_.bottom;) {
+    if (!rows_[i].card) {
+      ++i;
+      continue;
+    }
+    size_t end = i;
+    while (end + 1 < rows_.size() && rows_[end + 1].card) ++end;
+    const RECT top = RowRect(i);
+    const RECT frame{top.left, top.top, top.right, RowRect(end).bottom};
+    const auto radius = static_cast<float>(S(metrics::kRadius));
+    painter.FillRound(frame, radius, theme.surface);
+    painter.StrokeRound(frame, radius, theme.divider);
+    i = end + 1;
+  }
+  for (size_t i = from; i < rows_.size(); ++i) {
     if (RowRect(i).top >= area_.bottom) break;
     PaintRow(painter, theme, i);
   }

@@ -110,6 +110,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_closing = [this] { OnClosing(); };
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
+  callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
+  callbacks.on_field_closed = [this] { pages_.ForgetSuggestions(); };
   callbacks.panel.on_query = [this](const std::wstring& query) { pages_.OnQuery(query); };
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
     return OnMessage(message, wparam, result);
@@ -117,9 +119,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   if (!window_.Create(instance, std::move(callbacks))) return 1;
   instance_.Mark(window_.hwnd());
   Pages::Callbacks pages;
-  pages.show = [this](std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh) {
-    window_.ShowPanel(std::move(title), searchable, std::move(rows), fresh);
-  };
+  pages.show = [this](PanelPage page, bool fresh) { window_.ShowPanel(std::move(page), fresh); };
   pages.open = [this](const std::wstring& address) { model_.Add(address, true); };
   pages.settings_changed = [this] { ApplySettings(); };
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
@@ -128,7 +128,10 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.window = [this] { return window_.hwnd(); };
   pages_.SetCallbacks(std::move(pages));
   downloads_.Attach(window_.hwnd());
-  downloads_.SetChanged([this] { pages_.OnDownloadsChanged(); });
+  downloads_.SetChanged([this] {
+    window_.SetDownloading(downloads_.list().ActiveProgress());
+    pages_.OnDownloadsChanged();
+  });
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   host_.SetStrict(settings_.strict);
   pages_.TidyHistoryFile();
@@ -151,7 +154,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
       continue;
     }
     TranslateMessage(&message);
+    window_.SetDispatching(true);
     DispatchMessageW(&message);
+    window_.SetDispatching(false);
   }
   return static_cast<int>(message.wParam);
 }

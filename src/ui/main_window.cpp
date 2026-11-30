@@ -117,7 +117,19 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   SetTaskbarId(hwnd_, kTaskbarId);
   dpi_ = UiDpi(GetDpiForWindow(hwnd_));
   AddressField::Callbacks field;
+  field.on_text = [this](const std::wstring& text) {
+    if (!callbacks_.on_suggest) return;
+    suggestions_.Set(callbacks_.on_suggest(text));
+    LayoutSuggestions();
+    InvalidateSuggestions();
+  };
+  field.on_key = [this](UINT key) {
+    if (!suggestions_.Move(key == VK_DOWN ? 1 : -1)) return false;
+    InvalidateSuggestions();
+    return true;
+  };
   field.on_submit = [this](std::wstring text) {
+    if (const auto chosen = suggestions_.Selected()) text = *chosen;
     if (callbacks_.on_input) callbacks_.on_input(std::move(text));
   };
   field.on_cancel = [this] {
@@ -179,6 +191,7 @@ void MainWindow::Layout() {
   const RECT page = PageRect();
   host_.SetBounds(page);
   field_.Layout(FieldArea(), dpi_);
+  LayoutSuggestions();
   panel_.SetLayout(page, dpi_);
   sidebar_.Sync(false);  // sizes changed: nothing to animate
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -230,19 +243,39 @@ void MainWindow::ShowField() {
   if (!blank) content = {EditableUrl(tab->url), tab->url, DisplayHost(tab->url)};
   sidebar_.SetEditing(!blank);
   field_.Show(blank ? PageRect() : sidebar_.AddressRect(), dpi_, !blank, std::move(content));
+  suggestions_.Clear();  // what stands there was not typed
   Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
-void MainWindow::ShowPanel(std::wstring title, bool searchable, std::vector<PanelRow> rows,
-                           bool fresh) {
+void MainWindow::SetDownloading(float progress) {
+  sidebar_.SetDownloading(progress);
+  InvalidateSidebar();
+}
+
+void MainWindow::LayoutSuggestions() {
+  suggestions_.SetLayout(field_.box(), static_cast<int>(ClientRect(hwnd_).bottom), dpi_,
+                         field_.in_column());
+}
+
+void MainWindow::InvalidateSuggestions() {
+  if (field_.in_column()) {
+    InvalidateSidebar();
+  } else {
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }
+}
+
+void MainWindow::ShowPanel(PanelPage page, bool fresh) {
   panel_.SetLayout(PageRect(), dpi_);
-  panel_.Set(std::move(title), searchable, std::move(rows), fresh);
+  panel_.Set(std::move(page), fresh);
 }
 
 void MainWindow::HideField() {
   if (!field_.visible()) return;
   const bool focused = field_.HasFocus();
   field_.Hide();
+  suggestions_.Clear();
+  if (callbacks_.on_field_closed) callbacks_.on_field_closed();
   sidebar_.SetEditing(false);
   Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -291,6 +324,8 @@ void MainWindow::OnHostFullscreen(bool on) {
   fullscreen_ = on;
   if (on) {
     field_.Hide();
+    suggestions_.Clear();
+    if (callbacks_.on_field_closed) callbacks_.on_field_closed();
     placement_.length = sizeof(placement_);
     GetWindowPlacement(hwnd_, &placement_);
     MONITORINFO monitor{};
@@ -396,7 +431,9 @@ void MainWindow::OnMouseMove(POINT point) {
     DragTo(point);
     return;
   }
-  SetHover(sidebar_.HitTest(point));
+  const bool over = field_.visible() && suggestions_.Contains(point);
+  if (field_.visible() && suggestions_.OnMouseMove(point)) InvalidateSuggestions();
+  SetHover(over ? SidebarHit{} : sidebar_.HitTest(point));
   if (panel_visible()) panel_.OnMouseMove(point);
   if (!tracking_mouse_) {
     TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
@@ -405,6 +442,12 @@ void MainWindow::OnMouseMove(POINT point) {
 }
 
 void MainWindow::OnClick(POINT point, bool middle) {
+  if (field_.visible() && suggestions_.Contains(point)) {
+    const auto chosen = suggestions_.At(point);
+    on_suggestion_ = true;
+    if (!middle && chosen && callbacks_.on_input) callbacks_.on_input(*chosen);
+    return;
+  }
   const SidebarHit hit = sidebar_.HitTest(point);
   if (!middle && field_.Contains(point)) {
     field_.OnMouseDown(point);
@@ -444,6 +487,15 @@ void MainWindow::OnClick(POINT point, bool middle) {
       break;
     case Kind::kNewTab:
       callbacks_.on_command(Command::kNewTab);
+      break;
+    case Kind::kHistory:
+      callbacks_.on_command(Command::kHistory);
+      break;
+    case Kind::kDownloads:
+      callbacks_.on_command(Command::kDownloads);
+      break;
+    case Kind::kSettings:
+      callbacks_.on_command(Command::kSettings);
       break;
     case Kind::kAddress:
       ShowField();
@@ -523,6 +575,7 @@ void MainWindow::Paint() {
       if (!live) PaintPageArea(painter_, page);
       if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
       field_.Paint(painter_);
+      if (field_.visible()) suggestions_.Paint(painter_, theme_);
       painter_.End();
       GdiFlush();
       buffer.Present();
@@ -639,6 +692,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       OnFocus();
       return 0;
     case WM_COMMAND:
+      if (dispatching_ && InSendMessage()) {
+        PostMessageW(hwnd_, message, wparam, lparam);
+        return 0;
+      }
       if (lparam == 0 && callbacks_.on_command) callbacks_.on_command(static_cast<Command>(wparam));
       return 0;
     case WM_KEYDOWN:
@@ -662,11 +719,14 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       tracking_mouse_ = false;
       SetHover({});
       if (panel_visible()) panel_.OnMouseLeave();
+      if (field_.visible() && suggestions_.OnMouseMove({-1, -1})) InvalidateSuggestions();
       return 0;
     case WM_LBUTTONDOWN:
+      on_suggestion_ = false;
       OnClick(PointFrom(lparam), false);
       return 0;
     case WM_LBUTTONDBLCLK:
+      if (on_suggestion_) return 0;  // what is under it now was not meant
       if (field_.Contains(PointFrom(lparam))) {
         field_.OnDoubleClick(PointFrom(lparam));
       } else {
@@ -704,6 +764,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSEWHEEL: {
       POINT point = PointFrom(lparam);
       ScreenToClient(hwnd_, &point);
+      if (field_.visible() && suggestions_.Contains(point)) return 0;
       if (panel_visible() && panel_.Contains(point)) {
         panel_.OnWheel(GET_WHEEL_DELTA_WPARAM(wparam));
         return 0;

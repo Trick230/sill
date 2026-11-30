@@ -14,6 +14,7 @@
 #include "ui/painter.h"
 #include "ui/panel.h"
 #include "ui/sidebar.h"
+#include "ui/suggestion_list.h"
 #include "ui/theme.h"
 
 namespace sill {
@@ -47,6 +48,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void()> on_closing;
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
+    std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
+    std::function<void()> on_field_closed;
     // Extra messages, used by the end-to-end tests. True when handled.
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
   };
@@ -61,12 +64,17 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void Show(int show_command);
   HWND hwnd() const { return hwnd_; }
 
+  // While a message is handled. What another process sends meanwhile may come in the middle of a
+  // call of the engine, which does not expect its page to be closed there.
+  void SetDispatching(bool dispatching) { dispatching_ = dispatching; }
+
   // Runs a shortcut later. True when the key is one.
   bool HandleKey(UINT virtual_key);
   void ShowField();
   void HideField();
-  void ShowPanel(std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh);
+  void ShowPanel(PanelPage page, bool fresh);
   void HidePanel() { panel_.Clear(); }
+  void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
   bool field_visible() const { return field_.visible(); }
 
   // TabModelObserver
@@ -107,6 +115,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void Animate();
   void OnMotionTimer();
   void InvalidateSidebar();
+  void LayoutSuggestions();
+  void InvalidateSuggestions();
 
   TabModel& model_;
   TabHost& host_;
@@ -119,8 +129,11 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Sidebar sidebar_;
   AddressField field_;
   Panel panel_{painter_, icons_};
+  SuggestionList suggestions_{icons_};
   bool fullscreen_ = false;
+  bool dispatching_ = false;
   bool tracking_mouse_ = false;
+  bool on_suggestion_ = false;  // the last press was, and the list is gone
   bool in_motion_ = false;
   LONGLONG last_frame_ = 0;
   // The tab under the pressed button.

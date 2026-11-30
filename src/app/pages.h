@@ -9,6 +9,7 @@
 #include "core/history.h"
 #include "core/internal_pages.h"
 #include "core/settings.h"
+#include "core/suggestions.h"
 #include "engine/downloads.h"
 #include "ui/panel.h"
 
@@ -17,8 +18,7 @@ namespace sill {
 class Pages {
  public:
   struct Callbacks {
-    std::function<void(std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh)>
-        show;
+    std::function<void(PanelPage page, bool fresh)> show;
     std::function<void(const std::wstring& url)> open;
     std::function<void()> settings_changed;
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
@@ -39,6 +39,10 @@ class Pages {
 
   // A page was visited.
   void Record(const std::wstring& url, const std::wstring& title);
+  // From the history. What it needs is read at the first call and kept until ForgetSuggestions.
+  std::vector<Suggestion> Suggest(const std::wstring& text);
+  void ForgetSuggestions() { suggestions_.reset(); }
+
   // Rewrites the file without what is too old. Once, at the start.
   void TidyHistoryFile();
 
@@ -52,13 +56,19 @@ class Pages {
   void Refresh(bool fresh);
   std::vector<PanelRow> HistoryRows();
   std::vector<PanelRow> DownloadRows();
-  std::vector<PanelRow> SettingsRows();
+  struct Setting {
+    int category = 0;
+    PanelRow row;
+    Target target;
+  };
+  std::vector<Setting> AllSettings() const;
+  void ShowSettings(bool fresh);
   void OnHistoryAction(const Target& target, int action);
   void OnDownloadAction(const Target& target, int action);
   void OnSettingsAction(const Target& target, int action);
   // Nothing when the file could not be read: it must not be written back then.
   std::optional<std::vector<Visit>> ReadHistory() const;
-  void WriteHistory(const std::vector<Visit>& visits) const;
+  void WriteHistory(const std::vector<Visit>& visits);
   bool Confirm(int action);  // true the second time in a row
 
   Settings& settings_;
@@ -68,9 +78,11 @@ class Pages {
   InternalPage page_ = InternalPage::kNone;
   std::wstring query_;
   std::wstring note_;
-  int asked_ = 0;  // the action that waits to be confirmed
+  int category_ = 0;  // of the settings
+  int asked_ = 0;     // the action that waits to be confirmed
   uint64_t asked_at_ = 0;
   std::optional<std::vector<Visit>> visits_;  // while the history page is in front
+  std::optional<SuggestionSource> suggestions_;
   std::vector<Target> targets_;
 };
 

@@ -9,6 +9,7 @@ add_library(sill_core STATIC
   core/scriptlets.cpp
   core/session_codec.cpp
   core/settings.cpp
+  core/suggestions.cpp
   core/tab_model.cpp
   core/url_input.cpp
   core/url_skip.cpp
@@ -42,6 +43,7 @@ add_library(sill_ui STATIC
   ui/painter.cpp
   ui/panel.cpp
   ui/sidebar.cpp
+  ui/suggestion_list.cpp
   ui/theme.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
   PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 shell32 user32 uuid windowscodecs)

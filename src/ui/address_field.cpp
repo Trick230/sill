@@ -65,12 +65,14 @@ bool AddressField::Create(HWND parent, HINSTANCE instance, Painter& painter, Cal
 void AddressField::Show(const RECT& area, UINT dpi, bool in_column, Content content) {
   in_column_ = in_column;
   visible_ = true;
+  opening_ = true;
   content_ = std::move(content);
   text_ = L"\n";  // never equal, so the line is laid out again
   Layout(area, dpi);
   SetWindowTextW(edit_, content_.text.c_str());
   Select(0, content_.text.size());
   Refresh();
+  opening_ = false;
 
   // The resting address goes from the middle to its place in the text.
   float from = 0;
@@ -153,6 +155,7 @@ void AddressField::Refresh() {
   if (!same_text) {
     text_ = std::move(text);
     line_ = painter_->Line(text_, Style(), dpi_);
+    if (visible_ && !opening_ && callbacks_.on_text) callbacks_.on_text(text_);
     if (visible_ && !text_.empty() && callbacks_.on_typed) callbacks_.on_typed();
   }
   // A selection that starts grows from where the caret stood.
@@ -363,6 +366,10 @@ LRESULT AddressField::OnEditMessage(UINT message, WPARAM wparam, LPARAM lparam) 
     case WM_KEYDOWN:
       if (wparam == VK_RETURN) {
         if (callbacks_.on_submit) callbacks_.on_submit(text_);
+        return 0;
+      }
+      if ((wparam == VK_UP || wparam == VK_DOWN) && callbacks_.on_key &&
+          callbacks_.on_key(static_cast<UINT>(wparam))) {
         return 0;
       }
       if (wparam == VK_ESCAPE) {

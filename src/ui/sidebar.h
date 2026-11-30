@@ -30,6 +30,9 @@ struct SidebarHit {
     kReload,
     kAddress,
     kNewTab,
+    kHistory,
+    kDownloads,
+    kSettings,
     kTab,
     kTabClose,
   };
@@ -56,6 +59,8 @@ class Sidebar {
     navigation_ = std::move(navigation);
   }
   void SetEditing(bool editing) { editing_ = editing; }
+  // From 0 to 1 while files come in, negative otherwise.
+  void SetDownloading(float progress) { downloading_ = progress; }
   void SetLoading(TabId id, bool loading);
   void SetLayout(int height, UINT dpi);
   int width() const { return Scale(metrics::kSidebarWidth, dpi_); }
@@ -99,6 +104,7 @@ class Sidebar {
 
   RECT NavigationRect(int from_left) const;
   RECT CaptionButtonRect(int from_right) const;
+  RECT FooterRect(int from_left) const;
   RECT ListRect() const;
   RECT RowRect(size_t index) const;  // one past the last tab is the new-tab row
   RECT RowCloseRect(const RECT& row) const;
@@ -112,6 +118,7 @@ class Sidebar {
   void PaintButton(Painter& painter, const Theme& theme, SidebarHit::Kind kind,
                    const wchar_t* glyph, const RECT& rect, bool enabled) const;
   void PaintAddress(Painter& painter, const Theme& theme) const;
+  void PaintFooter(Painter& painter, const Theme& theme) const;
   void PaintNewTab(Painter& painter, const Theme& theme) const;
   void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
   void PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect,
@@ -124,6 +131,7 @@ class Sidebar {
   UINT dpi_ = 96;
   int height_ = 0;
   int scroll_ = 0;
+  float downloading_ = -1;
   bool editing_ = false;  // the field stands in the address row
   SidebarHit hover_;
   TabId drag_ = kNoTab;

@@ -1,10 +1,10 @@
 #include "core/history.h"
 
 #include <algorithm>
-#include <cwctype>
 #include <set>
 #include <utility>
 
+#include "core/lower_case.h"
 #include "core/records.h"
 #include "core/url_input.h"
 
@@ -15,12 +15,6 @@ constexpr int64_t kDay = 24 * 60 * 60;
 constexpr size_t kMaxUrl = 2'048;  // longer ones are not for people to come back to
 constexpr size_t kMaxTitle = 300;
 constexpr size_t kMaxVisits = 100'000;  // far below what can be read
-
-std::wstring Lower(std::wstring_view text) {
-  std::wstring out(text);
-  for (wchar_t& c : out) c = static_cast<wchar_t>(std::towlower(c));
-  return out;
-}
 
 }  // namespace
 
@@ -76,7 +70,7 @@ std::vector<Visit> TidyHistory(std::vector<Visit> visits, int64_t now, int days,
 
 std::vector<Visit> SearchHistory(const std::vector<Visit>& visits, std::wstring_view query) {
   std::vector<std::wstring> words;
-  const std::wstring lower = Lower(query);
+  const std::wstring lower = LowerCase(query);
   size_t start = 0;
   while ((start = lower.find_first_not_of(L" \t", start)) != std::wstring::npos) {
     const size_t end = lower.find_first_of(L" \t", start);
@@ -86,7 +80,7 @@ std::vector<Visit> SearchHistory(const std::vector<Visit>& visits, std::wstring_
   }
   std::vector<Visit> out;
   for (const Visit& visit : visits) {
-    const std::wstring text = Lower(visit.title) + L'\n' + Lower(visit.url);
+    const std::wstring text = LowerCase(visit.title) + L'\n' + LowerCase(visit.url);
     const bool all = std::ranges::all_of(
         words, [&text](const std::wstring& word) { return text.find(word) != std::wstring::npos; });
     if (all) out.push_back(visit);

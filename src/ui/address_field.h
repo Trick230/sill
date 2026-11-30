@@ -18,6 +18,9 @@ class AddressField {
   struct Callbacks {
     std::function<void(std::wstring)> on_submit;
     std::function<void()> on_cancel;
+    std::function<bool(UINT key)> on_key;  // an arrow; true when it was used
+    std::function<void(const std::wstring& text)>
+        on_text;                       // the text is another one, perhaps empty
     std::function<void()> on_typed;    // the text is another one
     std::function<void()> on_changed;  // something to repaint, perhaps moving
   };
@@ -54,6 +57,7 @@ class AddressField {
   void OnMouseUp() { selecting_ = false; }
   void OnContextMenu(POINT screen);
 
+  const RECT& box() const { return box_; }
   bool visible() const { return visible_; }
   bool in_column() const { return in_column_; }
   bool selecting() const { return selecting_; }
@@ -85,6 +89,7 @@ class AddressField {
   bool visible_ = false;
   bool in_column_ = false;
   bool refreshing_ = false;
+  bool opening_ = false;
 
   Content content_;
   std::wstring text_;

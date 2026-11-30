@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/lower_case.h"
 #include "core/url_input.h"
 #include "platform/file.h"
 #include "platform/shell.h"
+#include "ui/suggestion_list.h"
 
 namespace sill {
 namespace {
@@ -34,31 +36,28 @@ enum Action {
   kAsk,
   kHistoryDays,
   kClearData,
+  kCategory,  // and on, one for each
+};
+
+enum Category { kGeneral, kBlockingCategory, kMemory, kDownloadsCategory, kPrivacy, kAbout };
+
+struct CategoryLook {
+  const wchar_t* glyph;
+  const wchar_t* name;
+};
+constexpr CategoryLook kCategories[] = {
+    {L"\uE713", L"General"},   {L"\uEA18", L"Blocking"}, {L"\uE950", L"Memory"},
+    {L"\uE896", L"Downloads"}, {L"\uE72E", L"Privacy"},  {L"\uE946", L"About"},
 };
 
 constexpr size_t kMaxRows = 3'000;
+constexpr size_t kMaxSuggestionBytes = 2 << 20;  // of the end of the history
 constexpr uint64_t kConfirmMs = 700;
 
 constexpr int64_t kBudgets[] = {400, 600, 900, 1'500, 3'000};
 constexpr int64_t kMinutesToSuspend[] = {1, 2, 5, 15};
 constexpr int64_t kMinutesToDiscard[] = {2, 5, 15, 30, 60, 240};
 constexpr int kDaysOfHistory[] = {0, 7, 30, 90, 365, Settings::kForever};
-
-// The one after the current value, from the start again after the last.
-template <class T, size_t N>
-T Next(const T (&values)[N], T current) {
-  const auto it = std::ranges::upper_bound(values, current);
-  return it == std::end(values) ? values[0] : *it;
-}
-
-// The same, for values that are not in order.
-int NextDays(int current) {
-  const auto it = std::ranges::find(kDaysOfHistory, current);
-  if (it == std::end(kDaysOfHistory) || it + 1 == std::end(kDaysOfHistory)) {
-    return kDaysOfHistory[0];
-  }
-  return *(it + 1);
-}
 
 PanelRow Section(std::wstring text) {
   PanelRow row;
@@ -74,33 +73,55 @@ PanelRow Note(std::wstring text) {
   return row;
 }
 
-PanelRow Switch(int action, std::wstring text, std::wstring detail, bool on) {
+PanelRow Card(const wchar_t* glyph, std::wstring text, std::wstring detail) {
   PanelRow row;
-  row.action = action;
+  row.card = true;
+  row.glyph = glyph;
   row.text = std::move(text);
   row.detail = std::move(detail);
+  return row;
+}
+
+PanelRow Switch(int action, const wchar_t* glyph, std::wstring text, std::wstring detail, bool on) {
+  PanelRow row = Card(glyph, std::move(text), std::move(detail));
+  row.action = action;
   row.has_switch = true;
   row.on = on;
   return row;
 }
 
-PanelRow Choice(int action, std::wstring text, std::wstring value) {
-  PanelRow row;
-  row.text = std::move(text);
-  row.buttons.push_back({action, std::move(value)});
+// The action of a choice says which one it is.
+constexpr int kChoice = 1'000;
+
+template <class T, size_t N>
+PanelRow Choices(int action, const wchar_t* glyph, std::wstring text, std::wstring detail,
+                 const T (&values)[N], T current, std::wstring (*name)(T)) {
+  PanelRow row = Card(glyph, std::move(text), std::move(detail));
+  row.choices = true;
+  for (size_t i = 0; i < N; ++i) {
+    row.buttons.push_back({.action = action + kChoice * static_cast<int>(i + 1),
+                           .text = name(values[i]),
+                           .on = values[i] == current});
+  }
   return row;
 }
 
 std::wstring Minutes(int64_t minutes) {
   if (minutes % 60 == 0) {
-    return std::to_wstring(minutes / 60) + (minutes == 60 ? L" hour" : L" hours");
+    return std::to_wstring(minutes / 60) + L" h";
   }
-  return std::to_wstring(minutes) + (minutes == 1 ? L" minute" : L" minutes");
+  return std::to_wstring(minutes) + L" min";
+}
+
+std::wstring Megabytes(int64_t mb) {
+  return mb < 1'000
+             ? std::to_wstring(mb) + L" MB"
+             : std::to_wstring(mb / 1'000) + L"." + std::to_wstring(mb % 1'000 / 100) + L" GB";
 }
 
 std::wstring Days(int days) {
-  if (days == Settings::kForever) return L"For ever";
-  if (days == 0) return L"Keep none";
+  if (days == Settings::kForever) return L"Always";
+  if (days == 0) return L"Off";
   if (days == 365) return L"1 year";
   return std::to_wstring(days) + L" days";
 }
@@ -138,22 +159,24 @@ void Pages::Show(InternalPage page) {
 
 void Pages::Refresh(bool fresh) {
   targets_.clear();
-  std::vector<PanelRow> rows;
+  PanelPage page;
+  page.title = TitleOf(page_);
   switch (page_) {
     case InternalPage::kHistory:
-      rows = HistoryRows();
+      page.rows = HistoryRows();
+      page.search = L"Type to search";
       break;
     case InternalPage::kDownloads:
-      rows = DownloadRows();
+      page.rows = DownloadRows();
       break;
     case InternalPage::kSettings:
-      rows = SettingsRows();
-      break;
+      ShowSettings(fresh);
+      return;
     default:
       return;
   }
-  targets_.resize(rows.size());  // rows that are about nothing
-  callbacks_.show(TitleOf(page_), page_ == InternalPage::kHistory, std::move(rows), fresh);
+  targets_.resize(page.rows.size());  // rows that are about nothing
+  callbacks_.show(std::move(page), fresh);
 }
 
 bool Pages::Confirm(int action) {
@@ -169,6 +192,14 @@ bool Pages::Confirm(int action) {
 }
 
 void Pages::OnAction(size_t row, int action) {
+  if (page_ == InternalPage::kSettings && action >= kCategory && action < kChoice) {
+    category_ = action - kCategory;
+    query_.clear();
+    note_.clear();
+    asked_ = 0;
+    Refresh(true);
+    return;
+  }
   if (row >= targets_.size()) return;
   const Target target = targets_[row];
   if (action != asked_) asked_ = 0;
@@ -183,7 +214,8 @@ void Pages::OnAction(size_t row, int action) {
 
 void Pages::OnQuery(const std::wstring& query) {
   query_ = query;
-  if (page_ == InternalPage::kHistory) Refresh(false);
+  note_.clear();
+  if (page_ == InternalPage::kHistory || page_ == InternalPage::kSettings) Refresh(false);
 }
 
 void Pages::OnDownloadsChanged() {
@@ -199,7 +231,8 @@ std::optional<std::vector<Visit>> Pages::ReadHistory() const {
   return DecodeHistory(*data);
 }
 
-void Pages::WriteHistory(const std::vector<Visit>& visits) const {
+void Pages::WriteHistory(const std::vector<Visit>& visits) {
+  suggestions_.reset();  // it would offer what was taken out
   // Without the version before, which has what was taken out.
   if (WriteFileAtomic(history_path_, EncodeHistory(visits))) {
     DeleteFileW((history_path_ + L".bak").c_str());
@@ -218,6 +251,20 @@ void Pages::TidyHistoryFile() {
       TidyHistory(*visits, UnixNow(), settings_.history_days, UtcOffsetSeconds());
   std::ranges::reverse(tidy);  // the file is in the order of time
   if (tidy != *visits) WriteHistory(tidy);
+}
+
+std::vector<Suggestion> Pages::Suggest(const std::wstring& text) {
+  if (settings_.history_days == 0 || text.empty()) return {};
+  if (!suggestions_) {
+    const std::string data = ReadWholeFile(history_path_).value_or("");
+    std::string_view recent = data;
+    if (recent.size() > kMaxSuggestionBytes) {
+      recent.remove_prefix(recent.size() - kMaxSuggestionBytes);
+      recent.remove_prefix(std::min(recent.find('\n'), recent.size() - 1) + 1);
+    }
+    suggestions_.emplace(DecodeHistory(recent), UnixNow());
+  }
+  return suggestions_->Find(text, SuggestionList::kMaxRows);
 }
 
 std::vector<PanelRow> Pages::HistoryRows() {
@@ -270,6 +317,7 @@ std::vector<PanelRow> Pages::HistoryRows() {
     row.text = visit.title.empty() ? DisplayHost(visit.url) : visit.title;
     row.detail = TimeText(visit.time) + L"   " + DisplayHost(visit.url);
     row.icon_url = visit.url;
+    row.remove = kRemove;
     row.buttons.push_back({kRemove, L"Remove"});
     rows.push_back(std::move(row));
     targets.push_back({.time = visit.time, .url = visit.url, .download = 0});
@@ -336,6 +384,7 @@ std::vector<PanelRow> Pages::DownloadRows() {
       } else if (IsWebUrl(d.url)) {
         row.buttons.push_back({kRetry, L"Download again"});
       }
+      row.remove = kRemove;
       row.buttons.push_back({kRemove, L"Remove"});
     }
     rows.push_back(std::move(row));
@@ -381,66 +430,145 @@ void Pages::OnDownloadAction(const Target& target, int action) {
 
 // Settings
 
-std::vector<PanelRow> Pages::SettingsRows() {
-  std::vector<PanelRow> rows;
+std::vector<Pages::Setting> Pages::AllSettings() const {
+  std::vector<Setting> out;
   const Settings& s = settings_;
-  if (!note_.empty()) rows.push_back(Note(note_));
-  rows.push_back(Section(L"Blocking"));
-  rows.push_back(Switch(kBlocking, L"Block ads and trackers", L"From the next start", s.blocking));
-  rows.push_back(Switch(kStrict, L"Strict tracking prevention",
-                        L"Turn off if sign-ins or embeds fail", s.strict));
-  rows.push_back(Note(L"Ctrl+Shift+B turns blocking off for one site."));
-  std::vector<Target> targets(rows.size());
-  for (const std::wstring& site :
-       s.blocking ? callbacks_.allowed_sites() : std::vector<std::wstring>()) {
-    PanelRow row;
-    row.text = site;
-    row.detail = L"Not blocked";
-    row.icon_url = L"https://" + site + L"/";
-    row.buttons.push_back({kBlockAgain, L"Block again"});
-    rows.push_back(std::move(row));
-    targets.push_back({.time = 0, .url = site, .download = 0});
+  const auto add = [&out](Category category, PanelRow row) {
+    out.push_back({.category = category, .row = std::move(row), .target = {}});
+  };
+  PanelRow search = Card(L"\uE721", L"Search with", L"For what you type that is not an address");
+  search.choices = true;
+  const auto engines = SearchEngines();
+  for (size_t i = 0; i < engines.size(); ++i) {
+    search.buttons.push_back({.action = kSearch + kChoice * static_cast<int>(i + 1),
+                              .text = engines[i].name,
+                              .on = engines[i].id == s.search});
   }
-  targets_ = std::move(targets);
+  add(kGeneral, std::move(search));
+  add(kGeneral, Switch(kRestore, L"\uE777", L"Open the tabs of the last time",
+                       L"Off, Sill starts with a blank tab", s.restore_session));
 
-  rows.push_back(Section(L"Memory"));
-  rows.push_back(Choice(kBudget, L"Close idle pages above", std::to_wstring(s.budget_mb) + L" MB"));
-  rows.push_back(Choice(kSuspend, L"Suspend a hidden page after", Minutes(s.suspend_minutes)));
-  rows.push_back(Choice(kDiscard, L"Close a hidden page after", Minutes(s.discard_minutes)));
+  add(kBlockingCategory, Switch(kBlocking, L"\uEA18", L"Block ads and trackers",
+                                L"Changes at the next start", s.blocking));
+  add(kBlockingCategory,
+      Switch(kStrict, L"\uE83D", L"Strict tracking prevention",
+             L"Of the engine, for every site. Turn off if sign-ins or embeds fail", s.strict));
+  if (s.blocking) {
+    for (const std::wstring& site : callbacks_.allowed_sites()) {
+      PanelRow row = Card(L"\uE774", site, L"Not blocked");
+      row.buttons.push_back({.action = kBlockAgain, .text = L"Block again", .on = false});
+      out.push_back({.category = kBlockingCategory,
+                     .row = std::move(row),
+                     .target = {.time = 0, .url = site, .download = 0}});
+    }
+  }
 
-  rows.push_back(Section(L"Search and start"));
-  rows.push_back(Choice(kSearch, L"Search with", s.Engine().name));
-  rows.push_back(Switch(kRestore, L"Open the tabs of the last time", L"", s.restore_session));
+  add(kMemory, Choices(kBudget, L"\uE950", L"Close idle pages above",
+                       L"What all the pages may use together", kBudgets, s.budget_mb, Megabytes));
+  add(kMemory, Choices(kSuspend, L"\uE769", L"Suspend a hidden page after",
+                       L"It keeps its place, and stops working", kMinutesToSuspend,
+                       s.suspend_minutes, Minutes));
+  add(kMemory,
+      Choices(kDiscard, L"\uE74D", L"Close a hidden page after",
+              L"It loads again when you come back", kMinutesToDiscard, s.discard_minutes, Minutes));
 
-  rows.push_back(Section(L"Downloads"));
-  PanelRow folder;
-  folder.text = L"Save to";
-  folder.detail = s.download_dir.empty() ? DownloadsFolder() : s.download_dir;
-  if (!s.download_dir.empty()) folder.buttons.push_back({kFolderDefault, L"Default"});
-  folder.buttons.push_back({kFolder, L"Change"});
-  rows.push_back(std::move(folder));
-  rows.push_back(Switch(kAsk, L"Ask where to save each file", L"", s.ask_where));
+  PanelRow folder =
+      Card(L"\uE8B7", L"Save to", s.download_dir.empty() ? DownloadsFolder() : s.download_dir);
+  if (!s.download_dir.empty()) {
+    folder.buttons.push_back({.action = kFolderDefault, .text = L"Default", .on = false});
+  }
+  folder.buttons.push_back({.action = kFolder, .text = L"Change", .on = false});
+  add(kDownloadsCategory, std::move(folder));
+  add(kDownloadsCategory, Switch(kAsk, L"\uE9CE", L"Ask where to save each file",
+                                 L"Off, files go to the folder above", s.ask_where));
 
-  rows.push_back(Section(L"Privacy"));
-  rows.push_back(Choice(kHistoryDays, L"Keep history for", Days(s.history_days)));
-  PanelRow history;
-  history.text = asked_ == kClearHistory ? L"Every visited page will be forgotten" : L"History";
+  add(kPrivacy, Choices(kHistoryDays, L"\uE81C", L"Keep history for", L"On this PC only",
+                        kDaysOfHistory, s.history_days, Days));
+  const bool ask_history = asked_ == kClearHistory;
+  PanelRow history = Card(L"\uE74D", L"Clear history",
+                          ask_history ? L"Every visited page will be forgotten"
+                                      : L"The list, and what the field suggests");
   history.buttons.push_back(
-      {kClearHistory, asked_ == kClearHistory ? L"Clear now" : L"Clear history"});
-  rows.push_back(std::move(history));
-  PanelRow data;
-  data.text = asked_ == kClearData ? L"You will be signed out of every site" : L"Site data";
-  data.detail = asked_ == kClearData ? L"" : L"Cookies, cache and what sites stored";
-  data.buttons.push_back({kClearData, asked_ == kClearData ? L"Clear now" : L"Clear site data"});
-  rows.push_back(std::move(data));
-  return rows;
+      {.action = kClearHistory, .text = ask_history ? L"Clear now" : L"Clear", .on = false});
+  add(kPrivacy, std::move(history));
+  const bool ask_data = asked_ == kClearData;
+  PanelRow data = Card(
+      L"\uE75C", L"Clear site data",
+      ask_data ? L"You will be signed out of every site" : L"Cookies, cache and what sites stored");
+  data.buttons.push_back(
+      {.action = kClearData, .text = ask_data ? L"Clear now" : L"Clear", .on = false});
+  add(kPrivacy, std::move(data));
+
+  add(kAbout, Card(L"\uE946", L"Sill 0.1.0", L"MIT license"));
+  struct Shortcut {
+    const wchar_t* keys;
+    const wchar_t* what;
+  };
+  constexpr Shortcut kShortcuts[] = {
+      {L"Ctrl+T, Ctrl+W", L"New tab, close tab"},
+      {L"Ctrl+Shift+T", L"Open the closed tab again"},
+      {L"Ctrl+L", L"Address"},
+      {L"Ctrl+Tab", L"Next tab"},
+      {L"Ctrl+Shift+B", L"Blocking on this site"},
+      {L"Ctrl+H", L"History"},
+      {L"Ctrl+J", L"Downloads"},
+      {L"Ctrl+,", L"Settings"},
+  };
+  for (const Shortcut& shortcut : kShortcuts) {
+    add(kAbout, Card(L"\uE765", shortcut.what, shortcut.keys));
+  }
+  return out;
+}
+
+void Pages::ShowSettings(bool fresh) {
+  PanelPage page;
+  page.nav_title = TitleOf(page_);
+  page.search = L"Find a setting";
+  page.title = query_.empty() ? kCategories[category_].name : L"Found";
+  page.glyph = query_.empty() ? kCategories[category_].glyph : L"\uE721";
+  for (int i = 0; i < static_cast<int>(std::size(kCategories)); ++i) {
+    page.nav.push_back({.action = kCategory + i,
+                        .glyph = kCategories[i].glyph,
+                        .text = kCategories[i].name,
+                        .on = query_.empty() && i == category_,
+                        .apart = i == kAbout});
+  }
+  std::vector<Target> targets;
+  if (!note_.empty()) {
+    page.rows.push_back(Note(note_));
+    targets.emplace_back();
+  }
+  const std::wstring wanted = LowerCase(query_);
+  int section = -1;
+  for (Setting& setting : AllSettings()) {
+    if (query_.empty()) {
+      if (setting.category != category_) continue;
+    } else {
+      const std::wstring name = kCategories[setting.category].name;
+      const std::wstring text =
+          LowerCase(setting.row.text + L' ' + setting.row.detail + L' ' + name);
+      if (text.find(wanted) == std::wstring::npos) continue;
+      if (section != setting.category) {
+        section = setting.category;
+        page.rows.push_back(Section(name));
+        targets.emplace_back();
+      }
+    }
+    page.rows.push_back(std::move(setting.row));
+    targets.push_back(std::move(setting.target));
+  }
+  if (page.rows.empty()) page.rows.push_back(Note(L"Nothing matches."));
+  targets.resize(page.rows.size());
+  targets_ = std::move(targets);
+  callbacks_.show(std::move(page), fresh);
 }
 
 void Pages::OnSettingsAction(const Target& target, int action) {
   note_.clear();
   Settings& s = settings_;
   const Settings before = s;
-  switch (action) {
+  const size_t choice = static_cast<size_t>(action / kChoice) - 1;  // where there is one
+  switch (action % kChoice) {
     case kBlocking:
       s.blocking = !s.blocking;
       break;
@@ -451,22 +579,17 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       s.strict = !s.strict;
       break;
     case kBudget:
-      s.budget_mb = Next(kBudgets, s.budget_mb);
+      if (choice < std::size(kBudgets)) s.budget_mb = kBudgets[choice];
       break;
     case kSuspend:
-      s.suspend_minutes = Next(kMinutesToSuspend, s.suspend_minutes);
+      if (choice < std::size(kMinutesToSuspend)) s.suspend_minutes = kMinutesToSuspend[choice];
       break;
     case kDiscard:
-      s.discard_minutes = Next(kMinutesToDiscard, s.discard_minutes);
+      if (choice < std::size(kMinutesToDiscard)) s.discard_minutes = kMinutesToDiscard[choice];
       break;
-    case kSearch: {
-      const auto engines = SearchEngines();
-      const auto it = std::ranges::find_if(
-          engines, [&s](const SearchEngine& engine) { return engine.id == s.search; });
-      const bool last = it == engines.end() || it + 1 == engines.end();
-      s.search = last ? engines.front().id : (it + 1)->id;
+    case kSearch:
+      if (choice < SearchEngines().size()) s.search = SearchEngines()[choice].id;
       break;
-    }
     case kRestore:
       s.restore_session = !s.restore_session;
       break;
@@ -483,7 +606,7 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       s.ask_where = !s.ask_where;
       break;
     case kHistoryDays:
-      s.history_days = NextDays(s.history_days);
+      if (choice < std::size(kDaysOfHistory)) s.history_days = kDaysOfHistory[choice];
       break;
     case kClearHistory:
       if (Confirm(action)) {

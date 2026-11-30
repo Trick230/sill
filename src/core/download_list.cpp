@@ -47,6 +47,17 @@ size_t DownloadList::active_count() const {
   return static_cast<size_t>(std::ranges::count_if(items_, &Download::IsActive));
 }
 
+float DownloadList::ActiveProgress() const {
+  double sum = 0;
+  size_t count = 0;
+  for (const Download& d : items_) {
+    if (!d.IsActive()) continue;
+    sum += std::max(d.Progress(), 0.0);
+    ++count;
+  }
+  return count == 0 ? -1.0f : static_cast<float>(sum / static_cast<double>(count));
+}
+
 std::string DownloadList::Encode() const {
   std::string out(kHeader);
   out += '\n';

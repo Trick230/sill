@@ -15,6 +15,7 @@ public static class Native {
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int command);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Point p);
@@ -105,6 +106,11 @@ function Get-PageColor {
   $color = $bitmap.GetPixel([int]($bitmap.Width * 0.7), [int]($bitmap.Height * 0.7))
   $g.Dispose(); $bitmap.Dispose()
   return $color.ToArgb() -band 0xFFFFFF
+}
+# In device-independent pixels, as Send-Mouse.
+function Get-ClientHeight {
+  $r = New-Object Native+Rect; [void][Native]::GetClientRect($hwnd, [ref]$r)
+  return $r.B * 96 / ([Native]::GetDpiForWindow($hwnd) * 1.08)
 }
 function Save-Shot([string]$name) {
   if (-not $Shots) { return }
@@ -405,6 +411,18 @@ try {
   Test-That 'which is not touched' ([IO.File]::ReadAllText("$work\dl\got.txt") -eq 'there before')
   Test-That 'and is in the list, done' (Wait-For { @((Get-Content "$data\downloads.txt") | Where-Object { $_ -match "^\d+`t2`t" }).Count -eq 1 } 5)
   [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => location.href = "http://localhost:1/none", 50)'); Start-Sleep -Seconds 4
+  Send-Command $cmd.NewTab
+  Start-Sleep -Milliseconds 500
+  $tabs = Get-State Tabs
+  $edit = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'Edit', [NullString]::Value)
+  [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, 'plai')
+  Save-Shot 'suggestions'
+  [void][Native]::SendMessageW($edit, 0x100, [IntPtr]40, [IntPtr]::Zero)
+  [void][Native]::SendMessageW($edit, 0x100, [IntPtr]13, [IntPtr]::Zero)
+  Test-That 'a suggestion is opened with the arrow and Enter' (Wait-For { (Get-State Status) -eq 2 } 8)
+  Send-Mouse 0x201 60 ([int]((Get-ClientHeight) - 23)) 1
+  Send-Mouse 0x202 60 ([int]((Get-ClientHeight) - 23))
+  Test-That 'the column opens the downloads' (Wait-For { (Get-State Status) -eq 5 } 3)
   Test-That 'a page that failed is not a visit' (-not (Get-Content "$data\history.txt" -Raw).Contains('/none'))
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 
