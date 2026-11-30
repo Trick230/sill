@@ -18,7 +18,8 @@ HRESULT CopyString(const wchar_t* text, LPWSTR* out) {
 }
 
 class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
-                                 public ICoreWebView2EnvironmentOptions6 {
+                                 public ICoreWebView2EnvironmentOptions6,
+                                 public ICoreWebView2EnvironmentOptions8 {
  public:
   explicit EnvironmentOptions(bool extensions) : extensions_(extensions) {}
 
@@ -27,6 +28,8 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
       *out = static_cast<ICoreWebView2EnvironmentOptions*>(this);
     } else if (iid == IID_ICoreWebView2EnvironmentOptions6) {
       *out = static_cast<ICoreWebView2EnvironmentOptions6*>(this);
+    } else if (iid == IID_ICoreWebView2EnvironmentOptions8) {
+      *out = static_cast<ICoreWebView2EnvironmentOptions8*>(this);
     } else {
       *out = nullptr;
       return E_NOINTERFACE;
@@ -67,6 +70,14 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE put_AreBrowserExtensionsEnabled(BOOL) override { return E_NOTIMPL; }
+  // As in Windows 11: thin, over the page, wider under the pointer.
+  HRESULT STDMETHODCALLTYPE get_ScrollBarStyle(COREWEBVIEW2_SCROLLBAR_STYLE* value) override {
+    *value = COREWEBVIEW2_SCROLLBAR_STYLE_FLUENT_OVERLAY;
+    return S_OK;
+  }
+  HRESULT STDMETHODCALLTYPE put_ScrollBarStyle(COREWEBVIEW2_SCROLLBAR_STYLE) override {
+    return E_NOTIMPL;
+  }
 
  private:
   ~EnvironmentOptions() = default;
