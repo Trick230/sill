@@ -49,6 +49,6 @@ TEST(VisibleAndBusyPagesAreNeverTouched) {
 }
 
 TEST(IdlePagesAreDiscardedUnderBudget) {
-  const PageState pages[] = {Page(1, 31 * 60'000)};
+  const PageState pages[] = {Page(1, 6 * 60'000)};
   CHECK(DecideDiscard(pages, {}, 0, false, kNow).discard == 1u);
 }

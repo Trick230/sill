@@ -27,7 +27,7 @@ Layers, each depending only on the ones before it:
 
 ## Discarding
 `DecideDiscard` picks the least recently used page when the engine is over its budget, a page has been
-idle for 30 minutes, or Windows reports low memory. One page at a time. Kept: the active page, audio,
+idle for 5 minutes, or Windows reports low memory. One page at a time. Kept: the active page, audio,
 microphone or camera, downloads, pages that answered a form, and pages with unsent text.
 
 Limits: back and forward history is lost on a discard, and unsent text inside shadow DOM is not seen.

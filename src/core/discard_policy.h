@@ -11,10 +11,10 @@
 namespace sill {
 
 struct DiscardLimits {
-  uint64_t budget_mb = 1000;                // engine commit that triggers discarding
-  uint64_t budget_grace_ms = 60'000;        // pages used this recently are spared by the budget
-  uint64_t suspend_after_ms = 60'000;       // hidden this long: scripts stop
-  uint64_t discard_after_ms = 30 * 60'000;  // hidden this long: the page goes away
+  uint64_t budget_mb = 600;                // engine commit that triggers discarding
+  uint64_t budget_grace_ms = 60'000;       // pages used this recently are spared by the budget
+  uint64_t suspend_after_ms = 60'000;      // hidden this long: scripts stop
+  uint64_t discard_after_ms = 5 * 60'000;  // hidden this long: the page goes away
 };
 
 struct PageState {
