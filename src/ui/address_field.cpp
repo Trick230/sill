@@ -153,6 +153,7 @@ void AddressField::Refresh() {
   if (!same_text) {
     text_ = std::move(text);
     line_ = painter_->Line(text_, Style(), dpi_);
+    if (visible_ && !text_.empty() && callbacks_.on_typed) callbacks_.on_typed();
   }
   // A selection that starts grows from where the caret stood.
   if (selection_start_ == selection_end_ && end > start) {

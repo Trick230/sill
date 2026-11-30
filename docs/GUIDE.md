@@ -34,6 +34,7 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 | `URL` | Opens it. Handed to the running window when there is one |
 | `--data-dir=PATH` | Profile folder. Each folder has its own window |
 | `--budget-mb=N` | Engine memory that triggers discarding, 600 by default |
+| `--suspend-after-ms=N` | Time out of sight before a page is suspended, 60000 by default, 1000 at least |
 | `--no-blocking` | No content blocking and no list downloads |
 | `--filter-list=URL` | Uses this list instead of the built-in ones. Can be repeated. https only, except localhost |
 | `--test-hooks` | Messages for the end-to-end tests |
@@ -67,7 +68,8 @@ Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" n
 covers the subdomains too. Cosmetic filters and filters the engine cannot express exactly are skipped.
 
 ## Discarding
-Background pages are suspended after a minute, which stops their scripts. The least recently used one
+Background pages are suspended after a minute, which stops their scripts. So is the page in front while
+the window is minimized, unless it plays sound, captures or downloads. The least recently used one
 is closed when the engine is over its budget (pages used in the last minute are spared), after 5
 minutes idle, or when Windows reports low memory. Selecting the tab loads it again at the same scroll
 position.

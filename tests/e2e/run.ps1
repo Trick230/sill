@@ -16,6 +16,7 @@ public static class Native {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int command);
   [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Point p);
   [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   public struct Point { public int X, Y; }
@@ -136,6 +137,27 @@ try {
   Test-That 'no CPU while blank' ($cpu -lt 50) "($cpu ms in 5 s)"
   Save-Shot 'blank'
   Test-That 'clean exit' (Stop-Sill)
+
+  'warming up'
+  Start-Sill
+  Start-Sleep -Seconds 1
+  $edit = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'Edit', [NullString]::Value)
+  [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, 'x')
+  Test-That 'typing starts the engine' (Wait-For { (Get-Engine).Count -gt 0 } 5)
+  Start-Sleep -Seconds 2
+  Test-That 'the field stays open on a blank tab' ((Get-State Field) -eq 1 -and (Get-State Status) -eq 0 -and (Get-State Tabs) -eq 1)
+  Test-That 'an engine left unused goes away' (Wait-For { (Get-Engine).Count -eq 0 } 45)
+  [void][Native]::ShowWindow($hwnd, 6); Start-Sleep -Milliseconds 500; [void][Native]::ShowWindow($hwnd, 9); Start-Sleep -Seconds 2
+  Test-That 'focus alone does not start it again' ((Get-Engine).Count -eq 0)
+  [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, 'xy')
+  Start-Sleep -Seconds 2
+  Send-Input (New-Page 'warm' 'warm')
+  Test-That 'the warmed page loads' (Wait-For { (Get-State Status) -eq 2 })
+  Test-That 'and shows' (Wait-For { (Get-PageColor) -eq 0xFFFFFF })
+  Start-Sleep -Seconds 32
+  Test-That 'and stays' ((Get-State Status) -eq 2)
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
 
   'restore and discard'
   $tall = New-Page 'tall' '<div style="height:9000px">tall</div>'
@@ -311,7 +333,22 @@ try {
   Test-That 'closes while being moved' (Stop-Sill)
   Start-Sill
 
-  'many tabs'  Test-That 'clean exit' (Stop-Sill)
+  'minimized'
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Set-Session @("1`t0`t$plain`tplain")
+  Start-Sill @('--no-blocking', '--suspend-after-ms=1500')
+  [void](Wait-For { (Get-State Status) -eq 2 }); Start-Sleep -Seconds 2
+  Test-That 'the page in front is not suspended' ((Get-State Suspended) -eq 0)
+  [void][Native]::ShowWindow($hwnd, 6)
+  Test-That 'it is while minimized' (Wait-For { (Get-State Suspended) -eq 1 } 10)
+  [void][Native]::ShowWindow($hwnd, 9)
+  Test-That 'and wakes when restored' (Wait-For { (Get-State Suspended) -eq 0 } 5)
+  [void][Native]::ShowWindow($hwnd, 6); Start-Sleep -Milliseconds 300; [void][Native]::ShowWindow($hwnd, 9); Start-Sleep -Seconds 3
+  Test-That 'a short minimize suspends nothing' ((Get-State Suspended) -eq 0)
+
+  'many tabs'
+  Test-That 'clean exit' (Stop-Sill)
   Test-That 'no engine process left' (Wait-For { (Get-Engine).Count -eq 0 })
   Set-Session (@("1`t0`t$last`tlast") + (1..399 | ForEach-Object { "0`t0`t$plain`?n=$_`tplain $_" }))
   Start-Sill

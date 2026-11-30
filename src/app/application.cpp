@@ -36,6 +36,9 @@ uint64_t Now() { return GetTickCount64(); }
 DiscardLimits LimitsFrom(const Options& options) {
   DiscardLimits limits;
   if (options.budget_mb) limits.budget_mb = *options.budget_mb;
+  if (options.suspend_after_ms) {
+    limits.suspend_after_ms = std::max<uint64_t>(*options.suspend_after_ms, 1'000);
+  }
   return limits;
 }
 

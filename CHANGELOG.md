@@ -16,6 +16,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An optional package identity, so that Task Manager shows the engine under Sill.
 - An entry of its own in the Windows volume mixer.
 - Background pages are closed sooner: over 600 MB or after 5 minutes.
+- The page in front is suspended while the window is minimized.
+- The engine starts at the first typed character, so the first address opens sooner.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
 

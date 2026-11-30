@@ -18,6 +18,7 @@ class AddressField {
   struct Callbacks {
     std::function<void(std::wstring)> on_submit;
     std::function<void()> on_cancel;
+    std::function<void()> on_typed;    // the text is another one
     std::function<void()> on_changed;  // something to repaint, perhaps moving
   };
   struct Content {

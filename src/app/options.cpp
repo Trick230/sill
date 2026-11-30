@@ -14,6 +14,7 @@ namespace sill {
 Options ParseCommandLine() {
   constexpr std::wstring_view kDataDir = L"--data-dir=";
   constexpr std::wstring_view kBudget = L"--budget-mb=";
+  constexpr std::wstring_view kSuspendAfter = L"--suspend-after-ms=";
   constexpr std::wstring_view kFilterList = L"--filter-list=";
   Options options;
   int count = 0;
@@ -24,6 +25,8 @@ Options ParseCommandLine() {
       options.data_dir = argument.substr(kDataDir.size());
     } else if (argument.starts_with(kBudget)) {
       options.budget_mb = std::wcstoull(argument.data() + kBudget.size(), nullptr, 10);
+    } else if (argument.starts_with(kSuspendAfter)) {
+      options.suspend_after_ms = std::wcstoull(argument.data() + kSuspendAfter.size(), nullptr, 10);
     } else if (argument.starts_with(kFilterList)) {
       options.filter_lists.emplace_back(argument.substr(kFilterList.size()));
     } else if (argument == L"--no-blocking") {

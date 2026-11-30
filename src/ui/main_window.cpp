@@ -123,6 +123,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   field.on_cancel = [this] {
     if (field_.in_column()) HideField();
   };
+  field.on_typed = [this] { host_.Warm(); };
   field.on_changed = [this] {
     // Infinite when the user turned blinking off.
     if (const UINT blink = GetCaretBlinkTime(); blink != INFINITE) {

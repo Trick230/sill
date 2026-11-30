@@ -15,6 +15,8 @@ namespace {
 constexpr int kLabelAttempts = 6;
 constexpr UINT kLabelDelayMs = 400;
 constexpr uint64_t kProbeTimeoutMs = 10'000;
+constexpr UINT kWarmMs = 30'000;  // an engine warmed for nothing goes away after this
+constexpr uint64_t kTimerSlackMs = 500;
 
 }  // namespace
 
@@ -51,6 +53,32 @@ void TabHost::Navigate(TabId id, std::wstring url) {
   }
 }
 
+void TabHost::Warm() {
+  const TabId id = model_.active_id();
+  const Tab* tab = model_.Find(id);
+  if (!tab || !tab->IsBlank()) return;
+  warm_until_ms_ = clock_() + kWarmMs;  // typing goes on
+  if (!pages_.empty()) return;
+  CoolDownLater(id);
+  CreateView(id, [this, id](TabView& view) {
+    const Tab* current = model_.Find(id);
+    if (current && !current->IsBlank()) view.Navigate(current->url);
+  });
+}
+
+void TabHost::CoolDownLater(TabId id) {
+  ui_thread_.PostDelayed(kWarmMs, [this, alive = std::weak_ptr<int>(alive_), id] {
+    if (alive.expired()) return;
+    const Tab* tab = model_.Find(id);
+    if (!tab || !tab->IsBlank() || !pages_.contains(id)) return;
+    if (clock_() + kTimerSlackMs < warm_until_ms_) {
+      CoolDownLater(id);
+    } else {
+      RemovePage(id);
+    }
+  });
+}
+
 void TabHost::ReloadStopped() {
   const auto it = pages_.find(model_.active_id());
   if (it == pages_.end() || !(it->second.stopped || it->second.failed)) return;
@@ -59,6 +87,7 @@ void TabHost::ReloadStopped() {
 }
 
 void TabHost::Reload() {
+  if (ActiveStatus() == PageStatus::kBlank) return;
   if (TabView* view = ViewOf(model_.active_id())) {
     view->Reload();
   } else {
@@ -179,6 +208,8 @@ void TabHost::FailPage(TabId id, uint32_t generation) {
 void TabHost::ShowIfActive(TabId id) {
   TabView* view = ViewOf(id);
   if (!view || id != model_.active_id() || !window_visible_) return;
+  const Tab* tab = model_.Find(id);
+  if (!tab || tab->IsBlank()) return;  // warmed, nothing to show yet
   view->Show(bounds_);
   const HWND focus = GetFocus();
   if (GetForegroundWindow() == parent_ && (focus == parent_ || !focus)) view->Focus();
@@ -192,11 +223,27 @@ void TabHost::SetBounds(const RECT& bounds) {
 void TabHost::SetWindowVisible(bool visible) {
   if (window_visible_ == visible) return;
   window_visible_ = visible;
+  ++hidden_turn_;
   if (visible) {
     ShowIfActive(model_.active_id());
-  } else if (TabView* view = ViewOf(model_.active_id())) {
-    view->Hide();
+    return;
   }
+  if (TabView* view = ViewOf(model_.active_id())) view->Hide();
+  SuspendWhileHidden(false);
+}
+
+void TabHost::SuspendWhileHidden(bool was_idle) {
+  // Two quiet checks in a row: one may fall between two songs.
+  // Maintain() spares the active page, which nothing else would stop while the window is minimized.
+  ui_thread_.PostDelayed(static_cast<UINT>(limits_.suspend_after_ms / 2),
+                         [this, alive = std::weak_ptr<int>(alive_), turn = hidden_turn_, was_idle] {
+                           if (alive.expired() || turn != hidden_turn_) return;
+                           TabView* view = ViewOf(model_.active_id());
+                           if (!view || view->suspended()) return;
+                           const bool idle = !view->IsBusy();
+                           if (idle && was_idle) view->Suspend();
+                           SuspendWhileHidden(idle);  // the engine may refuse
+                         });
 }
 
 void TabHost::FocusPage() {
@@ -219,7 +266,10 @@ void TabHost::OnActiveTabChanged(TabId previous, TabId current) {
 
 void TabHost::OnTabClosing(TabId id) { RemovePage(id); }
 
-void TabHost::OnViewTitle(TabId id, std::wstring title) { model_.SetTitle(id, std::move(title)); }
+void TabHost::OnViewTitle(TabId id, std::wstring title) {
+  const Tab* tab = model_.Find(id);
+  if (tab && !tab->IsBlank()) model_.SetTitle(id, std::move(title));
+}
 
 void TabHost::OnViewUrl(TabId id, std::wstring url) {
   if (!url.empty() && url != L"about:blank") model_.SetUrl(id, std::move(url));

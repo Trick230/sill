@@ -53,6 +53,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   }
 
   void Navigate(TabId id, std::wstring url);
+  // Starts the engine for the blank active tab, so the address being typed opens at once.
+  void Warm();
   void ReloadStopped();  // brings back the active page after it stopped
   void Reload();         // the active page, stopped or not
   void GoBack();
@@ -115,6 +117,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void FailPage(TabId id, uint32_t generation);
   void ShowIfActive(TabId id);
   void LabelSound(int attempts);
+  void SuspendWhileHidden(bool was_idle);
+  void CoolDownLater(TabId id);
   void StartDiscard(TabId id);
   void FinishDiscard(TabId id, ProbeResult result);
   TabView* ViewOf(TabId id) const;
@@ -132,6 +136,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   COLORREF background_ = RGB(255, 255, 255);
   RECT bounds_{};
   bool window_visible_ = true;
+  uint64_t warm_until_ms_ = 0;
+  uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize
   uint32_t next_generation_ = 1;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   // Declared before the pages, so the views are closed first.
