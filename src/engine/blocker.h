@@ -48,6 +48,9 @@ class Blocker {
   // Where a page that only leads to another one goes to, or empty.
   std::wstring SkipTarget(const std::wstring& url) const;
 
+  // A script to run before those of a page of this host, or empty.
+  std::wstring PageScript(std::wstring_view host) const;
+
   // A script that hides what the lists name on this host, or empty. For pages that start to load.
   std::wstring HideScript(std::wstring_view host) const;
 

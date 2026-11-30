@@ -95,3 +95,8 @@ TEST(CosmeticGenericIsIndexed) {
   CHECK(Rules("##[class^=\"ad\"]\n###x ~ *\n").GenericCss().empty());
   CHECK(!Rules("##a[href^=\"x.y\"]\n").GenericCss().empty());
 }
+
+TEST(CosmeticSitesOfEveryEnding) {
+  CHECK(!Site("site.*##.ad\n", "www.site.example").empty());
+  CHECK(Site("site.*##.ad\nsite.example#@#.ad\n", "site.example").empty());
+}

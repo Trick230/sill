@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/filter_rules.h"
+#include "core/host_index.h"
 
 namespace sill {
 namespace {
@@ -218,7 +219,7 @@ void CosmeticRules::AddFilter(std::string_view line, size_t marker) {
     const bool excluded = host.starts_with('~');
     if (excluded) host.remove_prefix(1);
     wanted |= !excluded;
-    if (!IsRuleHost(host)) continue;
+    if (!IsHostKey(host)) continue;
     sites_[std::string(host)].insert(excluded != exception ? leave : hide);
   }
   // One sheet serves every page, so it cannot leave a site out.
@@ -270,8 +271,8 @@ std::string CosmeticRules::GenericExceptions() const {
 std::string SiteCss(std::string_view index, std::string_view host) {
   std::set<std::string_view> hide;
   std::set<std::string_view> leave;
-  while (!host.empty()) {
-    std::string_view selectors = FindHost(index, host);
+  ForEachHostKey(host, [&](std::string_view key) {
+    std::string_view selectors = FindHost(index, key);
     while (!selectors.empty()) {
       std::string_view selector = TakeUntil(selectors, '\t');
       if (selector.starts_with('-')) {
@@ -280,10 +281,7 @@ std::string SiteCss(std::string_view index, std::string_view host) {
         hide.insert(selector);
       }
     }
-    const size_t dot = host.find('.');
-    if (dot == std::string_view::npos) break;
-    host.remove_prefix(dot + 1);
-  }
+  });
   std::string out;
   for (const std::string_view selector : hide) {
     if (leave.contains(selector)) continue;

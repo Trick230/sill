@@ -4,6 +4,7 @@ add_library(sill_core STATIC
   core/discard_policy.cpp
   core/filter_rules.cpp
   core/motion.cpp
+  core/scriptlets.cpp
   core/session_codec.cpp
   core/tab_model.cpp
   core/url_input.cpp

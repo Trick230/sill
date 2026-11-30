@@ -19,6 +19,8 @@ class TabViewDelegate {
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
   // True when another address is loaded instead.
   virtual bool OnViewNavigating(TabId id, const std::wstring& url) = 0;
+  // A script to run in the page before its own, or empty.
+  virtual std::wstring OnViewScript(const std::wstring& url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
   virtual void OnViewContent(TabId id, std::wstring url) = 0;  // the new document exists
   virtual void OnViewLoaded(TabId id) = 0;
@@ -79,6 +81,7 @@ class TabView {
 
  private:
   void Resume();
+  void SetPageScript(std::wstring script);
   void SetCanvasColor(COLORREF color);
   void ConfigureSettings();
   void Subscribe();
@@ -100,6 +103,9 @@ class TabView {
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::shared_ptr<int> downloads_ = std::make_shared<int>(0);
   std::shared_ptr<FrameList> frames_ = std::make_shared<FrameList>();
+  std::wstring page_script_;     // registered, or on its way
+  std::wstring page_script_id_;  // once it is
+  uint32_t page_script_turn_ = 0;
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;
   bool suspended_ = false;

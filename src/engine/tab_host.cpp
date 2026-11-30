@@ -18,6 +18,40 @@ constexpr uint64_t kProbeTimeoutMs = 10'000;
 constexpr UINT kWarmMs = 30'000;  // an engine warmed for nothing goes away after this
 constexpr uint64_t kTimerSlackMs = 500;
 
+// A window that a page asked for. The page waits until it is told, so it is told in every case:
+// also when the tab is closed before its page exists.
+class WindowRequest {
+ public:
+  WindowRequest(std::function<void(std::function<void()>)> post,
+                ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args,
+                ComPtr<ICoreWebView2Deferral> deferral)
+      : post_(std::move(post)), args_(std::move(args)), deferral_(std::move(deferral)) {}
+  WindowRequest(const WindowRequest&) = delete;
+  WindowRequest& operator=(const WindowRequest&) = delete;
+  ~WindowRequest() {
+    // Later: this may be let go inside the engine's own call.
+    if (!given_) post_([args = args_, deferral = deferral_] { Answer(args, deferral); });
+  }
+
+  void Give(ICoreWebView2* window) {
+    given_ = true;
+    args_->put_NewWindow(window);
+    Answer(args_, deferral_);
+  }
+
+ private:
+  static void Answer(const ComPtr<ICoreWebView2NewWindowRequestedEventArgs>& args,
+                     const ComPtr<ICoreWebView2Deferral>& deferral) {
+    args->put_Handled(TRUE);
+    deferral->Complete();
+  }
+
+  bool given_ = false;
+  std::function<void(std::function<void()>)> post_;
+  ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args_;
+  ComPtr<ICoreWebView2Deferral> deferral_;
+};
+
 }  // namespace
 
 TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
@@ -181,7 +215,9 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   }
   const auto it = pages_.find(id);
   if (it == pages_.end() || it->second.generation != generation) {
-    controller->Close();  // the tab was closed while its page was starting
+    // The tab was closed while its page was starting. Not inside the engine's own call.
+    ui_thread_.Post(
+        [unused = ComPtr<ICoreWebView2Controller>::Share(controller)] { unused->Close(); });
     return;
   }
   auto view = std::make_unique<TabView>(id, ComPtr<ICoreWebView2Controller>::Share(controller),
@@ -292,6 +328,10 @@ bool TabHost::OnViewNavigating(TabId id, const std::wstring& url) {
   return true;
 }
 
+std::wstring TabHost::OnViewScript(const std::wstring& url) {
+  return url.starts_with(L"http") ? blocker_.PageScript(Host(url)) : std::wstring();
+}
+
 void TabHost::OnViewLoading(TabId id) {
   if (delegate_) delegate_->OnHostLoading(id, true);
 }
@@ -352,15 +392,17 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
   std::wstring url = uri.c_str();
   if (url.empty()) url = L"about:blank";
   // The new page must be handed to the opener, otherwise sign-in popups lose window.opener.
-  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), url = std::move(url), deferral,
-                   background,
-                   request = ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args)] {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), url = std::move(url), background,
+                   request = std::make_shared<WindowRequest>(
+                       ui_thread_.Poster(),
+                       ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args), deferral)] {
     if (alive.expired()) return;
-    request->put_Handled(TRUE);
     const TabId id = model_.Add({}, false);
-    CreateView(id, [request, deferral](TabView& view) {
-      request->put_NewWindow(view.core());
-      deferral->Complete();
+    // Taken out when given, so that the page is told at once and not when the function goes.
+    auto waiting = std::make_shared<std::shared_ptr<WindowRequest>>(request);
+    CreateView(id, [waiting](TabView& view) {
+      (*waiting)->Give(view.core());
+      waiting->reset();
     });
     model_.SetUrl(id, url);
     if (!background) model_.Select(id);

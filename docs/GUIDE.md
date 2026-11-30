@@ -67,8 +67,9 @@ earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
 covers the subdomains too. Elements are hidden with style sheets: the filters for every site through the extension, on the page itself
-and not in its frames, and those for one site by Sill. Filters that need a script and those the engine
-cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
+and not in its frames, and those for one site by Sill. The script filters of eleven kinds run in the
+pages of the sites they name, from code of Sill: the lists only give names and patterns. Other script filters
+and those the engine cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
 lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not
 to sell or share data (Global Privacy Control). The tracking prevention of the engine is set to strict for the
 whole profile, so Ctrl+Shift+B does not change it. Some blocked scripts, images and

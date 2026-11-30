@@ -244,7 +244,8 @@ try {
     '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
     '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
     '/plain' = '<title>plain</title>plain'
-    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n/stand-in.js`$script,redirect=noopjs`n||localhost^`$urlskip=?to_page`n##.sill-generic`n*`$removeparam=sill_track`n||127.0.0.1^`$popup`nlocalhost##.sill-site`n"
+    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n/stand-in.js`$script,redirect=noopjs`n||localhost^`$urlskip=?to_page`nlocalhost##+js(set, sillFlag, true)`nlocalhost##+js(aopr, sillTrap)`n##.sill-generic`n*`$removeparam=sill_track`n||127.0.0.1^`$popup`nlocalhost##.sill-site`n"
+    '/script' = '<script>window.first = String(window.sillFlag); try { sillTrap; first += " read" } catch (e) { first += " stopped" }</script><title>script</title>'
     '/echo' = '<title>gpc {GPC} query {QUERY}</title>echo'
     '/banner/x' = 'x'
     '/banner/ok' = 'x'
@@ -318,6 +319,16 @@ try {
   [void](Invoke-Page $port "$url/ads" "void setTimeout(() => location.href = '/$path', 100)")
   Test-That 'a link that only leads elsewhere is skipped' (Wait-For { try { (Invoke-Page $port 'http://ads.test' 'location.host').StartsWith('ads.test') } catch { $false } } 8)
   [void](Invoke-Page $port 'http://ads.test' "void setTimeout(() => location.href = '$url/ads', 100)")
+  [void](Wait-For { try { (Invoke-Page $port "$url/ads" 'document.readyState') -eq 'complete' } catch { $false } } 8)
+  $first = { try { Invoke-Page $port "$url/script" 'window.first || ""' } catch { '' } }
+  [void](Invoke-Page $port "$url/ads" "void setTimeout(() => location.href = '/script', 50)")
+  Test-That 'page scripts run before those of the page' (Wait-For { (& $first) -eq 'true stopped' } 8) "($(& $first))"
+  [void](Invoke-Page $port "$url/script" 'void setTimeout(() => location.reload(), 50)'); Start-Sleep -Seconds 1
+  Test-That 'and after a reload' (Wait-For { (& $first) -eq 'true stopped' } 8) "($(& $first))"
+  [void](Invoke-Page $port "$url/script" "void setTimeout(() => location.href = 'http://ads.test:$(([Uri]$url).Port)/plain', 50)"); Start-Sleep -Seconds 2
+  [void](Invoke-Page $port 'http' "void setTimeout(() => location.href = '$url/script', 50)")
+  Test-That 'and coming from another site' (Wait-For { (& $first) -eq 'true stopped' } 8) "($(& $first))"
+  [void](Invoke-Page $port "$url/script" "void setTimeout(() => location.href = '$url/ads', 50)")
   [void](Wait-For { try { (Invoke-Page $port "$url/ads" 'document.readyState') -eq 'complete' } catch { $false } } 8)
   Test-That 'elements are hidden, by the list and for the site' (Wait-For { (& $shown) -eq 'none none block' } 10) "($(& $shown))"
   Send-Command $cmd.ToggleBlocking

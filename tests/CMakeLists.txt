@@ -4,6 +4,7 @@ add_executable(unit_tests
   unit/discard_policy_test.cpp
   unit/filter_rules_test.cpp
   unit/motion_test.cpp
+  unit/scriptlets_test.cpp
   unit/session_codec_test.cpp
   unit/tab_model_test.cpp
   unit/url_input_test.cpp

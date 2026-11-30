@@ -8,6 +8,7 @@
 
 #include "core/cosmetic_rules.h"
 #include "core/filter_rules.h"
+#include "core/scriptlets.h"
 #include "core/url_input.h"
 #include "core/url_skip.h"
 #include "core/utf.h"
@@ -32,6 +33,7 @@ constexpr char kPrivacyRules[] =
 constexpr char kManifestVersion[] = "5";  // raised when Manifest() writes something else
 constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
 constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
+constexpr wchar_t kScriptsFile[] = L"\\scripts.txt";
 constexpr wchar_t kUrlSkipsFile[] = L"\\url-skips.txt";
 constexpr wchar_t kPopupsFile[] = L"\\popups.txt";
 constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
@@ -193,7 +195,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out = "5\n";  // raised when the same lists give other files
+  std::string out = "6\n";  // raised when the same lists give other files
   for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
   return out;
 }
@@ -245,6 +247,8 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
   if (rules.rule_count() == 0) return false;
   CosmeticRules cosmetic;
   for (const std::string& text : texts) cosmetic.AddList(text);
+  Scriptlets scripts;
+  for (const std::string& text : texts) scripts.AddList(text);
   const std::string json = rules.ToJson();
   const std::string css = cosmetic.GenericCss();
   const std::string exceptions = cosmetic.GenericExceptions();
@@ -252,6 +256,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
          WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
          WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
          WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
+         WriteFileAtomic(dir + kScriptsFile, scripts.Index()) &&
          WriteFileAtomic(dir + kUrlSkipsFile, rules.UrlSkipIndex()) &&
          WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
          WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
@@ -403,6 +408,12 @@ std::wstring Blocker::SkipTarget(const std::wstring& url) const {
   if (!enabled() || url.find(L'?') == std::wstring::npos || IsSiteAllowed(Host(url))) return {};
   const MappedFile index(config_.dir + kUrlSkipsFile);
   return FromUtf8(SkipTo(index.view(), ToUtf8(url)));
+}
+
+std::wstring Blocker::PageScript(std::wstring_view host) const {
+  if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
+  const MappedFile index(config_.dir + kScriptsFile);
+  return FromUtf8(ScriptFor(index.view(), SiteOf(host)));
 }
 
 std::wstring Blocker::HideScript(std::wstring_view host) const {

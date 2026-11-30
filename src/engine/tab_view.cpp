@@ -71,6 +71,33 @@ void TabView::SetCanvasColor(COLORREF color) {
   }
 }
 
+void TabView::SetPageScript(std::wstring script) {
+  if (script == page_script_) return;
+  page_script_ = std::move(script);
+  const uint32_t turn = ++page_script_turn_;
+  if (!page_script_id_.empty()) {
+    view_->RemoveScriptToExecuteOnDocumentCreated(page_script_id_.c_str());
+    page_script_id_.clear();
+  }
+  if (page_script_.empty()) return;
+  view_->AddScriptToExecuteOnDocumentCreated(
+      page_script_.c_str(),
+      SILL_CALLBACK(AddScriptToExecuteOnDocumentCreatedCompletedHandler,
+                    [this, alive = std::weak_ptr<int>(alive_), turn](HRESULT status, LPCWSTR id) {
+                      if (alive.expired()) return;
+                      if (FAILED(status) || !id) {
+                        if (turn == page_script_turn_) page_script_.clear();  // tried again
+                        return;
+                      }
+                      if (turn == page_script_turn_) {
+                        page_script_id_ = id;
+                      } else {
+                        view_->RemoveScriptToExecuteOnDocumentCreated(id);
+                      }
+                    })
+          .get());
+}
+
 void TabView::ConfigureSettings() {
   ComPtr<ICoreWebView2Settings> settings;
   if (FAILED(view_->get_Settings(settings.Out()))) return;
@@ -165,6 +192,9 @@ void TabView::SubscribePage() {
                           args->put_Cancel(TRUE);
                           return;
                         }
+                      }
+                      if (url.c_str()[0] != L'\0' || SUCCEEDED(args->get_Uri(url.Out()))) {
+                        SetPageScript(delegate_->OnViewScript(url.c_str()));
                       }
                       has_request_body_ = body != FALSE;
                       capture_granted_ = false;
