@@ -20,14 +20,14 @@ void TabModel::Restore(std::vector<Tab> tabs, size_t active) {
   Activate(std::min(active, tabs_.size() - 1), kNoTab);
 }
 
-TabId TabModel::Add(std::wstring url, bool activate) {
+TabId TabModel::Add(std::wstring url, bool activate, bool at_end) {
   const TabId previous = active_id();
   Tab tab;
   tab.id = next_id_++;
   tab.url = std::move(url);
   tab.last_used_ms = clock_();
   const TabId id = tab.id;
-  const size_t index = tabs_.empty() ? 0 : active_ + 1;
+  const size_t index = at_end || tabs_.empty() ? tabs_.size() : active_ + 1;
   tabs_.insert(tabs_.begin() + static_cast<ptrdiff_t>(index), std::move(tab));
   if (activate || previous == kNoTab) {
     Activate(index, previous);

@@ -235,7 +235,7 @@ void Application::OnCommand(Command command) {
       if (active && active->IsBlank()) {
         window_.ShowField();  // one blank tab is enough
       } else {
-        model_.Add({}, true);
+        model_.Add({}, true, true);
       }
       break;
     }

@@ -37,6 +37,17 @@ TEST(AddOpensNextToActive) {
   CHECK(model.tabs()[model.active_index() + 1].id == c);
 }
 
+TEST(AddAtEndOpensLast) {
+  TabModel model(FixedClock);
+  model.Restore({}, 0);
+  const TabId first = model.active_id();
+  model.Add(L"a", true);
+  model.Select(first);
+  const TabId last = model.Add({}, true, true);
+  CHECK(model.active_id() == last);
+  CHECK(model.active_index() == 2);
+}
+
 TEST(CloseActiveSelectsNeighbour) {
   TabModel model(FixedClock);
   Recorder recorder;

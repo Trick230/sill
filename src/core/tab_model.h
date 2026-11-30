@@ -43,7 +43,8 @@ class TabModel {
   void AddObserver(TabModelObserver* observer) { observers_.push_back(observer); }
 
   void Restore(std::vector<Tab> tabs, size_t active);
-  TabId Add(std::wstring url, bool activate);
+  // Next to the active tab, or after all of them.
+  TabId Add(std::wstring url, bool activate, bool at_end = false);
   void Close(TabId id);
   void Select(TabId id);
   void SelectIndex(size_t index);
