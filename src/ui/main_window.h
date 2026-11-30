@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 
+#include "core/motion.h"
 #include "core/tab_model.h"
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
@@ -28,6 +29,8 @@ enum class Command {
   kReload,
   kSelectLastTab,
   kToggleBlocking,
+  kBack,
+  kForward,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -67,6 +70,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool OnHostKey(UINT virtual_key) override { return HandleKey(virtual_key); }
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
+  void OnHostLoading(TabId id, bool loading) override;
   void OnHostIcon(const std::wstring& url, const std::string& png) override;
 
  private:
@@ -85,9 +89,14 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnSize(WPARAM kind);
   void Paint();
   void PaintPageArea(Painter& painter, const RECT& page) const;
+  void ExtendBackdrop();
   void Layout();
   RECT PageRect() const;
+  RECT FieldArea() const;
   void SetHover(SidebarHit hit);
+  // Something in the column changed: animates towards it and repaints.
+  void Animate();
+  void OnMotionTimer();
   void InvalidateSidebar();
 
   TabModel& model_;
@@ -102,6 +111,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   AddressField field_;
   bool fullscreen_ = false;
   bool tracking_mouse_ = false;
+  bool in_motion_ = false;
+  LONGLONG last_frame_ = 0;
   // The tab under the pressed button.
   struct Press {
     TabId tab = kNoTab;

@@ -67,6 +67,17 @@ bool IsWebUrl(std::wstring_view url) {
   return StartsWithNoCase(url, L"http://") || StartsWithNoCase(url, L"https://");
 }
 
+std::wstring EditableUrl(std::wstring_view url) {
+  constexpr std::wstring_view kScheme = L"https://";
+  if (!url.starts_with(kScheme)) return std::wstring(url);
+  std::wstring_view shown = url.substr(kScheme.size());
+  // The slash of a bare host goes too.
+  if (!shown.empty() && shown.find(L'/') == shown.size() - 1) shown.remove_suffix(1);
+  const auto back = ResolveInput(shown);
+  const bool same = back && (*back == url || *back + L"/" == url);
+  return std::wstring(same ? shown : url);
+}
+
 std::wstring DisplayHost(std::wstring_view url) {
   const size_t scheme = url.find(L"://");
   if (scheme == std::wstring_view::npos) return std::wstring(url);

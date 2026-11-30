@@ -17,7 +17,9 @@ class TabViewDelegate {
  public:
   virtual void OnViewTitle(TabId id, std::wstring title) = 0;
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
+  virtual void OnViewLoading(TabId id) = 0;
   virtual void OnViewLoaded(TabId id) = 0;
+  virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;
   virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
   virtual void OnViewCloseRequested(TabId id) = 0;
@@ -49,6 +51,10 @@ class TabView {
 
   void Navigate(const std::wstring& url);
   void Reload();
+  void GoBack() { view_->GoBack(); }
+  void GoForward() { view_->GoForward(); }
+  bool CanGoBack() const;
+  bool CanGoForward() const;
   void ScrollTo(double y);
   void Show(const RECT& bounds);
   void Hide();

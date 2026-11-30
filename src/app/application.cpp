@@ -174,7 +174,13 @@ void Application::OnCommand(Command command) {
       host_.ToggleBlocking();
       break;
     case Command::kReload:
-      host_.ReloadStopped();
+      host_.Reload();
+      break;
+    case Command::kBack:
+      host_.GoBack();
+      break;
+    case Command::kForward:
+      host_.GoForward();
       break;
     case Command::kSelectLastTab:
       model_.SelectIndex(model_.tabs().size() - 1);
@@ -198,6 +204,8 @@ void Application::OnClosing() {
   if (!running_) return;
   running_ = false;
   SaveSession();
+  // A menu, move or resize in progress is a loop of its own that would keep the process alive.
+  SendMessageW(window_.hwnd(), WM_CANCELMODE, 0, 0);
   ShowWindow(window_.hwnd(), SW_HIDE);
   host_.CloseAll();
   PostQuitMessage(0);

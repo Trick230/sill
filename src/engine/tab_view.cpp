@@ -158,6 +158,7 @@ void TabView::SubscribePage() {
                       }
                       has_request_body_ = body != FALSE;
                       capture_granted_ = false;
+                      delegate_->OnViewLoading(id_);
                     })
           .get(),
       &token);
@@ -174,6 +175,11 @@ void TabView::SubscribePage() {
                     [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) {
                       delegate_->OnViewLoaded(id_);
                     })
+          .get(),
+      &token);
+  view_->add_HistoryChanged(
+      SILL_CALLBACK(HistoryChangedEventHandler,
+                    [this](ICoreWebView2*, IUnknown*) { delegate_->OnViewHistory(id_); })
           .get(),
       &token);
   view_->add_PermissionRequested(
@@ -297,6 +303,18 @@ void TabView::SubscribeIcon() {
 void TabView::Navigate(const std::wstring& url) {
   Resume();
   if (view_->Navigate(url.c_str()) == E_INVALIDARG) view_->Navigate(L"about:blank");
+}
+
+bool TabView::CanGoBack() const {
+  BOOL can = FALSE;
+  view_->get_CanGoBack(&can);
+  return can != FALSE;
+}
+
+bool TabView::CanGoForward() const {
+  BOOL can = FALSE;
+  view_->get_CanGoForward(&can);
+  return can != FALSE;
 }
 
 void TabView::Reload() {

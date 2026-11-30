@@ -1,5 +1,7 @@
 #include "ui/painter.h"
 
+#include <cmath>
+
 namespace sill {
 namespace {
 
@@ -8,35 +10,52 @@ D2D1_RECT_F ToRect(const RECT& r) {
                      static_cast<float>(r.right), static_cast<float>(r.bottom));
 }
 
-D2D1_COLOR_F ToColor(COLORREF c) {
-  return D2D1::ColorF(static_cast<float>(GetRValue(c)) / 255.0f,
-                      static_cast<float>(GetGValue(c)) / 255.0f,
-                      static_cast<float>(GetBValue(c)) / 255.0f);
+D2D1_COLOR_F ToColor(Color c) {
+  return D2D1::ColorF(static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f,
+                      static_cast<float>(c.b) / 255.0f, static_cast<float>(c.a) / 255.0f);
 }
-
 }  // namespace
 
-bool Painter::Create() {
+bool Painter::Create(HINSTANCE instance) {
   if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, __uuidof(ID2D1Factory), nullptr,
-                               reinterpret_cast<void**>(d2d_.Out())))) {
+                               reinterpret_cast<void**>(d2d_.Out()))) ||
+      FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory5),
+                                 reinterpret_cast<IUnknown**>(dwrite_.Out())))) {
     return false;
   }
-  return SUCCEEDED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
-                                       reinterpret_cast<IUnknown**>(dwrite_.Out())));
+  fonts_.Load(instance, dwrite_.get());
+  CreateTextLook();
+  return true;
+}
+
+void Painter::CreateTextLook() {
+  // Without colour fringes to sharpen it, text needs more contrast than the Windows default.
+  constexpr float kGamma = 1.8f;
+  constexpr float kContrast = 1.0f;
+  const auto factory = dwrite_.As<IDWriteFactory1>(__uuidof(IDWriteFactory1));
+  if (factory) {
+    factory->CreateCustomRenderingParams(kGamma, kContrast, kContrast, 0.0f,
+                                         DWRITE_PIXEL_GEOMETRY_FLAT,
+                                         DWRITE_RENDERING_MODE_NATURAL_SYMMETRIC, text_look_.Out());
+  }
 }
 
 void Painter::CreateFormats(UINT dpi) {
   struct Style {
-    const wchar_t* family;
     float size;
+    DWRITE_FONT_WEIGHT weight;
+    bool icons;
   };
-  static constexpr Style kStyle[kStyles] = {{L"Segoe UI Variable Text", 13},
-                                            {L"Segoe UI Variable Text", 10},
-                                            {L"Segoe Fluent Icons", 10},
-                                            {L"Segoe UI Variable Text", 15}};
+  static constexpr Style kStyle[kStyles] = {{14, DWRITE_FONT_WEIGHT_MEDIUM, false},
+                                            {9.5f, DWRITE_FONT_WEIGHT_BOLD, false},
+                                            {10, DWRITE_FONT_WEIGHT_NORMAL, true},
+                                            {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
+                                            {16, DWRITE_FONT_WEIGHT_MEDIUM, false}};
   for (size_t i = 0; i < kStyles; ++i) {
-    const float size = kStyle[i].size * static_cast<float>(dpi) / 96.0f;
-    if (FAILED(dwrite_->CreateTextFormat(kStyle[i].family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+    const Style& style = kStyle[i];
+    const float size = style.size * static_cast<float>(dpi) / 96.0f;
+    if (FAILED(dwrite_->CreateTextFormat(style.icons ? L"Segoe Fluent Icons" : fonts_.family(),
+                                         style.icons ? nullptr : fonts_.collection(), style.weight,
                                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
                                          L"", formats_[i].Out()))) {
       continue;
@@ -56,12 +75,14 @@ bool Painter::Begin(HDC dc, const RECT& rect, UINT dpi) {
   if (!target_) {
     const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_SOFTWARE,
-        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE), 96, 96);
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
     if (FAILED(d2d_->CreateDCRenderTarget(&properties, target_.Out()))) return false;
   }
   if (format_dpi_ != dpi) CreateFormats(dpi);
   if (FAILED(target_->BindDC(dc, &rect))) return false;
   target_->BeginDraw();
+  target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);  // ClearType needs opaque
+  target_->SetTextRenderingParams(text_look_.get());
   return true;
 }
 
@@ -72,7 +93,7 @@ void Painter::End() {
   }
 }
 
-ID2D1SolidColorBrush* Painter::Brush(COLORREF color) {
+ID2D1SolidColorBrush* Painter::Brush(Color color) {
   if (brush_) {
     brush_->SetColor(ToColor(color));
   } else {
@@ -81,36 +102,115 @@ ID2D1SolidColorBrush* Painter::Brush(COLORREF color) {
   return brush_.get();
 }
 
-void Painter::Fill(const RECT& rect, COLORREF color) {
+void Painter::Clear(Color color) { target_->Clear(ToColor(color)); }
+
+void Painter::PushClip(const RECT& rect) {
+  target_->PushAxisAlignedClip(ToRect(rect), D2D1_ANTIALIAS_MODE_ALIASED);
+}
+
+void Painter::PopClip() { target_->PopAxisAlignedClip(); }
+
+void Painter::Fill(const RECT& rect, Color color) {
   if (ID2D1SolidColorBrush* brush = Brush(color)) target_->FillRectangle(ToRect(rect), brush);
 }
 
-void Painter::FillRound(const RECT& rect, float radius, COLORREF color) {
+void Painter::FillRound(const RECT& rect, float radius, Color color) {
   if (ID2D1SolidColorBrush* brush = Brush(color)) {
     target_->FillRoundedRectangle(D2D1::RoundedRect(ToRect(rect), radius, radius), brush);
   }
 }
 
-void Painter::StrokeRound(const RECT& rect, float radius, COLORREF color) {
+void Painter::StrokeRound(const RECT& rect, float radius, Color color, float line) {
   ID2D1SolidColorBrush* brush = Brush(color);
   if (!brush) return;
+  // Inside the rectangle.
+  const float half = line / 2;
   D2D1_RECT_F r = ToRect(rect);
-  r.left += 0.5f, r.top += 0.5f, r.right -= 0.5f, r.bottom -= 0.5f;
-  target_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush, 1.0f);
+  r.left += half, r.top += half, r.right -= half, r.bottom -= half;
+  target_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius - half, radius - half), brush, line);
+}
+float TextLine::XOf(UINT32 index) const {
+  float x = 0;
+  float y = 0;
+  DWRITE_HIT_TEST_METRICS metrics{};
+  layout->HitTestTextPosition(index, FALSE, &x, &y, &metrics);
+  return x;
 }
 
-void Painter::Image(const uint32_t* pixels, int size, const RECT& rect) {
+UINT32 TextLine::IndexAt(float x) const {
+  BOOL trailing = FALSE;
+  BOOL inside = FALSE;
+  DWRITE_HIT_TEST_METRICS metrics{};
+  layout->HitTestPoint(x, height / 2, &trailing, &inside, &metrics);
+  return metrics.textPosition + (trailing ? metrics.length : 0);
+}
+
+TextLine Painter::Line(std::wstring_view text, TextStyle style, UINT dpi) {
+  constexpr float kUnlimited = 1e6f;
+  if (format_dpi_ != dpi) CreateFormats(dpi);
+  TextLine line;
+  IDWriteTextFormat* format = formats_[static_cast<size_t>(style)].get();
+  if (!format || FAILED(dwrite_->CreateTextLayout(text.data(), static_cast<UINT32>(text.size()),
+                                                  format, kUnlimited, 0, line.layout.Out()))) {
+    return line;
+  }
+  // The format is shared with centred and trimmed text.
+  const DWRITE_TRIMMING whole{DWRITE_TRIMMING_GRANULARITY_NONE, 0, 0};
+  line.layout->SetTrimming(&whole, nullptr);
+  line.layout->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+  line.layout->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
+  DWRITE_TEXT_METRICS metrics{};
+  line.layout->GetMetrics(&metrics);
+  line.width = metrics.widthIncludingTrailingWhitespace;
+  line.height = metrics.height;
+  return line;
+}
+
+void Painter::DrawLine(const TextLine& line, float x, float middle, Color color) {
+  ID2D1SolidColorBrush* brush = Brush(color);
+  if (!line.layout || !brush) return;
+  target_->DrawTextLayout(D2D1::Point2F(x, middle - line.height / 2), line.layout.get(), brush,
+                          D2D1_DRAW_TEXT_OPTIONS_NONE);
+}
+
+void Painter::FillRoundF(float left, float top, float right, float bottom, float radius,
+                         Color color) {
+  if (ID2D1SolidColorBrush* brush = Brush(color)) {
+    target_->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(left, top, right, bottom), radius, radius), brush);
+  }
+}
+
+void Painter::Ring(float x, float y, float radius, float line, float turn, Color color) {
+  constexpr float kSweep = 4.9f;  // radians
+  ComPtr<ID2D1PathGeometry> path;
+  ComPtr<ID2D1GeometrySink> sink;
+  ID2D1SolidColorBrush* brush = Brush(color);
+  if (!brush || FAILED(d2d_->CreatePathGeometry(path.Out())) || FAILED(path->Open(sink.Out()))) {
+    return;
+  }
+  const auto at = [&](float angle) {
+    return D2D1::Point2F(x + radius * std::cos(angle), y + radius * std::sin(angle));
+  };
+  sink->BeginFigure(at(turn), D2D1_FIGURE_BEGIN_HOLLOW);
+  sink->AddArc(D2D1::ArcSegment(at(turn + kSweep), D2D1::SizeF(radius, radius), 0,
+                                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+  sink->EndFigure(D2D1_FIGURE_END_OPEN);
+  if (SUCCEEDED(sink->Close())) target_->DrawGeometry(path.get(), brush, line);
+}
+
+void Painter::Image(const uint32_t* pixels, int size, const RECT& rect, float opacity) {
   const auto side = static_cast<UINT32>(size);
   ComPtr<ID2D1Bitmap> bitmap;
   const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
       D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
   if (SUCCEEDED(target_->CreateBitmap(D2D1::SizeU(side, side), pixels, side * 4, &properties,
                                       bitmap.Out()))) {
-    target_->DrawBitmap(bitmap.get(), ToRect(rect));
+    target_->DrawBitmap(bitmap.get(), ToRect(rect), opacity);
   }
 }
 
-void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, COLORREF color,
+void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, Color color,
                    TextAlign align) {
   IDWriteTextFormat* format = formats_[static_cast<size_t>(style)].get();
   ID2D1SolidColorBrush* brush = Brush(color);

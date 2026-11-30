@@ -34,6 +34,19 @@ TEST(WebUrls) {
   CHECK(!IsWebUrl(L"javascript:alert(1)"));
 }
 
+TEST(EditableUrls) {
+  CHECK(EditableUrl(L"https://github.com/Trick230/sill") == L"github.com/Trick230/sill");
+  CHECK(EditableUrl(L"https://example.com/") == L"example.com");
+  CHECK(EditableUrl(L"https://example.com/a/") == L"example.com/a/");
+  // Typed back, these would not give the same page.
+  CHECK(EditableUrl(L"http://example.com/") == L"http://example.com/");
+  CHECK(EditableUrl(L"https://localhost:3000/") == L"https://localhost:3000/");
+  CHECK(EditableUrl(L"https://192.168.1.1/") == L"https://192.168.1.1/");
+  CHECK(EditableUrl(L"https://intranet/x") == L"https://intranet/x");
+  CHECK(EditableUrl(L"about:blank") == L"about:blank");
+  CHECK(EditableUrl(L"https://") == L"https://");
+}
+
 TEST(DisplayHosts) {
   CHECK(DisplayHost(L"https://www.example.com/a") == L"example.com");
   CHECK(DisplayHost(L"https://bank.com@evil.example/") == L"evil.example");

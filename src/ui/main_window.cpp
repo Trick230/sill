@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/url_input.h"
+#include "ui/back_buffer.h"
 
 namespace sill {
 namespace {
@@ -18,6 +19,12 @@ constexpr int kDefaultWidth = 1280;
 constexpr int kDefaultHeight = 820;
 constexpr int kMinWidth = 560;
 constexpr int kMinHeight = 360;
+// DWMWA_SYSTEMBACKDROP_TYPE and DWMSBT_TRANSIENTWINDOW, Windows 11 22H2.
+constexpr DWORD kSystemBackdropType = 38;
+constexpr int kAcrylicBackdrop = 3;
+constexpr UINT_PTR kMotionTimer = 100;  // below are the timers of Application
+constexpr UINT_PTR kCaretTimer = 101;
+constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr int kDragThreshold = 6;
 constexpr int kAppIcon = 1;  // resources/sill.rc
 constexpr size_t kMaxRemoteUrl = 8'192;
@@ -26,6 +33,20 @@ RECT ClientRect(HWND hwnd) {
   RECT rect;
   GetClientRect(hwnd, &rect);
   return rect;
+}
+
+// Follows the Windows setting, and stays still while the battery saver is on.
+bool MotionAllowed() {
+  BOOL animations = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
+  SYSTEM_POWER_STATUS power{};
+  return animations && !(GetSystemPowerStatus(&power) && power.SystemStatusFlag == 1);
+}
+
+LONGLONG Ticks() {
+  LARGE_INTEGER ticks;
+  QueryPerformanceCounter(&ticks);
+  return ticks.QuadPart;
 }
 
 POINT PointFrom(LPARAM lparam) { return {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}; }
@@ -54,9 +75,10 @@ MainWindow::~MainWindow() {
 
 bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   callbacks_ = std::move(callbacks);
-  if (!painter_.Create()) return false;
+  if (!painter_.Create(instance)) return false;
   WNDCLASSEXW wc{};
   wc.cbSize = sizeof(wc);
+  wc.style = CS_DBLCLKS;
   wc.lpfnWndProc = WndProc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -71,19 +93,30 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
                           Scale(kDefaultWidth, dpi), Scale(kDefaultHeight, dpi), nullptr, nullptr,
                           instance, this);
   if (!hwnd_) return false;
-  dpi_ = GetDpiForWindow(hwnd_);
-  const MARGINS margins{0, 0, 1, 0};  // keeps the window shadow
-  DwmExtendFrameIntoClientArea(hwnd_, &margins);
+  dpi_ = UiDpi(GetDpiForWindow(hwnd_));
   AddressField::Callbacks field;
   field.on_submit = [this](std::wstring text) {
     if (callbacks_.on_input) callbacks_.on_input(std::move(text));
   };
   field.on_cancel = [this] {
-    if (field_.over_page()) HideField();
+    if (field_.in_column()) HideField();
+  };
+  field.on_changed = [this] {
+    // Infinite when the user turned blinking off.
+    if (const UINT blink = GetCaretBlinkTime(); blink != INFINITE) {
+      SetTimer(hwnd_, kCaretTimer, blink, nullptr);
+    }
+    Animate();
+    if (!field_.in_column()) InvalidateRect(hwnd_, nullptr, FALSE);
   };
   if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
+  });
+  sidebar_.SetNavigation([this] {
+    return Sidebar::Navigation{.back = host_.CanGoBack(),
+                               .forward = host_.CanGoForward(),
+                               .reload = host_.ActiveStatus() != PageStatus::kBlank};
   });
   host_.Attach(hwnd_, this);
   OnThemeChanged();
@@ -105,12 +138,48 @@ RECT MainWindow::PageRect() const {
   return rect;
 }
 
+void MainWindow::ExtendBackdrop() {
+  // From the left across the whole window. A top margin would bring back the system buttons.
+  const MARGINS margins{fullscreen_ ? 0 : static_cast<int>(ClientRect(hwnd_).right), 0, 0, 0};
+  DwmExtendFrameIntoClientArea(hwnd_, &margins);
+}
+
 void MainWindow::Layout() {
+  ExtendBackdrop();
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
   host_.SetBounds(page);
-  field_.Layout(page, dpi_);
+  field_.Layout(FieldArea(), dpi_);
+  sidebar_.Sync(false);  // sizes changed: nothing to animate
   InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void MainWindow::Animate() {
+  const bool motion = MotionAllowed() && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+  sidebar_.Sync(motion);
+  if (!motion) field_.SnapMotion();
+  if (motion && !in_motion_) {
+    in_motion_ = true;
+    last_frame_ = Ticks();
+    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+  }
+  InvalidateSidebar();
+}
+
+void MainWindow::OnMotionTimer() {
+  LARGE_INTEGER frequency;
+  QueryPerformanceFrequency(&frequency);
+  const LONGLONG now = Ticks();
+  const float seconds =
+      static_cast<float>(now - last_frame_) / static_cast<float>(frequency.QuadPart);
+  last_frame_ = now;
+  const bool field = field_.Step(seconds);
+  if (!sidebar_.Step(seconds) && !field) {
+    KillTimer(hwnd_, kMotionTimer);
+    in_motion_ = false;
+  }
+  InvalidateSidebar();
+  if (field && !field_.in_column()) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void MainWindow::InvalidateSidebar() {
@@ -119,16 +188,28 @@ void MainWindow::InvalidateSidebar() {
   InvalidateRect(hwnd_, &rect, FALSE);
 }
 
+RECT MainWindow::FieldArea() const {
+  return field_.in_column() ? sidebar_.AddressRect() : PageRect();
+}
+
 void MainWindow::ShowField() {
   const Tab* tab = model_.Find(model_.active_id());
   const bool blank = !tab || tab->IsBlank();
   if (fullscreen_) OnHostFullscreen(false);
-  field_.Show(PageRect(), dpi_, !blank, blank ? std::wstring() : tab->url);
+  AddressField::Content content;
+  if (!blank) content = {EditableUrl(tab->url), tab->url, DisplayHost(tab->url)};
+  sidebar_.SetEditing(!blank);
+  field_.Show(blank ? PageRect() : sidebar_.AddressRect(), dpi_, !blank, std::move(content));
+  Animate();
+  InvalidateRect(hwnd_, nullptr, FALSE);
 }
-
 void MainWindow::HideField() {
+  if (!field_.visible()) return;
   const bool focused = field_.HasFocus();
   field_.Hide();
+  sidebar_.SetEditing(false);
+  Animate();
+  InvalidateRect(hwnd_, nullptr, FALSE);
   if (focused) {
     SetFocus(hwnd_);
     host_.FocusPage();
@@ -140,9 +221,9 @@ void MainWindow::OnTabsChanged() {
   const bool blank = !tab || tab->IsBlank();
   std::wstring title = blank ? L"Sill" : (tab->title.empty() ? DisplayHost(tab->url) : tab->title);
   SetWindowTextW(hwnd_, title.c_str());
-  if (!blank && field_.visible() && !field_.over_page()) HideField();
+  if (!blank && field_.visible() && !field_.in_column()) HideField();
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
-  InvalidateSidebar();
+  Animate();
 }
 
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
@@ -159,6 +240,7 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
     host_.FocusPage();
   }
   sidebar_.RevealActive();
+  Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -223,7 +305,7 @@ bool MainWindow::HandleKey(UINT key) {
 }
 
 void MainWindow::SetHover(SidebarHit hit) {
-  if (sidebar_.SetHover(hit)) InvalidateSidebar();
+  if (sidebar_.SetHover(hit)) Animate();
 }
 
 void MainWindow::DragTo(POINT point) {
@@ -234,7 +316,7 @@ void MainWindow::DragTo(POINT point) {
   }
   sidebar_.SetDrag(press_.tab, static_cast<int>(point.y) - press_.grab);
   model_.Move(press_.tab, sidebar_.DropIndex());
-  InvalidateSidebar();
+  Animate();
 }
 
 void MainWindow::EndDrag() {
@@ -242,11 +324,16 @@ void MainWindow::EndDrag() {
   press_ = {};
   sidebar_.SetDrag(kNoTab, 0);
   if (GetCapture() == hwnd_) ReleaseCapture();
-  InvalidateSidebar();
+  Animate();
 }
 
 void MainWindow::OnTabClosing(TabId id) {
   if (id == press_.tab) EndDrag();
+}
+
+void MainWindow::OnHostLoading(TabId id, bool loading) {
+  sidebar_.SetLoading(id, loading);
+  Animate();
 }
 
 void MainWindow::OnHostIcon(const std::wstring& url, const std::string& png) {
@@ -255,6 +342,10 @@ void MainWindow::OnHostIcon(const std::wstring& url, const std::string& png) {
 }
 
 void MainWindow::OnMouseMove(POINT point) {
+  if (field_.selecting()) {
+    field_.OnMouseDrag(point);
+    return;
+  }
   if (press_.tab != kNoTab) {
     DragTo(point);
     return;
@@ -268,6 +359,12 @@ void MainWindow::OnMouseMove(POINT point) {
 
 void MainWindow::OnClick(POINT point, bool middle) {
   const SidebarHit hit = sidebar_.HitTest(point);
+  if (!middle && field_.Contains(point)) {
+    field_.OnMouseDown(point);
+    SetCapture(hwnd_);
+    return;
+  }
+  if (field_.visible() && field_.in_column() && hit.kind != Kind::kAddress) HideField();
   if (middle) {
     if (hit.tab != kNoTab) model_.Close(hit.tab);
     return;
@@ -283,6 +380,15 @@ void MainWindow::OnClick(POINT point, bool middle) {
       break;
     case Kind::kTabClose:
       model_.Close(hit.tab);
+      break;
+    case Kind::kBack:
+      callbacks_.on_command(Command::kBack);
+      break;
+    case Kind::kForward:
+      callbacks_.on_command(Command::kForward);
+      break;
+    case Kind::kReload:
+      callbacks_.on_command(Command::kReload);
       break;
     case Kind::kNewTab:
       callbacks_.on_command(Command::kNewTab);
@@ -318,8 +424,11 @@ void MainWindow::OnThemeChanged() {
   theme_ = Theme::System();
   const BOOL dark = theme_.dark;
   DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  // Acrylic, drawn by Windows. It turns solid by itself when transparency effects are off.
+  const int backdrop = kAcrylicBackdrop;
+  DwmSetWindowAttribute(hwnd_, kSystemBackdropType, &backdrop, sizeof(backdrop));
   field_.SetTheme(theme_);
-  host_.SetBackground(theme_.background);
+  host_.SetBackground(theme_.solid);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -347,23 +456,20 @@ void MainWindow::Paint() {
   const RECT page = PageRect();
   const bool live = host_.ActiveStatus() == PageStatus::kLive;
   // Under a live page only the column is drawn.
-  if (live) client.right = page.left;
+  if (live || ps.rcPaint.right <= page.left) client.right = page.left;
   const int width = static_cast<int>(client.right);
   const int height = static_cast<int>(client.bottom);
   if (width > 0 && height > 0) {
-    const HDC memory = CreateCompatibleDC(dc);
-    const HBITMAP bitmap = CreateCompatibleBitmap(dc, width, height);
-    const HGDIOBJ old = SelectObject(memory, bitmap);
-    if (painter_.Begin(memory, client, dpi_)) {
-      painter_.Fill(client, theme_.background);
+    const BackBuffer buffer(dc, width, height);
+    if (buffer && painter_.Begin(buffer.dc(), client, dpi_)) {
+      painter_.Clear(theme_.tint);
       if (!live) PaintPageArea(painter_, page);
       if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
+      field_.Paint(painter_);
       painter_.End();
+      GdiFlush();
+      buffer.Present();
     }
-    BitBlt(dc, 0, 0, width, height, memory, 0, 0, SRCCOPY);
-    SelectObject(memory, old);
-    DeleteObject(bitmap);
-    DeleteDC(memory);
   }
   EndPaint(hwnd_, &ps);
 }
@@ -444,6 +550,19 @@ bool MainWindow::OnFrameMessage(UINT message, WPARAM wparam, LPARAM lparam, LRES
 LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
   LRESULT result = 0;
   if (OnFrameMessage(message, wparam, lparam, &result)) return result;
+  if (message == WM_TIMER && wparam == kCaretTimer) {
+    if (!field_.Blink()) KillTimer(hwnd_, kCaretTimer);
+    if (field_.in_column()) {
+      InvalidateSidebar();
+    } else {
+      InvalidateRect(hwnd_, nullptr, FALSE);
+    }
+    return 0;
+  }
+  if (message == WM_TIMER && wparam == kMotionTimer) {
+    OnMotionTimer();
+    return 0;
+  }
   if (callbacks_.on_message && callbacks_.on_message(message, wparam, lparam, &result)) {
     return result;
   }
@@ -478,15 +597,43 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_LBUTTONDOWN:
       OnClick(PointFrom(lparam), false);
       return 0;
+    case WM_LBUTTONDBLCLK:
+      if (field_.Contains(PointFrom(lparam))) {
+        field_.OnDoubleClick(PointFrom(lparam));
+      } else {
+        OnClick(PointFrom(lparam), false);
+      }
+      return 0;
+    case WM_RBUTTONUP:
+      if (field_.Contains(PointFrom(lparam))) {
+        POINT screen = PointFrom(lparam);
+        ClientToScreen(hwnd_, &screen);
+        field_.OnContextMenu(screen);
+      }
+      return 0;
+    case WM_SETCURSOR: {
+      POINT point;
+      GetCursorPos(&point);
+      ScreenToClient(hwnd_, &point);
+      if (LOWORD(lparam) == HTCLIENT && field_.Contains(point)) {
+        SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
+        return TRUE;
+      }
+      break;
+    }
     case WM_LBUTTONUP:
     case WM_CAPTURECHANGED:
+      if (field_.selecting()) {
+        field_.OnMouseUp();
+        if (message == WM_LBUTTONUP) ReleaseCapture();
+      }
       EndDrag();
       return 0;
     case WM_MBUTTONDOWN:
       OnClick(PointFrom(lparam), true);
       return 0;
     case WM_MOUSEWHEEL:
-      if (sidebar_.Scroll(GET_WHEEL_DELTA_WPARAM(wparam))) InvalidateSidebar();
+      if (sidebar_.Scroll(GET_WHEEL_DELTA_WPARAM(wparam))) Animate();
       return 0;
     case WM_GETMINMAXINFO: {
       auto& info = *reinterpret_cast<MINMAXINFO*>(lparam);
@@ -494,7 +641,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     }
     case WM_DPICHANGED: {
-      dpi_ = HIWORD(wparam);
+      dpi_ = UiDpi(HIWORD(wparam));
       const RECT& r = *reinterpret_cast<const RECT*>(lparam);
       SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                    SWP_NOZORDER | SWP_NOACTIVATE);
@@ -508,6 +655,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case WM_COPYDATA:
       return OnCopyData(*reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+    case WM_SYSCOMMAND:
+      // Alt alone would enter a menu that does not exist. Alt+Space still opens the system one.
+      if ((wparam & 0xFFF0) == SC_KEYMENU && lparam == 0) return 0;
+      break;
     case WM_CLOSE:
     case WM_ENDSESSION:
       if (message == WM_ENDSESSION && !wparam) return 0;

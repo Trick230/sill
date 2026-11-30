@@ -129,6 +129,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 - [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), the engine
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [CMake](https://cmake.org) and
   [Ninja](https://ninja-build.org), the build tools
+- [Nunito](https://github.com/googlefonts/nunito), the interface font, under the SIL Open Font License
 - [Search](https://github.com/driceroland/Search) by Office Commun, the inspiration for the interface
 
 ## License

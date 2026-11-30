@@ -1,11 +1,16 @@
-// The tab column: window buttons, address, tabs. Drawn by the main window; not a window itself.
+// The tab column: navigation, window buttons, address, tabs. Drawn by the main window; not a window
+// itself.
 #pragma once
 
 #include <windows.h>
 
+#include <array>
 #include <functional>
+#include <map>
 #include <string>
+#include <vector>
 
+#include "core/motion.h"
 #include "core/tab_model.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
@@ -20,6 +25,9 @@ struct SidebarHit {
     kMinimize,
     kMaximize,
     kClose,
+    kBack,
+    kForward,
+    kReload,
     kAddress,
     kNewTab,
     kTab,
@@ -33,15 +41,35 @@ struct SidebarHit {
 
 class Sidebar {
  public:
+  // Which of the navigation buttons do something now.
+  struct Navigation {
+    bool back = false;
+    bool forward = false;
+    bool reload = false;
+  };
+
   Sidebar(const TabModel& model, IconCache& icons) : model_(model), icons_(icons) {}
 
   // Text shown after the address, such as a note that blocking is off.
   void SetAddressNote(std::function<std::wstring(const Tab&)> note) { note_ = std::move(note); }
+  void SetNavigation(std::function<Navigation()> navigation) {
+    navigation_ = std::move(navigation);
+  }
+  void SetEditing(bool editing) { editing_ = editing; }
+  void SetLoading(TabId id, bool loading);
   void SetLayout(int height, UINT dpi);
   int width() const { return Scale(metrics::kSidebarWidth, dpi_); }
 
   void Paint(Painter& painter, const Theme& theme, bool maximized) const;
   SidebarHit HitTest(POINT point) const;  // client coordinates
+
+  RECT AddressRect() const;
+
+  // Where things should be changed: the model, the hover or the scroll. Without motion everything
+  // is there at once.
+  void Sync(bool motion);
+  // Lets time pass. True while something still moves.
+  bool Step(float seconds);
 
   bool SetHover(SidebarHit hit);  // true when a repaint is needed
   bool Scroll(int wheel_delta);   // true when a repaint is needed
@@ -53,30 +81,62 @@ class Sidebar {
   size_t DropIndex() const;             // where the dragged row would land
 
  private:
-  RECT AddressRect() const;
-  RECT NewTabRect() const;
-  RECT ListRect() const;
-  RECT RowRect(size_t index) const;
-  RECT RowCloseRect(const RECT& row) const;
+  struct Row {
+    Tab tab;  // kept to draw the row while it leaves
+    Spring y;
+    Fade presence;
+    Fade hover;
+    float loading_seconds = -1;  // negative when the page is not loading
+  };
+  struct RowLook {
+    float top = 0;
+    float presence = 1;
+    float hover = 0;
+    bool active = false;
+    bool loading = false;
+  };
+  static constexpr size_t kKinds = static_cast<size_t>(SidebarHit::Kind::kTabClose) + 1;
+
+  RECT NavigationRect(int from_left) const;
   RECT CaptionButtonRect(int from_right) const;
+  RECT ListRect() const;
+  RECT RowRect(size_t index) const;  // one past the last tab is the new-tab row
+  RECT RowCloseRect(const RECT& row) const;
   int RowPitch() const;
   int MaxScroll() const;
   float Radius() const { return static_cast<float>(Scale(metrics::kRadius, dpi_)); }
   bool ActiveIsBlank() const;
+  float ShownTop(float content_y) const;
+  float HoverOf(SidebarHit::Kind kind) const { return hovers_[static_cast<size_t>(kind)].value(); }
   void PaintCaption(Painter& painter, const Theme& theme, bool maximized) const;
+  void PaintButton(Painter& painter, const Theme& theme, SidebarHit::Kind kind,
+                   const wchar_t* glyph, const RECT& rect, bool enabled) const;
   void PaintAddress(Painter& painter, const Theme& theme) const;
-  void PaintRow(Painter& painter, const Theme& theme, size_t index, const RECT& row) const;
-  void PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect) const;
+  void PaintNewTab(Painter& painter, const Theme& theme) const;
+  void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
+  void PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect,
+                 float opacity) const;
 
   const TabModel& model_;
   IconCache& icons_;
   std::function<std::wstring(const Tab&)> note_;
+  std::function<Navigation()> navigation_;
   UINT dpi_ = 96;
   int height_ = 0;
   int scroll_ = 0;
+  bool editing_ = false;  // the field stands in the address row
   SidebarHit hover_;
   TabId drag_ = kNoTab;
   int drag_top_ = 0;
+
+  // What is on screen, on its way to where it should be. Heights are from the top of the list.
+  std::map<TabId, Row> rows_;
+  std::vector<Row> leaving_;
+  Spring selection_;
+  Spring shown_scroll_;
+  Spring new_tab_;
+  std::array<Fade, kKinds> hovers_;
+  float turn_ = 0;  // of the loading rings
 };
 
 }  // namespace sill

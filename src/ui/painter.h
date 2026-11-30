@@ -5,42 +5,66 @@
 #include <windows.h>
 
 #include <d2d1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 
 #include <cstdint>
 #include <string_view>
 
 #include "engine/com.h"
+#include "ui/fonts.h"
+#include "ui/theme.h"
 
 namespace sill {
 
-enum class TextStyle { kBody, kTile, kIcon, kMessage };
+enum class TextStyle { kBody, kTile, kIcon, kMessage, kField };
 enum class TextAlign { kLeft, kCenter };
+
+// One line of text whose letters have a known place.
+struct TextLine {
+  ComPtr<IDWriteTextLayout> layout;
+  float width = 0;
+  float height = 0;
+
+  float XOf(UINT32 index) const;
+  UINT32 IndexAt(float x) const;
+};
 
 class Painter {
  public:
-  bool Create();
+  bool Create(HINSTANCE instance);
 
   // Draws into `dc`, whose `rect` becomes the drawing area. Coordinates are physical pixels.
   bool Begin(HDC dc, const RECT& rect, UINT dpi);
   void End();
 
-  void Fill(const RECT& rect, COLORREF color);
-  void FillRound(const RECT& rect, float radius, COLORREF color);
-  void StrokeRound(const RECT& rect, float radius, COLORREF color);
+  void Clear(Color color);  // replaces what is there, transparency included
+  void PushClip(const RECT& rect);
+  void PopClip();
+  void Fill(const RECT& rect, Color color);
+  void FillRound(const RECT& rect, float radius, Color color);
+  void StrokeRound(const RECT& rect, float radius, Color color, float line = 1.0f);
+  void FillRoundF(float left, float top, float right, float bottom, float radius, Color color);
+  // Can be asked for at any time. `middle` is the height of its centre.
+  TextLine Line(std::wstring_view text, TextStyle style, UINT dpi);
+  void DrawLine(const TextLine& line, float x, float middle, Color color);
+  // Three quarters of a circle, as a sign that something is under way.
+  void Ring(float x, float y, float radius, float line, float turn, Color color);
   // Premultiplied BGRA, `size` pixels wide and high.
-  void Image(const uint32_t* pixels, int size, const RECT& rect);
-  void Text(std::wstring_view text, const RECT& rect, TextStyle style, COLORREF color,
+  void Image(const uint32_t* pixels, int size, const RECT& rect, float opacity = 1.0f);
+  void Text(std::wstring_view text, const RECT& rect, TextStyle style, Color color,
             TextAlign align);
 
  private:
-  static constexpr size_t kStyles = 4;
+  static constexpr size_t kStyles = 5;
 
+  void CreateTextLook();
   void CreateFormats(UINT dpi);
-  ID2D1SolidColorBrush* Brush(COLORREF color);
+  ID2D1SolidColorBrush* Brush(Color color);
 
   ComPtr<ID2D1Factory> d2d_;
-  ComPtr<IDWriteFactory> dwrite_;
+  ComPtr<IDWriteFactory5> dwrite_;
+  ComPtr<IDWriteRenderingParams1> text_look_;
+  Fonts fonts_;
   ComPtr<ID2D1DCRenderTarget> target_;
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<IDWriteTextFormat> formats_[kStyles];

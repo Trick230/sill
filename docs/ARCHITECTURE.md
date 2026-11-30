@@ -21,7 +21,8 @@ Layers, each depending only on the ones before it:
 - The engine starts with the first page, never with the window.
 - Pages leave the map before they are destroyed: closing a view moves the focus, which calls back.
 - The window draws on the CPU (Direct2D software target). No GPU device.
-- No timer runs while there is at most one live page, except the short delay before saving.
+- No timer runs while there is at most one live page, except the short delay before saving and the
+  frames of an animation, which stop when it ends.
 - Files are replaced atomically and keep the previous version as `.bak`.
 
 ## Discarding

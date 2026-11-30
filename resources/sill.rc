@@ -2,6 +2,7 @@
 
 1 RT_MANIFEST "sill.manifest"
 1 ICON "sill.ico"
+1 RCDATA "fonts/Nunito.ttf"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0

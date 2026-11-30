@@ -34,7 +34,7 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; SelectTab = 9 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; SelectTab = 11 }
 $qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
@@ -81,7 +81,7 @@ function New-Page([string]$name, [string]$body) {
 function Get-ClientColor([int]$x, [int]$y) {
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
   $p = New-Object Native+Point; [void][Native]::ClientToScreen($hwnd, [ref]$p)
-  $dpi = [Native]::GetDpiForWindow($hwnd)
+  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # kUiPercent in ui\theme.h
   $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
   $g = [Drawing.Graphics]::FromImage($bitmap); $dc = $g.GetHdc()
   [void][Native]::PrintWindow($hwnd, $dc, 2); $g.ReleaseHdc($dc)
@@ -90,12 +90,12 @@ function Get-ClientColor([int]$x, [int]$y) {
   return $color.ToArgb() -band 0xFFFFFF
 }
 function Send-Mouse([int]$message, [int]$x, [int]$y, [int]$buttons = 0) {
-  $dpi = [Native]::GetDpiForWindow($hwnd)
+  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # kUiPercent in ui\theme.h
   $position = ([int]($y * $dpi / 96) -shl 16) -bor [int]($x * $dpi / 96)
   [void][Native]::SendMessageW($hwnd, $message, [IntPtr]$buttons, [IntPtr]$position)
 }
 # Middle of a tab row, see ui\sidebar.cpp.
-function Get-RowY([int]$index) { 82 + 36 * $index + 17 }
+function Get-RowY([int]$index) { 88 + 36 * $index + 17 }
 function Get-PageColor {
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
   $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -115,8 +115,7 @@ function Save-Shot([string]$name) {
   $g.ReleaseHdc($dc); $bitmap.Save((Join-Path $Shots "$name.png")); $g.Dispose(); $bitmap.Dispose()
 }
 function Send-Input([string]$text) {
-  $frame = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'SillAddressField', [NullString]::Value)
-  $edit = [Native]::FindWindowExW($frame, [IntPtr]::Zero, 'Edit', [NullString]::Value)
+  $edit = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'Edit', [NullString]::Value)
   [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, $text)
   [void][Native]::SendMessageW($edit, 0x100, [IntPtr]13, [IntPtr]::Zero)
 }
@@ -188,8 +187,8 @@ try {
   Test-That 'field closes' ((Get-State Field) -eq 0)
   Send-Command $cmd.FocusField
   Start-Sleep -Milliseconds 500
-  Save-Shot 'field-over-page'
-  Test-That 'field opens over the page' ((Get-State Field) -eq 1)
+  Save-Shot 'field-in-column'
+  Test-That 'field opens in the column' ((Get-State Field) -eq 1)
   Send-Command $cmd.CloseTab
   Test-That 'close tab' ((Get-State Tabs) -eq 4 -and (Get-State Field) -eq 0)
   Send-Command $cmd.ReopenTab
@@ -285,18 +284,34 @@ try {
   Save-Shot 'ads-allowed'
   Send-Command $cmd.ToggleBlocking
   Test-That 'and on again' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
-  Test-That 'site icon in the tab' (Wait-For { (Get-ClientColor 25 (Get-RowY 0)) -eq 0xFF0000 } 10)
+  Test-That 'site icon in the tab' (Wait-For { (Get-ClientColor 28 (Get-RowY 0)) -eq 0xFF0000 } 10)
   $workers = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.url -match '^chrome-extension' })
   Test-That 'no extension process' ($workers.Count -eq 0)
   Test-That 'clean exit' (Stop-Sill)
   [void](Wait-For { (Get-Engine).Count -eq 0 })
   Start-Sill @($list)
-  Test-That 'icon is back at once after a restart' (Wait-For { (Get-ClientColor 25 (Get-RowY 0)) -eq 0xFF0000 } 2)
+  Test-That 'icon is back at once after a restart' (Wait-For { (Get-ClientColor 28 (Get-RowY 0)) -eq 0xFF0000 } 2)
   Test-That 'blocks from the first page after a restart' (Wait-For { try { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } catch { $false } } 10)
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 
-  'many tabs'
+  'closing in the middle of something'
   Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Start-Sill
+  [void][Native]::PostMessageW($hwnd, 0x112, [IntPtr]0xF100, [IntPtr]::Zero)   # Alt alone
+  Start-Sleep -Milliseconds 500
+  Test-That 'closes after Alt' (Stop-Sill)
+  Start-Sill
+  [void][Native]::PostMessageW($hwnd, 0x112, [IntPtr]0xF100, [IntPtr]32)       # Alt+Space
+  Start-Sleep -Milliseconds 500
+  Test-That 'closes with the system menu open' (Stop-Sill)
+  Start-Sill
+  [void][Native]::PostMessageW($hwnd, 0x112, [IntPtr]0xF010, [IntPtr]::Zero)   # moving
+  Start-Sleep -Milliseconds 500
+  Test-That 'closes while being moved' (Stop-Sill)
+  Start-Sill
+
+  'many tabs'  Test-That 'clean exit' (Stop-Sill)
   Test-That 'no engine process left' (Wait-For { (Get-Engine).Count -eq 0 })
   Set-Session (@("1`t0`t$last`tlast") + (1..399 | ForEach-Object { "0`t0`t$plain`?n=$_`tplain $_" }))
   Start-Sill

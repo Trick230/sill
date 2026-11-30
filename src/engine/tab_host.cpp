@@ -54,6 +54,32 @@ void TabHost::ReloadStopped() {
   EnsureLive(model_.active_id());
 }
 
+void TabHost::Reload() {
+  if (TabView* view = ViewOf(model_.active_id())) {
+    view->Reload();
+  } else {
+    ReloadStopped();
+  }
+}
+
+void TabHost::GoBack() {
+  if (TabView* view = ViewOf(model_.active_id())) view->GoBack();
+}
+
+void TabHost::GoForward() {
+  if (TabView* view = ViewOf(model_.active_id())) view->GoForward();
+}
+
+bool TabHost::CanGoBack() const {
+  const TabView* view = ViewOf(model_.active_id());
+  return view && view->CanGoBack();
+}
+
+bool TabHost::CanGoForward() const {
+  const TabView* view = ViewOf(model_.active_id());
+  return view && view->CanGoForward();
+}
+
 void TabHost::CloseAll() {
   delegate_ = nullptr;
   RemoveAllPages();
@@ -200,7 +226,16 @@ void TabHost::OnViewIcon(TabId id, const std::string& png) {
   if (delegate_ && tab) delegate_->OnHostIcon(tab->url, png);
 }
 
+void TabHost::OnViewLoading(TabId id) {
+  if (delegate_) delegate_->OnHostLoading(id, true);
+}
+
+void TabHost::OnViewHistory(TabId id) {
+  if (delegate_ && id == model_.active_id()) delegate_->OnHostPageChanged();
+}
+
 void TabHost::OnViewLoaded(TabId id) {
+  if (delegate_) delegate_->OnHostLoading(id, false);
   const auto it = pages_.find(id);
   if (it == pages_.end() || !it->second.view) return;
   const double y = std::exchange(it->second.restore_scroll, 0);

@@ -2,6 +2,7 @@
 add_library(sill_core STATIC
   core/discard_policy.cpp
   core/filter_rules.cpp
+  core/motion.cpp
   core/session_codec.cpp
   core/tab_model.cpp
   core/url_input.cpp
@@ -26,13 +27,14 @@ target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2)
 
 add_library(sill_ui STATIC
   ui/address_field.cpp
+  ui/fonts.cpp
   ui/icon_cache.cpp
   ui/main_window.cpp
   ui/painter.cpp
   ui/sidebar.cpp
   ui/theme.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
-  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 user32 uuid windowscodecs)
+  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 user32 uuid windowscodecs)
 
 add_executable(sill
   app/application.cpp
@@ -40,6 +42,8 @@ add_executable(sill
   app/options.cpp
   app/single_instance.cpp
   "${CMAKE_SOURCE_DIR}/resources/sill.rc")
+set_source_files_properties("${CMAKE_SOURCE_DIR}/resources/sill.rc" PROPERTIES OBJECT_DEPENDS
+  "${CMAKE_SOURCE_DIR}/resources/sill.ico;${CMAKE_SOURCE_DIR}/resources/sill.manifest;${CMAKE_SOURCE_DIR}/resources/fonts/Nunito.ttf")
 target_link_libraries(sill PRIVATE sill_ui shell32)
 target_link_options(sill PRIVATE -municode -mwindows)
 add_custom_command(TARGET sill POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different

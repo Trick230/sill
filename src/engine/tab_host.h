@@ -23,6 +23,7 @@ class TabHostDelegate {
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
+  virtual void OnHostLoading(TabId id, bool loading) = 0;
   virtual void OnHostIcon(const std::wstring& url, const std::string& png) = 0;
 
  protected:
@@ -52,7 +53,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   }
 
   void Navigate(TabId id, std::wstring url);
-  void ReloadStopped();   // brings back the active page after it stopped
+  void ReloadStopped();  // brings back the active page after it stopped
+  void Reload();         // the active page, stopped or not
+  void GoBack();
+  void GoForward();
+  bool CanGoBack() const;
+  bool CanGoForward() const;
   void CloseAll();        // before the parent window is destroyed
   void ToggleBlocking();  // on the site of the active page, which is loaded again
   bool IsBlockingOff(std::wstring_view url) const;
@@ -79,7 +85,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // TabViewDelegate
   void OnViewTitle(TabId id, std::wstring title) override;
   void OnViewUrl(TabId id, std::wstring url) override;
+  void OnViewLoading(TabId id) override;
   void OnViewLoaded(TabId id) override;
+  void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
   void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;
   void OnViewCloseRequested(TabId id) override;

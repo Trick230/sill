@@ -16,4 +16,7 @@ bool IsWebUrl(std::wstring_view url);
 // Host part of a URL without "www.", or the URL itself when it has no host.
 std::wstring DisplayHost(std::wstring_view url);
 
+// The URL as shown for editing: without https:// when typing it back gives the same page.
+std::wstring EditableUrl(std::wstring_view url);
+
 }  // namespace sill

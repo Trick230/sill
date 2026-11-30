@@ -1,12 +1,16 @@
 # Guide
 
 ## Window
-- The column holds the new-tab and window buttons, the address and the tabs. Drag a tab to move it. Drag its top to move
+- The column holds back, forward and reload, the window buttons, the address and the tabs, with a
+  new-tab row after them. Drag a tab to move it. A ring in place of the icon means the page is loading. Drag its top to move
   the window; scroll it with the wheel.
-- Click the address, or press Ctrl+L, to edit it. Enter opens it, Esc closes the field.
+- Click the address, or press Ctrl+L, and type right there. It shows the address without
+  https://, and copying all of it copies the full one. Enter opens it; Esc or a click on the page
+  leaves it as it was.
 - Text without spaces that looks like an address is opened; anything else is searched on Google.
 - Closing the last tab leaves a blank one.
-- The theme follows Windows.
+- The theme follows Windows, and so do transparency and animations. Animations also stop while the
+  battery saver is on.
 
 ## Shortcuts
 

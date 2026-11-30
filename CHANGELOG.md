@@ -12,4 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Recovery after the engine or a page stops.
 - Content blocking with EasyList and EasyPrivacy, matched by the engine, with a switch per site.
 - Site icons, tab reordering and an application icon.
+- Acrylic backdrop, animations, navigation buttons, a loading ring and the Nunito font.
+- Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
+
+### Fixed
+- The process stayed alive, hidden, when the window was closed after pressing Alt.
