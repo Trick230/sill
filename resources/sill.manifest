@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity type="win32" name="Sill" version="0.1.0.0" processorArchitecture="amd64"/>
+  <!-- Takes effect only where packaging/identity is registered. -->
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1" publisher="CN=Trick230" packageName="Trick230.Sill" applicationId="Sill"/>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
       <requestedPrivileges>

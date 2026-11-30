@@ -42,6 +42,12 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
 
+## Task Manager
+Windows groups processes by executable or by package identity, and the engine runs as another
+executable. `tools\identity.ps1 -Register` gives the Sill in `build\bin` an identity for the current
+user, so the engine appears under it. It needs the Windows developer mode, moves nothing, and
+`-Unregister` undoes it. Sill works the same without it.
+
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
 `%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, `Icons`
