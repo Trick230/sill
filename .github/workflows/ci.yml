@@ -1,0 +1,33 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: deps
+          key: deps-${{ hashFiles('tools/setup.ps1') }}
+      - name: Restore dependencies
+        run: powershell -ExecutionPolicy Bypass -File tools\setup.ps1
+      - name: Build
+        run: powershell -ExecutionPolicy Bypass -File tools\build.ps1
+      - name: Unit tests
+        run: build\bin\unit_tests.exe
+      - name: Format
+        shell: bash
+        run: deps/llvm-*/bin/clang-format.exe --dry-run -Werror $(git ls-files "*.cpp" "*.h")

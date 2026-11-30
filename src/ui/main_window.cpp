@@ -29,10 +29,14 @@ POINT PointFrom(LPARAM lparam) { return {GET_X_LPARAM(lparam), GET_Y_LPARAM(lpar
 
 Kind KindFromHitCode(WPARAM code) {
   switch (code) {
-    case HTMINBUTTON: return Kind::kMinimize;
-    case HTMAXBUTTON: return Kind::kMaximize;
-    case HTCLOSE: return Kind::kClose;
-    default: return Kind::kNone;
+    case HTMINBUTTON:
+      return Kind::kMinimize;
+    case HTMAXBUTTON:
+      return Kind::kMaximize;
+    case HTCLOSE:
+      return Kind::kClose;
+    default:
+      return Kind::kNone;
   }
 }
 
@@ -162,15 +166,16 @@ void MainWindow::OnHostFullscreen(bool on) {
     monitor.cbSize = sizeof(monitor);
     GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &monitor);
     const RECT& r = monitor.rcMonitor;
-    SetWindowLongPtrW(hwnd_, GWL_STYLE,
-                      static_cast<LONG_PTR>((kStyle & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW)) | WS_POPUP) |
-                          (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
+    SetWindowLongPtrW(
+        hwnd_, GWL_STYLE,
+        static_cast<LONG_PTR>((kStyle & ~static_cast<DWORD>(WS_OVERLAPPEDWINDOW)) | WS_POPUP) |
+            (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
     SetWindowPos(hwnd_, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
                  SWP_FRAMECHANGED);
   } else {
-    SetWindowLongPtrW(hwnd_, GWL_STYLE,
-                      static_cast<LONG_PTR>(kStyle) |
-                          (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
+    SetWindowLongPtrW(
+        hwnd_, GWL_STYLE,
+        static_cast<LONG_PTR>(kStyle) | (GetWindowLongPtrW(hwnd_, GWL_STYLE) & WS_VISIBLE));
     SetWindowPlacement(hwnd_, &placement_);
     SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
                  SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
@@ -192,8 +197,8 @@ bool MainWindow::HandleKey(UINT key) {
   } else if (control && !shift && key == 'L') {
     command = Command::kFocusField;
   } else if (control && !shift && key >= '1' && key <= '8') {
-    command = static_cast<Command>(static_cast<int>(Command::kSelectTab1) +
-                                   static_cast<int>(key - '1'));
+    command =
+        static_cast<Command>(static_cast<int>(Command::kSelectTab1) + static_cast<int>(key - '1'));
   } else if (control && !shift && key == '9') {
     command = Command::kSelectLastTab;
   } else if ((key == VK_F5 || (control && key == 'R')) &&
@@ -229,10 +234,17 @@ void MainWindow::OnClick(POINT point, bool middle) {
       model_.Select(hit.tab);
       host_.ReloadStopped();
       break;
-    case Kind::kTabClose: model_.Close(hit.tab); break;
-    case Kind::kNewTab: callbacks_.on_command(Command::kNewTab); break;
-    case Kind::kAddress: ShowField(); break;
-    default: break;
+    case Kind::kTabClose:
+      model_.Close(hit.tab);
+      break;
+    case Kind::kNewTab:
+      callbacks_.on_command(Command::kNewTab);
+      break;
+    case Kind::kAddress:
+      ShowField();
+      break;
+    default:
+      break;
   }
 }
 
@@ -310,7 +322,8 @@ void MainWindow::Paint() {
 }
 
 LRESULT MainWindow::OnCalcSize(WPARAM wparam, LPARAM lparam) {
-  if (!wparam || fullscreen_) return wparam ? 0 : DefWindowProcW(hwnd_, WM_NCCALCSIZE, wparam, lparam);
+  if (!wparam || fullscreen_)
+    return wparam ? 0 : DefWindowProcW(hwnd_, WM_NCCALCSIZE, wparam, lparam);
   // The standard frame, without its title bar.
   RECT& rect = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam)->rgrc[0];
   const LONG top = rect.top;
@@ -331,11 +344,16 @@ LRESULT MainWindow::OnHitTest(LPARAM lparam) {
   ScreenToClient(hwnd_, &point);
   if (!IsZoomed(hwnd_) && point.y < Scale(metrics::kResizeBorder, dpi_)) return HTTOP;
   switch (sidebar_.HitTest(point).kind) {
-    case Kind::kCaption: return HTCAPTION;
-    case Kind::kMinimize: return HTMINBUTTON;
-    case Kind::kMaximize: return HTMAXBUTTON;  // Windows shows the snap layouts here
-    case Kind::kClose: return HTCLOSE;
-    default: return HTCLIENT;
+    case Kind::kCaption:
+      return HTCAPTION;
+    case Kind::kMinimize:
+      return HTMINBUTTON;
+    case Kind::kMaximize:
+      return HTMAXBUTTON;  // Windows shows the snap layouts here
+    case Kind::kClose:
+      return HTCLOSE;
+    default:
+      return HTCLIENT;
   }
 }
 
@@ -359,10 +377,17 @@ bool MainWindow::OnFrameMessage(UINT message, WPARAM wparam, LPARAM lparam, LRES
       return KindFromHitCode(wparam) != Kind::kNone;
     case WM_NCLBUTTONUP:
       switch (KindFromHitCode(wparam)) {
-        case Kind::kMinimize: ShowWindow(hwnd_, SW_MINIMIZE); return true;
-        case Kind::kMaximize: ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE); return true;
-        case Kind::kClose: PostMessageW(hwnd_, WM_CLOSE, 0, 0); return true;
-        default: return false;
+        case Kind::kMinimize:
+          ShowWindow(hwnd_, SW_MINIMIZE);
+          return true;
+        case Kind::kMaximize:
+          ShowWindow(hwnd_, IsZoomed(hwnd_) ? SW_RESTORE : SW_MAXIMIZE);
+          return true;
+        case Kind::kClose:
+          PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+          return true;
+        default:
+          return false;
       }
     default:
       return false;
@@ -376,24 +401,39 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     return result;
   }
   switch (message) {
-    case WM_PAINT: Paint(); return 0;
-    case WM_ERASEBKGND: return 1;
-    case WM_SIZE: OnSize(wparam); return 0;
-    case WM_MOVE: host_.NotifyMoved(); return 0;
-    case WM_SETFOCUS: OnFocus(); return 0;
+    case WM_PAINT:
+      Paint();
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_SIZE:
+      OnSize(wparam);
+      return 0;
+    case WM_MOVE:
+      host_.NotifyMoved();
+      return 0;
+    case WM_SETFOCUS:
+      OnFocus();
+      return 0;
     case WM_COMMAND:
       if (lparam == 0 && callbacks_.on_command) callbacks_.on_command(static_cast<Command>(wparam));
       return 0;
     case WM_KEYDOWN:
       if (HandleKey(static_cast<UINT>(wparam))) return 0;
       break;
-    case WM_MOUSEMOVE: OnMouseMove(PointFrom(lparam)); return 0;
+    case WM_MOUSEMOVE:
+      OnMouseMove(PointFrom(lparam));
+      return 0;
     case WM_MOUSELEAVE:
       tracking_mouse_ = false;
       SetHover({});
       return 0;
-    case WM_LBUTTONDOWN: OnClick(PointFrom(lparam), false); return 0;
-    case WM_MBUTTONDOWN: OnClick(PointFrom(lparam), true); return 0;
+    case WM_LBUTTONDOWN:
+      OnClick(PointFrom(lparam), false);
+      return 0;
+    case WM_MBUTTONDOWN:
+      OnClick(PointFrom(lparam), true);
+      return 0;
     case WM_MOUSEWHEEL:
       if (sidebar_.Scroll(GET_WHEEL_DELTA_WPARAM(wparam))) InvalidateSidebar();
       return 0;
@@ -415,13 +455,15 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         OnThemeChanged();
       }
       break;
-    case WM_COPYDATA: return OnCopyData(*reinterpret_cast<const COPYDATASTRUCT*>(lparam));
+    case WM_COPYDATA:
+      return OnCopyData(*reinterpret_cast<const COPYDATASTRUCT*>(lparam));
     case WM_CLOSE:
     case WM_ENDSESSION:
       if (message == WM_ENDSESSION && !wparam) return 0;
       if (callbacks_.on_closing) callbacks_.on_closing();
       return 0;
-    default: break;
+    default:
+      break;
   }
   return DefWindowProcW(hwnd_, message, wparam, lparam);
 }

@@ -2,3 +2,14 @@ BasedOnStyle: Google
 ColumnLimit: 100
 DerivePointerAlignment: false
 PointerAlignment: Left
+# windows.h defines what the other system headers need.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: "^<windows[.]h>$"
+    Priority: 1
+  - Regex: "^<.*[.]h>$"
+    Priority: 2
+  - Regex: "^<.*>$"
+    Priority: 3
+  - Regex: ".*"
+    Priority: 4

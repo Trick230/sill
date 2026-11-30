@@ -20,7 +20,15 @@ constexpr ULONG kTimerToleranceMs = 1'000;  // lets Windows batch wake-ups
 // End-to-end tests only, see --test-hooks.
 constexpr UINT kTestQuery = WM_APP + 100;
 constexpr UINT kTestLowMemory = WM_APP + 101;
-enum TestQuery : WPARAM { kTabs, kLive, kSuspended, kActiveIndex, kCommitMb, kFieldVisible, kStatus };
+enum TestQuery : WPARAM {
+  kTabs,
+  kLive,
+  kSuspended,
+  kActiveIndex,
+  kCommitMb,
+  kFieldVisible,
+  kStatus
+};
 
 uint64_t Now() { return GetTickCount64(); }
 
@@ -46,8 +54,8 @@ Application::Application(Options options)
       window_(model_, host_) {}
 
 int Application::Run(HINSTANCE instance, int show_command) {
-  const std::wstring url = options_.url.empty() ? std::wstring()
-                                                : ResolveInput(options_.url).value_or(L"");
+  const std::wstring url =
+      options_.url.empty() ? std::wstring() : ResolveInput(options_.url).value_or(L"");
   if (!instance_.Acquire()) {
     instance_.ForwardToOwner(url);
     return 0;
@@ -111,7 +119,8 @@ void Application::OnTabsChanged() {
     save_pending_ = true;
     SetCoalescableTimer(window_.hwnd(), kSaveTimer, kSaveDelayMs, nullptr, kTimerToleranceMs);
   }
-  const auto pages = std::ranges::count_if(model_.tabs(), [](const Tab& t) { return !t.IsBlank(); });
+  const auto pages =
+      std::ranges::count_if(model_.tabs(), [](const Tab& t) { return !t.IsBlank(); });
   if (!maintaining_ && pages > 1) {
     maintaining_ = true;
     SetCoalescableTimer(window_.hwnd(), kMaintainTimer, kMaintainPeriodMs, nullptr,
@@ -130,13 +139,27 @@ void Application::OnCommand(Command command) {
       }
       break;
     }
-    case Command::kCloseTab: model_.Close(model_.active_id()); break;
-    case Command::kReopenTab: model_.ReopenClosed(); break;
-    case Command::kNextTab: model_.SelectOffset(1); break;
-    case Command::kPreviousTab: model_.SelectOffset(-1); break;
-    case Command::kFocusField: window_.ShowField(); break;
-    case Command::kReload: host_.ReloadStopped(); break;
-    case Command::kSelectLastTab: model_.SelectIndex(model_.tabs().size() - 1); break;
+    case Command::kCloseTab:
+      model_.Close(model_.active_id());
+      break;
+    case Command::kReopenTab:
+      model_.ReopenClosed();
+      break;
+    case Command::kNextTab:
+      model_.SelectOffset(1);
+      break;
+    case Command::kPreviousTab:
+      model_.SelectOffset(-1);
+      break;
+    case Command::kFocusField:
+      window_.ShowField();
+      break;
+    case Command::kReload:
+      host_.ReloadStopped();
+      break;
+    case Command::kSelectLastTab:
+      model_.SelectIndex(model_.tabs().size() - 1);
+      break;
     default:
       if (command >= Command::kSelectTab1) {
         model_.SelectIndex(static_cast<size_t>(command) -
@@ -199,14 +222,29 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
   }
   if (message != kTestQuery) return false;
   switch (wparam) {
-    case kTabs: *result = static_cast<LRESULT>(model_.tabs().size()); break;
-    case kLive: *result = static_cast<LRESULT>(host_.live_count()); break;
-    case kSuspended: *result = static_cast<LRESULT>(host_.suspended_count()); break;
-    case kActiveIndex: *result = static_cast<LRESULT>(model_.active_index()); break;
-    case kCommitMb: *result = static_cast<LRESULT>(host_.CommitMb()); break;
-    case kFieldVisible: *result = window_.field_visible(); break;
-    case kStatus: *result = static_cast<LRESULT>(host_.ActiveStatus()); break;
-    default: return false;
+    case kTabs:
+      *result = static_cast<LRESULT>(model_.tabs().size());
+      break;
+    case kLive:
+      *result = static_cast<LRESULT>(host_.live_count());
+      break;
+    case kSuspended:
+      *result = static_cast<LRESULT>(host_.suspended_count());
+      break;
+    case kActiveIndex:
+      *result = static_cast<LRESULT>(model_.active_index());
+      break;
+    case kCommitMb:
+      *result = static_cast<LRESULT>(host_.CommitMb());
+      break;
+    case kFieldVisible:
+      *result = window_.field_visible();
+      break;
+    case kStatus:
+      *result = static_cast<LRESULT>(host_.ActiveStatus());
+      break;
+    default:
+      return false;
   }
   return true;
 }

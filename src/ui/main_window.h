@@ -18,7 +18,14 @@ namespace sill {
 inline constexpr wchar_t kMainWindowClass[] = L"SillWindow";
 
 enum class Command {
-  kNewTab, kCloseTab, kReopenTab, kNextTab, kPreviousTab, kFocusField, kReload, kSelectLastTab,
+  kNewTab,
+  kCloseTab,
+  kReopenTab,
+  kNextTab,
+  kPreviousTab,
+  kFocusField,
+  kReload,
+  kSelectLastTab,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 

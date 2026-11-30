@@ -1,0 +1,13 @@
+# Changelog
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- Native window with a tab column and one address and search field.
+- Session saving and restoring, reopening closed tabs, one window per profile.
+- Suspending and discarding of background pages, with checks for unsent text, sound, capture, downloads
+  and form answers.
+- Recovery after the engine or a page stops.
+- Portable build, unit tests and end-to-end tests with memory limits.

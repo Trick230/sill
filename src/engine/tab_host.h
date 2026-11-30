@@ -29,8 +29,8 @@ enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing };
 
 class TabHost : public TabModelObserver, public TabViewDelegate {
  public:
-  TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir,
-          DiscardLimits limits, std::function<uint64_t()> clock);
+  TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir, DiscardLimits limits,
+          std::function<uint64_t()> clock);
   ~TabHost();
   TabHost(const TabHost&) = delete;
   TabHost& operator=(const TabHost&) = delete;
@@ -75,9 +75,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
  private:
   struct Page {
     std::unique_ptr<TabView> view;
-    uint32_t generation = 0;       // rejects a view created for an earlier request
+    uint32_t generation = 0;  // rejects a view created for an earlier request
     double restore_scroll = 0;
-    uint64_t probe_started_ms = 0;  // non-zero while a discard probe is in flight
+    uint64_t probe_started_ms = 0;               // non-zero while a discard probe is in flight
     uint64_t refused_last_used_ms = UINT64_MAX;  // unsent input found at this last use
     bool stopped = false;
     bool failed = false;

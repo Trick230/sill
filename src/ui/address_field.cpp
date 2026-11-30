@@ -20,8 +20,7 @@ AddressField::~AddressField() {
   if (surface_brush_) DeleteObject(surface_brush_);
 }
 
-bool AddressField::Create(HWND parent, HINSTANCE instance, Painter& painter,
-                          Callbacks callbacks) {
+bool AddressField::Create(HWND parent, HINSTANCE instance, Painter& painter, Callbacks callbacks) {
   painter_ = &painter;
   callbacks_ = std::move(callbacks);
   WNDCLASSW wc{};
@@ -69,8 +68,8 @@ void AddressField::Layout(const RECT& page, UINT dpi) {
     dpi_ = dpi;
     const HFONT old = font_;
     font_ = CreateFontW(-Scale(kFontSize, dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI Variable Text");
+                        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                        DEFAULT_PITCH, L"Segoe UI Variable Text");
     SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), TRUE);
     if (old) DeleteObject(old);
   }
@@ -85,10 +84,10 @@ void AddressField::Layout(const RECT& page, UINT dpi) {
   SetWindowPos(frame_, nullptr, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
   // Over a page the corners must not show the column colour.
   const int diameter = Scale(kFrameRadius, dpi) * 2;
-  SetWindowRgn(frame_,
-               over_page_ ? CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter)
-                          : nullptr,
-               TRUE);
+  SetWindowRgn(
+      frame_,
+      over_page_ ? CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter) : nullptr,
+      TRUE);
   const int edit_height = Scale(kFontSize + 8, dpi);
   SetWindowPos(edit_, nullptr, Scale(18, dpi), (height - edit_height) / 2,
                std::max(0, width - Scale(36, dpi)), edit_height, SWP_NOZORDER | SWP_NOACTIVATE);

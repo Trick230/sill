@@ -239,9 +239,7 @@ void TabHost::OnViewFullscreen(TabId id, bool on) {
   if (delegate_ && id == model_.active_id()) delegate_->OnHostFullscreen(on);
 }
 
-bool TabHost::OnViewKey(UINT virtual_key) {
-  return delegate_ && delegate_->OnHostKey(virtual_key);
-}
+bool TabHost::OnViewKey(UINT virtual_key) { return delegate_ && delegate_->OnHostKey(virtual_key); }
 
 void TabHost::Maintain(bool low_memory) {
   if (live_count() < 2 && !low_memory) return;
@@ -310,8 +308,8 @@ PageStatus TabHost::ActiveStatus() const {
 }
 
 size_t TabHost::live_count() const {
-  return static_cast<size_t>(
-      std::ranges::count_if(pages_, [](const auto& entry) { return entry.second.view != nullptr; }));
+  return static_cast<size_t>(std::ranges::count_if(
+      pages_, [](const auto& entry) { return entry.second.view != nullptr; }));
 }
 
 size_t TabHost::suspended_count() const {

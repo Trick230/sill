@@ -11,7 +11,15 @@ namespace sill {
 
 struct SidebarHit {
   enum class Kind {
-    kNone, kCaption, kMinimize, kMaximize, kClose, kAddress, kNewTab, kTab, kTabClose,
+    kNone,
+    kCaption,
+    kMinimize,
+    kMaximize,
+    kClose,
+    kAddress,
+    kNewTab,
+    kTab,
+    kTabClose,
   };
   Kind kind = Kind::kNone;
   TabId tab = kNoTab;

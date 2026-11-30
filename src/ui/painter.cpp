@@ -36,9 +36,9 @@ void Painter::CreateFormats(UINT dpi) {
                                             {L"Segoe UI Variable Text", 15}};
   for (size_t i = 0; i < kStyles; ++i) {
     const float size = kStyle[i].size * static_cast<float>(dpi) / 96.0f;
-    if (FAILED(dwrite_->CreateTextFormat(
-            kStyle[i].family, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-            DWRITE_FONT_STRETCH_NORMAL, size, L"", formats_[i].Out()))) {
+    if (FAILED(dwrite_->CreateTextFormat(kStyle[i].family, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
+                                         L"", formats_[i].Out()))) {
       continue;
     }
     formats_[i]->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);

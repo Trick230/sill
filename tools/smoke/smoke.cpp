@@ -1,6 +1,8 @@
 // Toolchain check: opens a window, loads a page in WebView2, exits 0 on success.
 #include <windows.h>
+
 #include <WebView2.h>
+
 #include <string>
 
 static ICoreWebView2Controller* g_controller;
@@ -86,7 +88,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
       PostQuitMessage(2);
       return hr;
     }
-    auto* h = new CreateCoreWebView2ControllerCompletedHandlerT<decltype(onController)>(onController);
+    auto* h =
+        new CreateCoreWebView2ControllerCompletedHandlerT<decltype(onController)>(onController);
     hr = env->CreateCoreWebView2Controller(g_hwnd, h);
     h->Release();
     return hr;

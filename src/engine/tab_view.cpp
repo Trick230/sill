@@ -7,7 +7,8 @@ namespace sill {
 namespace {
 
 // Returns "1 <scroll>" when nothing typed would be lost, otherwise "0 <scroll>".
-constexpr wchar_t kProbeScript[] = LR"js((() => {
+constexpr wchar_t kProbeScript[] =
+    LR"js((() => {
   const typed = [...document.querySelectorAll('input,textarea')].some((e) =>
       !['hidden', 'submit', 'button', 'reset', 'image'].includes(e.type) &&
       (e.type === 'checkbox' || e.type === 'radio' ? e.checked !== e.defaultChecked
@@ -65,16 +66,16 @@ void TabView::ConfigureSettings() {
 void TabView::Subscribe() {
   EventRegistrationToken token;
   controller_->add_AcceleratorKeyPressed(
-      SILL_CALLBACK(AcceleratorKeyPressedEventHandler,
-                    [this](ICoreWebView2Controller*,
-                           ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
-                      COREWEBVIEW2_KEY_EVENT_KIND kind{};
-                      args->get_KeyEventKind(&kind);
-                      if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
-                      UINT key = 0;
-                      args->get_VirtualKey(&key);
-                      if (delegate_->OnViewKey(key)) args->put_Handled(TRUE);
-                    })
+      SILL_CALLBACK(
+          AcceleratorKeyPressedEventHandler,
+          [this](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
+            COREWEBVIEW2_KEY_EVENT_KIND kind{};
+            args->get_KeyEventKind(&kind);
+            if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
+            UINT key = 0;
+            args->get_VirtualKey(&key);
+            if (delegate_->OnViewKey(key)) args->put_Handled(TRUE);
+          })
           .get(),
       &token);
   view_->add_NewWindowRequested(
@@ -115,15 +116,14 @@ void TabView::Subscribe() {
 
 void TabView::SubscribePage() {
   EventRegistrationToken token;
-  view_->add_DocumentTitleChanged(
-      SILL_CALLBACK(DocumentTitleChangedEventHandler,
-                    [this](ICoreWebView2* sender, IUnknown*) {
-                      CoString title;
-                      sender->get_DocumentTitle(title.Out());
-                      delegate_->OnViewTitle(id_, title.c_str());
-                    })
-          .get(),
-      &token);
+  view_->add_DocumentTitleChanged(SILL_CALLBACK(DocumentTitleChangedEventHandler,
+                                                [this](ICoreWebView2* sender, IUnknown*) {
+                                                  CoString title;
+                                                  sender->get_DocumentTitle(title.Out());
+                                                  delegate_->OnViewTitle(id_, title.c_str());
+                                                })
+                                      .get(),
+                                  &token);
   view_->add_SourceChanged(
       SILL_CALLBACK(SourceChangedEventHandler,
                     [this](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) {
@@ -287,13 +287,11 @@ void TabView::Suspend() {
   suspending_ = true;
   const std::weak_ptr<int> alive = alive_;
   const HRESULT result = view3->TrySuspend(
-      SILL_CALLBACK(TrySuspendCompletedHandler,
-                    [this, alive](HRESULT status, BOOL ok) {
-                      if (alive.expired()) return;
-                      suspending_ = false;
-                      suspended_ = SUCCEEDED(status) && ok && !visible_;
-                    })
-          .get());
+      SILL_CALLBACK(TrySuspendCompletedHandler, [this, alive](HRESULT status, BOOL ok) {
+        if (alive.expired()) return;
+        suspending_ = false;
+        suspended_ = SUCCEEDED(status) && ok && !visible_;
+      }).get());
   if (FAILED(result)) suspending_ = false;
 }
 
@@ -324,27 +322,26 @@ void TabView::Probe(std::function<void(ProbeResult)> callback) {
   const auto finish_one = [alive = std::weak_ptr<int>(alive_), pending] {
     if (--pending->answers_left == 0 && !alive.expired()) pending->callback(pending->result);
   };
-  view_->ExecuteScript(kProbeScript,
-                       SILL_CALLBACK(ExecuteScriptCompletedHandler,
-                                     [pending, finish_one](HRESULT status, LPCWSTR json) {
-                                       ProbeResult page;
-                                       if (SUCCEEDED(status) && json) page = ParseProbe(json);
-                                       pending->result.safe &= page.safe;
-                                       pending->result.scroll_y = page.scroll_y;
-                                       finish_one();
-                                     })
-                           .get());
+  view_->ExecuteScript(
+      kProbeScript, SILL_CALLBACK(ExecuteScriptCompletedHandler, [pending, finish_one](
+                                                                     HRESULT status, LPCWSTR json) {
+                      ProbeResult page;
+                      if (SUCCEEDED(status) && json) page = ParseProbe(json);
+                      pending->result.safe &= page.safe;
+                      pending->result.scroll_y = page.scroll_y;
+                      finish_one();
+                    }).get());
   for (const auto& frame : frames) {
     const HRESULT started = frame->ExecuteScript(
-        kProbeScript, SILL_CALLBACK(ExecuteScriptCompletedHandler,
-                                    [pending, finish_one](HRESULT status, LPCWSTR json) {
-                                      // A frame that is gone has nothing left to lose.
-                                      if (SUCCEEDED(status) && json) {
-                                        pending->result.safe &= ParseProbe(json).safe;
-                                      }
-                                      finish_one();
-                                    })
-                          .get());
+        kProbeScript,
+        SILL_CALLBACK(ExecuteScriptCompletedHandler, [pending, finish_one](HRESULT status,
+                                                                           LPCWSTR json) {
+          // A frame that is gone has nothing left to lose.
+          if (SUCCEEDED(status) && json) {
+            pending->result.safe &= ParseProbe(json).safe;
+          }
+          finish_one();
+        }).get());
     if (FAILED(started)) finish_one();
   }
 }
