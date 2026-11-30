@@ -35,7 +35,7 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; SelectTab = 11 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; SelectTab = 14 }
 $qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
@@ -363,6 +363,50 @@ try {
   Start-Sleep -Milliseconds 500
   Test-That 'closes while being moved' (Stop-Sill)
   Start-Sill
+
+  'pages of Sill'
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Set-Session @("1`t0`t`t")
+  Start-Sill
+  foreach ($page in 'History', 'Downloads', 'Settings') {
+    Send-Command $cmd[$page]
+    Test-That "$page opens" (Wait-For { (Get-State Status) -eq 5 } 3)
+    Start-Sleep -Milliseconds 300
+    Save-Shot "page-$page"
+  }
+  Test-That 'one tab for each, from the blank one' ((Get-State Tabs) -eq 3)
+  Send-Command $cmd.History
+  Test-That 'and not a second time' ((Get-State Tabs) -eq 3 -and (Get-State Active) -eq 0)
+  Test-That 'no engine for them' ((Get-Engine).Count -eq 0)
+  Send-Command $cmd.NewTab
+  Send-Input $plain
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Start-Sill
+  Test-That 'they come back with the session' ((Get-State Tabs) -eq 4)
+  Test-That 'files are not visits' (-not (Test-Path "$data\history.txt") -or -not ((Get-Content "$data\history.txt" -Raw) -match 'file:|sill:'))
+
+  'downloads and history'
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
+  New-Item -ItemType Directory -Force "$work\dl" | Out-Null
+  [IO.File]::WriteAllText("$data\settings.txt", "sill-settings 1`ndownload_dir=$work\dl`n", (New-Object Text.UTF8Encoding $false))
+  Set-Session @("1`t0`t$url/plain`tplain")
+  Start-Sill
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Test-That 'a visit is written down' (Wait-For { (Test-Path "$data\history.txt") -and (Get-Content "$data\history.txt" -Raw).Contains("$url/plain`tplain") } 8)
+  $save = 'void (() => { const a = document.createElement("a"); a.href = "/echo"; a.download = "got.txt"; document.body.append(a); a.click() })()'
+  [IO.File]::WriteAllText("$work\dl\got.txt", 'there before')
+  [void](Invoke-Page $port "$url/plain" $save $true)
+  Test-That 'a download goes to the chosen folder, beside one of the same name' (Wait-For { Test-Path "$work\dl\got (2).txt" } 10)
+  Test-That 'which is not touched' ([IO.File]::ReadAllText("$work\dl\got.txt") -eq 'there before')
+  Test-That 'and is in the list, done' (Wait-For { @((Get-Content "$data\downloads.txt") | Where-Object { $_ -match "^\d+`t2`t" }).Count -eq 1 } 5)
+  [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => location.href = "http://localhost:1/none", 50)'); Start-Sleep -Seconds 4
+  Test-That 'a page that failed is not a visit' (-not (Get-Content "$data\history.txt" -Raw).Contains('/none'))
+  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 
   'minimized'
   Test-That 'clean exit' (Stop-Sill)

@@ -32,6 +32,11 @@ microphone or camera, downloads, pages that answered a form, and pages with unse
 
 Limits: back and forward history is lost on a discard, and unsent text inside shadow DOM is not seen.
 
+## Pages of Sill
+Addresses that start with `sill:` are tabs with no view: `Panel` draws the rows that `Pages` gives it. The history
+is a file that is added to as pages load and read when its page opens; nothing of it stays in memory. No page of
+the web can go to these addresses.
+
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
 grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the

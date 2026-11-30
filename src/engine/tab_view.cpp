@@ -168,10 +168,13 @@ void TabView::SubscribePage() {
                                   &token);
   view_->add_SourceChanged(
       SILL_CALLBACK(SourceChangedEventHandler,
-                    [this](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs*) {
+                    [this](ICoreWebView2* sender, ICoreWebView2SourceChangedEventArgs* args) {
                       CoString url;
                       sender->get_Source(url.Out());
                       delegate_->OnViewUrl(id_, url.c_str());
+                      BOOL new_document = TRUE;
+                      args->get_IsNewDocument(&new_document);
+                      if (!new_document) delegate_->OnViewMoved(id_);
                     })
           .get(),
       &token);
@@ -216,8 +219,10 @@ void TabView::SubscribePage() {
       &token);
   view_->add_NavigationCompleted(
       SILL_CALLBACK(NavigationCompletedEventHandler,
-                    [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) {
-                      delegate_->OnViewLoaded(id_);
+                    [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
+                      BOOL ok = FALSE;
+                      args->get_IsSuccess(&ok);
+                      delegate_->OnViewLoaded(id_, ok != FALSE);
                     })
           .get(),
       &token);
@@ -245,15 +250,17 @@ void TabView::SubscribeDownloads() {
   if (!view4) return;
   EventRegistrationToken token;
   view4->add_DownloadStarting(
-      SILL_CALLBACK(
-          DownloadStartingEventHandler,
-          [active = downloads_](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) {
-            ComPtr<ICoreWebView2DownloadOperation> operation;
-            if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
-            ++*active;
-            EventRegistrationToken state_token;
-            operation->add_StateChanged(
-                SILL_CALLBACK(StateChangedEventHandler,
+      SILL_CALLBACK(DownloadStartingEventHandler,
+                    [this, alive = std::weak_ptr<int>(alive_), active = downloads_](
+                        ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) {
+                      if (!alive.expired()) delegate_->OnViewDownload(args);
+                      ComPtr<ICoreWebView2DownloadOperation> operation;
+                      if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
+                      ++*active;
+                      EventRegistrationToken state_token;
+                      operation->add_StateChanged(
+                          SILL_CALLBACK(
+                              StateChangedEventHandler,
                               [active, counted = true](ICoreWebView2DownloadOperation* sender,
                                                        IUnknown*) mutable {
                                 COREWEBVIEW2_DOWNLOAD_STATE state{};
@@ -263,9 +270,9 @@ void TabView::SubscribeDownloads() {
                                 if (running != counted) *active += running ? 1 : -1;
                                 counted = running;
                               })
-                    .get(),
-                &state_token);
-          })
+                              .get(),
+                          &state_token);
+                    })
           .get(),
       &token);
 }

@@ -20,12 +20,14 @@ add_library(sill_platform STATIC
   platform/audio_label.cpp
   platform/file.cpp
   platform/http.cpp
+  platform/shell.cpp
   platform/ui_thread.cpp)
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uuid winhttp)
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
+  engine/downloads.cpp
   engine/environment.cpp
   engine/environment_options.cpp
   engine/tab_host.cpp
@@ -38,6 +40,7 @@ add_library(sill_ui STATIC
   ui/icon_cache.cpp
   ui/main_window.cpp
   ui/painter.cpp
+  ui/panel.cpp
   ui/sidebar.cpp
   ui/theme.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
@@ -47,6 +50,7 @@ add_executable(sill
   app/application.cpp
   app/main.cpp
   app/options.cpp
+  app/pages.cpp
   app/single_instance.cpp
   "${CMAKE_SOURCE_DIR}/resources/sill.rc")
 set_source_files_properties("${CMAKE_SOURCE_DIR}/resources/sill.rc" PROPERTIES OBJECT_DEPENDS

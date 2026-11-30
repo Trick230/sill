@@ -133,6 +133,12 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
     if (!field_.in_column()) InvalidateRect(hwnd_, nullptr, FALSE);
   };
   if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
+  Panel::Callbacks panel = callbacks_.panel;
+  panel.on_changed = [this] {
+    const RECT page = PageRect();
+    InvalidateRect(hwnd_, &page, FALSE);
+  };
+  panel_.SetCallbacks(std::move(panel));
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
@@ -173,6 +179,7 @@ void MainWindow::Layout() {
   const RECT page = PageRect();
   host_.SetBounds(page);
   field_.Layout(FieldArea(), dpi_);
+  panel_.SetLayout(page, dpi_);
   sidebar_.Sync(false);  // sizes changed: nothing to animate
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -226,6 +233,12 @@ void MainWindow::ShowField() {
   Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
+void MainWindow::ShowPanel(std::wstring title, bool searchable, std::vector<PanelRow> rows,
+                           bool fresh) {
+  panel_.SetLayout(PageRect(), dpi_);
+  panel_.Set(std::move(title), searchable, std::move(rows), fresh);
+}
+
 void MainWindow::HideField() {
   if (!field_.visible()) return;
   const bool focused = field_.HasFocus();
@@ -262,12 +275,16 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
     SetFocus(hwnd_);
     host_.FocusPage();
   }
+  if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   sidebar_.RevealActive();
   Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
-void MainWindow::OnHostPageChanged() { InvalidateRect(hwnd_, nullptr, FALSE); }
+void MainWindow::OnHostPageChanged() {
+  if (callbacks_.on_page_shown) callbacks_.on_page_shown();
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
 
 void MainWindow::OnHostFullscreen(bool on) {
   if (on == fullscreen_) return;
@@ -310,6 +327,12 @@ bool MainWindow::HandleKey(UINT key) {
     command = Command::kToggleBlocking;
   } else if (control && !shift && (key == 'W' || key == VK_F4)) {
     command = Command::kCloseTab;
+  } else if (control && !shift && key == 'H') {
+    command = Command::kHistory;
+  } else if (control && !shift && key == 'J') {
+    command = Command::kDownloads;
+  } else if (control && !shift && key == VK_OEM_COMMA) {
+    command = Command::kSettings;
   } else if (control && !shift && key == 'L') {
     command = Command::kFocusField;
   } else if (control && !shift && key >= '1' && key <= '8') {
@@ -374,6 +397,7 @@ void MainWindow::OnMouseMove(POINT point) {
     return;
   }
   SetHover(sidebar_.HitTest(point));
+  if (panel_visible()) panel_.OnMouseMove(point);
   if (!tracking_mouse_) {
     TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
     tracking_mouse_ = TrackMouseEvent(&track) != FALSE;
@@ -388,6 +412,11 @@ void MainWindow::OnClick(POINT point, bool middle) {
     return;
   }
   if (field_.visible() && field_.in_column() && hit.kind != Kind::kAddress) HideField();
+  if (!middle && panel_visible() && panel_.Contains(point)) {
+    SetFocus(hwnd_);
+    panel_.OnClick(point);
+    return;
+  }
   if (middle) {
     if (hit.tab != kNoTab) model_.Close(hit.tab);
     return;
@@ -461,6 +490,11 @@ void MainWindow::OnSize(WPARAM kind) {
 }
 
 void MainWindow::PaintPageArea(Painter& painter, const RECT& page) const {
+  if (panel_visible()) {
+    painter.Fill(page, Color(theme_.solid));
+    panel_.Paint(painter, theme_);
+    return;
+  }
   const wchar_t* message = nullptr;
   if (host_.ActiveStatus() == PageStatus::kStopped) {
     message = L"This page stopped working. Press F5 to load it again.";
@@ -609,6 +643,17 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_KEYDOWN:
       if (HandleKey(static_cast<UINT>(wparam))) return 0;
+      if (panel_visible()) {
+        // Held down, Enter would also confirm what it asked.
+        const bool again = (lparam & (1 << 30)) != 0;
+        if (again && (wparam == VK_RETURN || wparam == VK_DELETE || wparam == VK_SPACE)) return 0;
+        if (panel_.OnKey(static_cast<UINT>(wparam))) return 0;
+      }
+      break;
+    case WM_CHAR:
+      if (panel_visible() && (GetKeyState(VK_CONTROL) >= 0 || GetKeyState(VK_MENU) < 0) &&
+          panel_.OnChar(static_cast<wchar_t>(wparam)))
+        return 0;
       break;
     case WM_MOUSEMOVE:
       OnMouseMove(PointFrom(lparam));
@@ -616,6 +661,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MOUSELEAVE:
       tracking_mouse_ = false;
       SetHover({});
+      if (panel_visible()) panel_.OnMouseLeave();
       return 0;
     case WM_LBUTTONDOWN:
       OnClick(PointFrom(lparam), false);
@@ -655,9 +701,16 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_MBUTTONDOWN:
       OnClick(PointFrom(lparam), true);
       return 0;
-    case WM_MOUSEWHEEL:
+    case WM_MOUSEWHEEL: {
+      POINT point = PointFrom(lparam);
+      ScreenToClient(hwnd_, &point);
+      if (panel_visible() && panel_.Contains(point)) {
+        panel_.OnWheel(GET_WHEEL_DELTA_WPARAM(wparam));
+        return 0;
+      }
       if (sidebar_.Scroll(GET_WHEEL_DELTA_WPARAM(wparam))) Animate();
       return 0;
+    }
     case WM_GETMINMAXINFO: {
       auto& info = *reinterpret_cast<MINMAXINFO*>(lparam);
       info.ptMinTrackSize = {Scale(kMinWidth, dpi_), Scale(kMinHeight, dpi_)};

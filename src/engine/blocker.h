@@ -33,6 +33,9 @@ class Blocker {
   bool enabled() const { return !config_.lists.empty(); }
   bool rules_installed() const { return !installed_.empty(); }
 
+  // The engine's own tracking prevention, for every site.
+  void SetStrict(bool strict);
+
   // The engine runs: installs rules it does not have yet, and refreshes old lists.
   void OnViewCreated();
   void OnEngineGone() {
@@ -41,6 +44,7 @@ class Blocker {
   }
 
   bool IsSiteAllowed(std::wstring_view host) const;
+  const std::set<std::string, std::less<>>& allowed_sites() const { return allowed_sites_; }
 
   // The lists keep this page from opening windows there.
   bool IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const;
@@ -78,6 +82,7 @@ class Blocker {
   uint64_t last_attempt_ms_ = 0;
   bool updating_ = false;
   bool installing_ = false;
+  bool strict_ = true;
   bool protected_ = false;  // the engine's own tracking prevention is set
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };

@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tracking parameters removed, listed popups kept closed, Global Privacy Control and strict tracking prevention.
 - Empty stand-ins for blocked files, and links that only lead elsewhere are skipped.
 - Script filters of eleven kinds, with code of our own.
+- History, downloads and settings pages, drawn by Sill.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
 

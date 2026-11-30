@@ -1,0 +1,77 @@
+// What the pages of Sill show and do.
+#pragma once
+
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "core/history.h"
+#include "core/internal_pages.h"
+#include "core/settings.h"
+#include "engine/downloads.h"
+#include "ui/panel.h"
+
+namespace sill {
+
+class Pages {
+ public:
+  struct Callbacks {
+    std::function<void(std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh)>
+        show;
+    std::function<void(const std::wstring& url)> open;
+    std::function<void()> settings_changed;
+    std::function<bool()> clear_browsing_data;                 // false when the engine does not run
+    std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
+    std::function<void(const std::wstring& site)> block_again;
+    std::function<HWND()> window;
+  };
+
+  Pages(Settings& settings, Downloads& downloads, std::wstring history_path);
+
+  void SetCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
+
+  // The page in front, or none.
+  void Show(InternalPage page);
+  void OnAction(size_t row, int action);
+  void OnQuery(const std::wstring& query);
+  void OnDownloadsChanged();
+
+  // A page was visited.
+  void Record(const std::wstring& url, const std::wstring& title);
+  // Rewrites the file without what is too old. Once, at the start.
+  void TidyHistoryFile();
+
+ private:
+  struct Target {  // what a row is about
+    int64_t time = 0;
+    std::wstring url;
+    uint32_t download = 0;
+  };
+
+  void Refresh(bool fresh);
+  std::vector<PanelRow> HistoryRows();
+  std::vector<PanelRow> DownloadRows();
+  std::vector<PanelRow> SettingsRows();
+  void OnHistoryAction(const Target& target, int action);
+  void OnDownloadAction(const Target& target, int action);
+  void OnSettingsAction(const Target& target, int action);
+  // Nothing when the file could not be read: it must not be written back then.
+  std::optional<std::vector<Visit>> ReadHistory() const;
+  void WriteHistory(const std::vector<Visit>& visits) const;
+  bool Confirm(int action);  // true the second time in a row
+
+  Settings& settings_;
+  Downloads& downloads_;
+  std::wstring history_path_;
+  Callbacks callbacks_;
+  InternalPage page_ = InternalPage::kNone;
+  std::wstring query_;
+  std::wstring note_;
+  int asked_ = 0;  // the action that waits to be confirmed
+  uint64_t asked_at_ = 0;
+  std::optional<std::vector<Visit>> visits_;  // while the history page is in front
+  std::vector<Target> targets_;
+};
+
+}  // namespace sill

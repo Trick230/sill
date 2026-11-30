@@ -39,6 +39,11 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 | `--filter-list=URL` | Uses this list instead of the built-in ones. Can be repeated. https only, except localhost |
 | `--test-hooks` | Messages for the end-to-end tests |
 
+## History, downloads and settings
+Ctrl+H, Ctrl+J and Ctrl+, open them, each in a tab that needs no engine. Type on the history page to search it.
+History is kept on this PC for 90 days, which the settings change; only http and https pages are in it. The
+settings take effect at once, except turning blocking on or off, which waits for the next start.
+
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.

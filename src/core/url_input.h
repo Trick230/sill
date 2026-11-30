@@ -7,8 +7,12 @@
 
 namespace sill {
 
-// An address becomes a URL; anything else becomes a web search. Empty for blank input.
-std::optional<std::wstring> ResolveInput(std::wstring_view input);
+inline constexpr std::wstring_view kDefaultSearch = L"https://www.google.com/search?q=";
+
+// An address becomes a URL; anything else becomes a web search, whose address starts with `search`.
+// Empty for blank input.
+std::optional<std::wstring> ResolveInput(std::wstring_view input,
+                                         std::wstring_view search = kDefaultSearch);
 
 // True for http and https, the only schemes another process may ask Sill to open.
 bool IsWebUrl(std::wstring_view url);

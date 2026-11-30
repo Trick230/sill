@@ -16,6 +16,9 @@ bool WriteFileAtomic(const std::wstring& path, std::string_view data);
 // For files that can be rebuilt: not flushed, no backup.
 bool WriteCacheFile(const std::wstring& path, std::string_view data);
 
+// Adds to the end of a file, which is made when it is not there.
+bool AppendFile(const std::wstring& path, std::string_view data);
+
 // Milliseconds since the file was written. Empty when it does not exist.
 std::optional<uint64_t> FileAgeMs(const std::wstring& path);
 

@@ -22,6 +22,6 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Phase | Contents | Status |
 | --- | --- | --- |
 | Base | Window, tabs, field, session, discarding, tests | Working |
-| Daily use | Content blocker, site icons, tab reordering (working); history, downloads, passwords | Next |
+| Daily use | Content blocker, site icons, tab reordering, history, downloads, settings (working); suggestions, passwords | Next |
 | Quality | Accessibility, profile-guided build, installer and updates | Planned |
 | Extras | Reading mode, floating video, workspaces, split view | Planned |

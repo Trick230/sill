@@ -72,9 +72,14 @@ std::string EncodeSettings(const Settings& settings) {
 
 Settings DecodeSettings(std::string_view data) {
   Settings settings;
-  if (TakeField(data, '\n') != kHeader) return settings;
+  const auto take_line = [&data] {
+    std::string_view line = TakeField(data, '\n');
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    return line;
+  };
+  if (take_line() != kHeader) return settings;
   while (!data.empty()) {
-    const std::string_view line = TakeField(data, '\n');
+    const std::string_view line = take_line();
     std::string_view value = line;
     const std::string_view name = TakeField(value, '=');
     if (name == "blocking") {

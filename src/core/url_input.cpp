@@ -2,12 +2,12 @@
 
 #include <cwctype>
 
+#include "core/internal_pages.h"
 #include "core/utf.h"
 
 namespace sill {
 namespace {
 
-constexpr std::wstring_view kSearchUrl = L"https://www.google.com/search?q=";
 constexpr std::wstring_view kWhitespace = L" \t\r\n";
 
 std::wstring_view Trim(std::wstring_view s) {
@@ -44,11 +44,14 @@ bool StartsWithNoCase(std::wstring_view s, std::wstring_view lower_prefix) {
 
 }  // namespace
 
-std::optional<std::wstring> ResolveInput(std::wstring_view input) {
+std::optional<std::wstring> ResolveInput(std::wstring_view input, std::wstring_view search) {
   const std::wstring_view s = Trim(input);
   if (s.empty()) return std::nullopt;
-  if (s.find_first_of(kWhitespace) == std::wstring_view::npos) {
-    if (s.find(L"://") != std::wstring_view::npos || StartsWithNoCase(s, L"about:")) {
+  const bool unknown_page =
+      StartsWithNoCase(s, L"sill:") && InternalPageOf(s) == InternalPage::kNone;
+  if (!unknown_page && s.find_first_of(kWhitespace) == std::wstring_view::npos) {
+    if (s.find(L"://") != std::wstring_view::npos || StartsWithNoCase(s, L"about:") ||
+        InternalPageOf(s) != InternalPage::kNone) {
       return std::wstring(s);
     }
     const std::wstring_view host = s.substr(0, s.find_first_of(L"/?#"));
@@ -60,7 +63,7 @@ std::optional<std::wstring> ResolveInput(std::wstring_view input) {
       return (ip ? L"http://" : L"https://") + std::wstring(s);
     }
   }
-  return std::wstring(kSearchUrl) + PercentEncode(s);
+  return std::wstring(search) + PercentEncode(s);
 }
 
 bool IsWebUrl(std::wstring_view url) {

@@ -6,8 +6,11 @@
 #include <string>
 
 #include "app/options.h"
+#include "app/pages.h"
 #include "app/single_instance.h"
+#include "core/settings.h"
 #include "core/tab_model.h"
+#include "engine/downloads.h"
 #include "engine/tab_host.h"
 #include "platform/ui_thread.h"
 #include "ui/main_window.h"
@@ -33,18 +36,28 @@ class Application : public TabModelObserver {
   void OnCommand(Command command);
   void OnInput(const std::wstring& text);
   void OnClosing();
+  void OnPageShown();
+  void OpenInternal(const wchar_t* url);
+  void ApplySettings();
+  TabHost::Config HostConfig();
   void OnLowMemory();
   bool OnMessage(UINT message, WPARAM wparam, LRESULT* result);
   bool OnTimer(UINT_PTR timer);
   bool OnTestMessage(UINT message, WPARAM wparam, LRESULT* result);
 
   Options options_;
+  std::wstring settings_path_;
+  Settings settings_;
   std::wstring session_path_;
   SingleInstance instance_;
   UiThread ui_thread_;
+  Downloads downloads_;
+  Pages pages_;
   TabModel model_;
   TabHost host_;
   MainWindow window_;
+  TabId shown_tab_ = kNoTab;  // whose page of Sill is in front
+  InternalPage shown_page_ = InternalPage::kNone;
   bool running_ = false;  // the session is restored and the window is not closing
   bool save_pending_ = false;
   bool maintaining_ = false;

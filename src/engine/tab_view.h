@@ -23,7 +23,9 @@ class TabViewDelegate {
   virtual std::wstring OnViewScript(const std::wstring& url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
   virtual void OnViewContent(TabId id, std::wstring url) = 0;  // the new document exists
-  virtual void OnViewLoaded(TabId id) = 0;
+  virtual void OnViewLoaded(TabId id, bool ok) = 0;
+  virtual void OnViewMoved(TabId id) = 0;  // to another address of the same document
+  virtual void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) = 0;
   virtual void OnViewSound() = 0;            // the page started to play
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;

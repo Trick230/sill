@@ -4,7 +4,9 @@
 #include <utility>
 #include <vector>
 
+#include "core/internal_pages.h"
 #include "core/url_input.h"
+#include "core/utf.h"
 #include "platform/audio_label.h"
 #include "platform/file.h"
 
@@ -15,7 +17,8 @@ namespace {
 constexpr int kLabelAttempts = 6;
 constexpr UINT kLabelDelayMs = 400;
 constexpr uint64_t kProbeTimeoutMs = 10'000;
-constexpr UINT kWarmMs = 30'000;  // an engine warmed for nothing goes away after this
+constexpr UINT kWarmMs = 30'000;       // an engine warmed for nothing goes away after this
+constexpr UINT kVisitDelayMs = 1'000;  // a page has its title by then, or was only passed through
 constexpr uint64_t kTimerSlackMs = 500;
 
 // A window that a page asked for. The page waits until it is told, so it is told in every case:
@@ -59,6 +62,9 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       ui_thread_(ui_thread),
       limits_(config.limits),
       clock_(std::move(config.clock)),
+      on_visit_(std::move(config.on_visit)),
+      on_download_(std::move(config.on_download)),
+      on_engine_gone_(std::move(config.on_engine_gone)),
       environment_(config.user_data_dir, !config.filter_lists.empty()),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
@@ -74,9 +80,15 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
 TabHost::~TabHost() { RemoveAllPages(); }
 
 void TabHost::Navigate(TabId id, std::wstring url) {
-  model_.SetTitle(id, {});
+  const InternalPage internal = InternalPageOf(url);
+  if (internal != InternalPage::kNone) RemovePage(id);
+  model_.SetTitle(id, TitleOf(internal));
   model_.SetScroll(id, 0);
   model_.SetUrl(id, url);
+  if (internal != InternalPage::kNone) {
+    if (delegate_) delegate_->OnHostPageChanged();
+    return;
+  }
   Page& page = pages_[id];
   page.restore_scroll = 0;
   if (page.view) {
@@ -162,13 +174,23 @@ void TabHost::ToggleBlocking() {
   });
 }
 
+std::vector<std::wstring> TabHost::AllowedSites() const {
+  std::vector<std::wstring> sites;
+  for (const std::string& site : blocker_.allowed_sites()) sites.push_back(FromUtf8(site));
+  return sites;
+}
+
+void TabHost::BlockAgain(const std::wstring& site) {
+  if (blocker_.IsSiteAllowed(site)) blocker_.ToggleSite(site, [] {});
+}
+
 bool TabHost::IsBlockingOff(std::wstring_view url) const {
   return blocker_.IsSiteAllowed(DisplayHost(url));
 }
 
 void TabHost::EnsureLive(TabId id) {
   const Tab* tab = model_.Find(id);
-  if (!tab || tab->IsBlank()) return;
+  if (!tab || tab->IsBlank() || InternalPageOf(tab->url) != InternalPage::kNone) return;
   Page& page = pages_[id];
   if (page.view || page.generation != 0) return;  // live, or on its way
   page.restore_scroll = tab->scroll_y;
@@ -308,7 +330,9 @@ void TabHost::OnViewTitle(TabId id, std::wstring title) {
 }
 
 void TabHost::OnViewUrl(TabId id, std::wstring url) {
-  if (!url.empty() && url != L"about:blank") model_.SetUrl(id, std::move(url));
+  // A page may not pass for one of Sill.
+  if (!url.empty() && url != L"about:blank" && !IsInternalUrl(url))
+    model_.SetUrl(id, std::move(url));
 }
 
 void TabHost::OnViewIcon(TabId id, const std::string& png) {
@@ -359,7 +383,40 @@ void TabHost::OnViewContent(TabId id, std::wstring url) {
   if (!script.empty()) view->Run(script);
 }
 
-void TabHost::OnViewLoaded(TabId id) {
+void TabHost::OnViewMoved(TabId id) { NoteVisit(id); }
+
+void TabHost::OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) {
+  if (on_download_) on_download_(args);
+}
+
+void TabHost::NoteVisit(TabId id) {
+  const Tab* noted = model_.Find(id);
+  if (!on_visit_ || !noted) return;
+  ui_thread_.PostDelayed(
+      kVisitDelayMs, [this, alive = std::weak_ptr<int>(alive_), id, url = noted->url] {
+        if (alive.expired()) return;
+        const auto it = pages_.find(id);
+        const Tab* tab = model_.Find(id);
+        if (it == pages_.end() || !tab || tab->url != url || it->second.visited == url) return;
+        it->second.visited = tab->url;
+        on_visit_(tab->url, tab->title);
+      });
+}
+
+bool TabHost::ClearBrowsingData() {
+  for (const auto& [id, page] : pages_) {
+    if (!page.view) continue;
+    const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(page.view->core()), ICoreWebView2_13);
+    ComPtr<ICoreWebView2Profile> profile;
+    if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return false;
+    const auto profile2 = SILL_AS(profile, ICoreWebView2Profile2);
+    return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
+  }
+  return false;
+}
+
+void TabHost::OnViewLoaded(TabId id, bool ok) {
+  if (ok) NoteVisit(id);
   if (delegate_) delegate_->OnHostLoading(id, false);
   const auto it = pages_.find(id);
   if (it == pages_.end() || !it->second.view) return;
@@ -377,7 +434,8 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
   CoString uri;
   args->get_Uri(uri.Out());
   const Tab* from = model_.Find(opener);
-  if (from && blocker_.IsPopupBlocked(Host(from->url), Host(uri.c_str()))) {
+  if (IsInternalUrl(uri.c_str()) ||
+      (from && blocker_.IsPopupBlocked(Host(from->url), Host(uri.c_str())))) {
     args->put_Handled(TRUE);
     return;
   }
@@ -423,6 +481,7 @@ void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
       RemoveAllPages();
       environment_.Reset();
       blocker_.OnEngineGone();
+      if (on_engine_gone_) on_engine_gone_();
       pages_[active].stopped = true;
     } else if (RemovePage(id) && id == active) {
       pages_[active].stopped = true;
@@ -499,6 +558,7 @@ void TabHost::FinishDiscard(TabId id, ProbeResult result) {
 PageStatus TabHost::ActiveStatus() const {
   const Tab* tab = model_.Find(model_.active_id());
   if (!tab || tab->IsBlank()) return PageStatus::kBlank;
+  if (InternalPageOf(tab->url) != InternalPage::kNone) return PageStatus::kInternal;
   const auto it = pages_.find(tab->id);
   if (it == pages_.end()) return PageStatus::kStarting;
   if (it->second.view) return PageStatus::kLive;

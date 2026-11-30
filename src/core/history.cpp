@@ -14,6 +14,7 @@ namespace {
 constexpr int64_t kDay = 24 * 60 * 60;
 constexpr size_t kMaxUrl = 2'048;  // longer ones are not for people to come back to
 constexpr size_t kMaxTitle = 300;
+constexpr size_t kMaxVisits = 100'000;  // far below what can be read
 
 std::wstring Lower(std::wstring_view text) {
   std::wstring out(text);
@@ -64,6 +65,7 @@ std::vector<Visit> TidyHistory(std::vector<Visit> visits, int64_t now, int days,
   std::set<std::pair<int64_t, std::wstring>> seen;
   std::vector<Visit> out;
   for (Visit& visit : visits) {
+    if (out.size() == kMaxVisits) break;
     if (days >= 0 && visit.time < now - days * kDay) continue;
     if (seen.emplace(DayOf(visit.time, utc_offset), visit.url).second) {
       out.push_back(std::move(visit));

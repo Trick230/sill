@@ -30,7 +30,7 @@ class TabHostDelegate {
   ~TabHostDelegate() = default;
 };
 
-enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing };
+enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing, kInternal };
 
 class TabHost : public TabModelObserver, public TabViewDelegate {
  public:
@@ -40,6 +40,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::vector<std::wstring> filter_lists;
     DiscardLimits limits;
     std::function<uint64_t()> clock;
+    std::function<void(const std::wstring& url, const std::wstring& title)> on_visit;
+    std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download;
+    std::function<void()> on_engine_gone;
   };
 
   TabHost(TabModel& model, UiThread& ui_thread, Config config);
@@ -61,8 +64,15 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void GoForward();
   bool CanGoBack() const;
   bool CanGoForward() const;
-  void CloseAll();        // before the parent window is destroyed
+  void CloseAll();  // before the parent window is destroyed
+  void SetLimits(const DiscardLimits& limits) { limits_ = limits; }
+  void SetStrict(bool strict) { blocker_.SetStrict(strict); }
+  // Cookies, cache and the rest, of every site. False when the engine does not run.
+  bool ClearBrowsingData();
   void ToggleBlocking();  // on the site of the active page, which is loaded again
+  // Sites where blocking is off.
+  std::vector<std::wstring> AllowedSites() const;
+  void BlockAgain(const std::wstring& site);
   bool IsBlockingOff(std::wstring_view url) const;
   bool rules_installed() const { return blocker_.rules_installed(); }
   void SetBounds(const RECT& bounds);
@@ -91,7 +101,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::wstring OnViewScript(const std::wstring& url) override;
   void OnViewLoading(TabId id) override;
   void OnViewContent(TabId id, std::wstring url) override;
-  void OnViewLoaded(TabId id) override;
+  void OnViewLoaded(TabId id, bool ok) override;
+  void OnViewMoved(TabId id) override;
+  void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) override;
   void OnViewSound() override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
@@ -108,6 +120,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     double restore_scroll = 0;
     uint64_t probe_started_ms = 0;               // non-zero while a discard probe is in flight
     uint64_t refused_last_used_ms = UINT64_MAX;  // unsent input found at this last use
+    std::wstring visited;                        // the address that was last told to on_visit
     bool stopped = false;
     bool failed = false;
   };
@@ -118,6 +131,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnControllerCreated(TabId id, uint32_t generation, ICoreWebView2Controller* controller,
                            const ViewReady& ready);
   void FailPage(TabId id, uint32_t generation);
+  void NoteVisit(TabId id);
   void ShowIfActive(TabId id);
   void LabelSound(int attempts);
   void SuspendWhileHidden(bool was_idle);
@@ -134,6 +148,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   UiThread& ui_thread_;
   DiscardLimits limits_;
   std::function<uint64_t()> clock_;
+  std::function<void(const std::wstring&, const std::wstring&)> on_visit_;
+  std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download_;
+  std::function<void()> on_engine_gone_;
   HWND parent_ = nullptr;
   TabHostDelegate* delegate_ = nullptr;
   COLORREF background_ = RGB(255, 255, 255);

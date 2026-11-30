@@ -59,3 +59,9 @@ TEST(HostOfUrl) {
   CHECK(DisplayHost(L"https://www.a.example/x") == L"a.example");
   CHECK(DisplayHost(L"about:blank") == L"about:blank");
 }
+
+TEST(ResolveInputPagesOfSill) {
+  CHECK(ResolveInput(L"sill:settings") == L"sill:settings");
+  CHECK(ResolveInput(L"sill://x")->starts_with(L"https://www.google.com/search"));
+  CHECK(ResolveInput(L"a b", L"https://s.example/?q=") == L"https://s.example/?q=a%20b");
+}

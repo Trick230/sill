@@ -12,6 +12,7 @@
 #include "ui/address_field.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
+#include "ui/panel.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
 
@@ -31,6 +32,9 @@ enum class Command {
   kToggleBlocking,
   kBack,
   kForward,
+  kHistory,
+  kDownloads,
+  kSettings,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -41,6 +45,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(std::wstring)> on_input;       // text submitted in the field
     std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
     std::function<void()> on_closing;
+    std::function<void()> on_page_shown;  // another tab or address is in front
+    Panel::Callbacks panel;
     // Extra messages, used by the end-to-end tests. True when handled.
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
   };
@@ -59,6 +65,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool HandleKey(UINT virtual_key);
   void ShowField();
   void HideField();
+  void ShowPanel(std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh);
+  void HidePanel() { panel_.Clear(); }
   bool field_visible() const { return field_.visible(); }
 
   // TabModelObserver
@@ -89,6 +97,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnSize(WPARAM kind);
   void Paint();
   void PaintPageArea(Painter& painter, const RECT& page) const;
+  bool panel_visible() const { return host_.ActiveStatus() == PageStatus::kInternal; }
   void ExtendBackdrop();
   void Layout();
   RECT PageRect() const;
@@ -109,6 +118,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   IconCache icons_;
   Sidebar sidebar_;
   AddressField field_;
+  Panel panel_{painter_, icons_};
   bool fullscreen_ = false;
   bool tracking_mouse_ = false;
   bool in_motion_ = false;

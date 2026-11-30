@@ -33,8 +33,11 @@ enum TestQuery : WPARAM {
 
 uint64_t Now() { return GetTickCount64(); }
 
-DiscardLimits LimitsFrom(const Options& options) {
+DiscardLimits LimitsFrom(const Options& options, const Settings& settings) {
   DiscardLimits limits;
+  limits.budget_mb = static_cast<uint64_t>(settings.budget_mb);
+  limits.suspend_after_ms = static_cast<uint64_t>(settings.suspend_minutes) * 60'000;
+  limits.discard_after_ms = static_cast<uint64_t>(settings.discard_minutes) * 60'000;
   if (options.budget_mb) limits.budget_mb = *options.budget_mb;
   if (options.suspend_after_ms) {
     limits.suspend_after_ms = std::max<uint64_t>(*options.suspend_after_ms, 1'000);
@@ -42,15 +45,41 @@ DiscardLimits LimitsFrom(const Options& options) {
   return limits;
 }
 
-TabHost::Config HostConfigFrom(const Options& options) {
+std::optional<Session> LoadSession(const std::wstring& path) {
+  const auto data = ReadWholeFile(path);
+  return data ? DecodeSession(*data) : std::nullopt;
+}
+
+}  // namespace
+
+Application::Application(Options options)
+    : options_(std::move(options)),
+      settings_path_(options_.data_dir + L"\\settings.txt"),
+      settings_(DecodeSettings(ReadWholeFile(settings_path_).value_or(""))),
+      session_path_(options_.data_dir + L"\\session.txt"),
+      instance_(options_.data_dir),
+      downloads_(ui_thread_, options_.data_dir + L"\\downloads.txt"),
+      pages_(settings_, downloads_, options_.data_dir + L"\\history.txt"),
+      model_(Now),
+      host_(model_, ui_thread_, HostConfig()),
+      window_(model_, host_, options_.data_dir + L"\\Icons") {}
+
+TabHost::Config Application::HostConfig() {
   TabHost::Config config;
-  config.user_data_dir = options.data_dir + L"\\WebView2";
-  config.blocker_dir = options.data_dir + L"\\Blocker";
-  config.limits = LimitsFrom(options);
+  config.user_data_dir = options_.data_dir + L"\\WebView2";
+  config.blocker_dir = options_.data_dir + L"\\Blocker";
+  config.limits = LimitsFrom(options_, settings_);
   config.clock = Now;
-  if (!options.filter_lists.empty()) {
-    config.filter_lists = options.filter_lists;
-  } else if (options.blocking) {
+  config.on_visit = [this](const std::wstring& url, const std::wstring& title) {
+    pages_.Record(url, title);
+  };
+  config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args) {
+    downloads_.OnStarting(args);
+  };
+  config.on_engine_gone = [this] { downloads_.OnEngineGone(); };
+  if (!options_.filter_lists.empty()) {
+    config.filter_lists = options_.filter_lists;
+  } else if (options_.blocking && settings_.blocking) {
     config.filter_lists = {L"https://easylist.to/easylist/easylist.txt",
                            L"https://easylist.to/easylist/easyprivacy.txt",
                            L"https://pgl.yoyo.org/adservers/"
@@ -64,24 +93,10 @@ TabHost::Config HostConfigFrom(const Options& options) {
   return config;
 }
 
-std::optional<Session> LoadSession(const std::wstring& path) {
-  const auto data = ReadWholeFile(path);
-  return data ? DecodeSession(*data) : std::nullopt;
-}
-
-}  // namespace
-
-Application::Application(Options options)
-    : options_(std::move(options)),
-      session_path_(options_.data_dir + L"\\session.txt"),
-      instance_(options_.data_dir),
-      model_(Now),
-      host_(model_, ui_thread_, HostConfigFrom(options_)),
-      window_(model_, host_, options_.data_dir + L"\\Icons") {}
-
 int Application::Run(HINSTANCE instance, int show_command) {
   const std::wstring url =
-      options_.url.empty() ? std::wstring() : ResolveInput(options_.url).value_or(L"");
+      options_.url.empty() ? std::wstring()
+                           : ResolveInput(options_.url, settings_.Engine().prefix).value_or(L"");
   if (!instance_.Acquire()) {
     instance_.ForwardToOwner(url);
     return 0;
@@ -93,11 +108,30 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_input = [this](const std::wstring& text) { OnInput(text); };
   callbacks.on_remote_url = [this](std::wstring remote) { model_.Add(std::move(remote), true); };
   callbacks.on_closing = [this] { OnClosing(); };
+  callbacks.on_page_shown = [this] { OnPageShown(); };
+  callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
+  callbacks.panel.on_query = [this](const std::wstring& query) { pages_.OnQuery(query); };
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
     return OnMessage(message, wparam, result);
   };
   if (!window_.Create(instance, std::move(callbacks))) return 1;
   instance_.Mark(window_.hwnd());
+  Pages::Callbacks pages;
+  pages.show = [this](std::wstring title, bool searchable, std::vector<PanelRow> rows, bool fresh) {
+    window_.ShowPanel(std::move(title), searchable, std::move(rows), fresh);
+  };
+  pages.open = [this](const std::wstring& address) { model_.Add(address, true); };
+  pages.settings_changed = [this] { ApplySettings(); };
+  pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
+  pages.allowed_sites = [this] { return host_.AllowedSites(); };
+  pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
+  pages.window = [this] { return window_.hwnd(); };
+  pages_.SetCallbacks(std::move(pages));
+  downloads_.Attach(window_.hwnd());
+  downloads_.SetChanged([this] { pages_.OnDownloadsChanged(); });
+  downloads_.Configure(settings_.download_dir, settings_.ask_where);
+  host_.SetStrict(settings_.strict);
+  pages_.TidyHistoryFile();
 
   // The host reacts first, so the window draws what the engine is already doing.
   model_.AddObserver(&host_);
@@ -129,8 +163,39 @@ void Application::RestoreSession() {
     CopyFileW(session_path_.c_str(), (session_path_ + L".unreadable").c_str(), FALSE);
     session = LoadSession(session_path_ + L".bak");
   }
-  if (!session) session.emplace();
+  if (!session || !settings_.restore_session) session.emplace();
   model_.Restore(std::move(session->tabs), session->active);
+}
+
+void Application::ApplySettings() {
+  WriteFileAtomic(settings_path_, EncodeSettings(settings_));
+  host_.SetLimits(LimitsFrom(options_, settings_));
+  host_.SetStrict(settings_.strict);
+  downloads_.Configure(settings_.download_dir, settings_.ask_where);
+}
+
+void Application::OnPageShown() {
+  const Tab* tab = model_.Find(model_.active_id());
+  const InternalPage page = tab ? InternalPageOf(tab->url) : InternalPage::kNone;
+  const TabId id = page == InternalPage::kNone ? kNoTab : model_.active_id();
+  if (page == shown_page_ && id == shown_tab_) return;
+  shown_page_ = page;
+  shown_tab_ = id;
+  if (page == InternalPage::kNone) window_.HidePanel();
+  pages_.Show(page);
+}
+
+void Application::OpenInternal(const wchar_t* url) {
+  for (const Tab& tab : model_.tabs()) {
+    if (tab.url == url) {
+      model_.Select(tab.id);
+      return;
+    }
+  }
+  const Tab* active = model_.Find(model_.active_id());
+  const TabId id = active && active->IsBlank() ? active->id : model_.Add({}, true);
+  host_.Navigate(id, url);
+  window_.HideField();
 }
 
 void Application::SaveSession() {
@@ -192,6 +257,15 @@ void Application::OnCommand(Command command) {
     case Command::kForward:
       host_.GoForward();
       break;
+    case Command::kHistory:
+      OpenInternal(kHistoryUrl);
+      break;
+    case Command::kDownloads:
+      OpenInternal(kDownloadsUrl);
+      break;
+    case Command::kSettings:
+      OpenInternal(kSettingsUrl);
+      break;
     case Command::kSelectLastTab:
       model_.SelectIndex(model_.tabs().size() - 1);
       break;
@@ -204,8 +278,13 @@ void Application::OnCommand(Command command) {
 }
 
 void Application::OnInput(const std::wstring& text) {
-  auto url = ResolveInput(text);
+  auto url = ResolveInput(text, settings_.Engine().prefix);
   if (!url) return;
+  if (InternalPageOf(*url) != InternalPage::kNone) {
+    // In a tab of its own: the one in front may have something to lose.
+    OpenInternal(url->c_str());
+    return;
+  }
   host_.Navigate(model_.active_id(), std::move(*url));
   window_.HideField();
 }

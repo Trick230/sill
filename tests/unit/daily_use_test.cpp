@@ -42,6 +42,10 @@ TEST(SettingsFromOtherVersions) {
   CHECK(DecodeSettings("other\nstrict=0\n") == Settings());
 }
 
+TEST(SettingsFromWindowsEditors) {
+  CHECK(!DecodeSettings("sill-settings 1\r\nstrict=0\r\n").strict);
+}
+
 TEST(SettingsOutOfRange) {
   const Settings s = DecodeSettings(
       "sill-settings 1\nbudget_mb=1\nsuspend_minutes=x\ndiscard_minutes=99999999\nhistory_days=-5\n"

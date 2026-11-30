@@ -321,6 +321,13 @@ bool Blocker::ListsAreOld() const {
          ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists);
 }
 
+void Blocker::SetStrict(bool strict) {
+  if (strict_ == strict) return;
+  strict_ = strict;
+  protected_ = false;
+  Protect();
+}
+
 void Blocker::Protect() {
   ICoreWebView2* view = any_view_();
   if (protected_ || !view) return;
@@ -329,8 +336,8 @@ void Blocker::Protect() {
   if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
   if (const auto profile3 = SILL_AS(profile, ICoreWebView2Profile3)) {
     protected_ = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
-        enabled() ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
-                  : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
+        enabled() && strict_ ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
+                             : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
   }
 }
 
