@@ -44,7 +44,16 @@ constexpr wchar_t kSitesFile[] = L"\\sites.txt";
 constexpr char kYouTubeScript[] = R"js((() => {
   // Renamed in the text, so that the fields never exist.
   const fields = /"(?:adPlacements|adSlots|playerAds|adBreakHeartbeatParams)"/g;
-  const rename = (text) => text.replace(fields, '"no_ads"');
+  // Videos asked for as 'eAFgAQ', which also makes them start without sound.
+  const silenced = new Set();
+  const rename = (text) => {
+    text = text.replace(fields, '"no_ads"');
+    if (text.includes('"muteOnStart"') &&
+        [...silenced].some((id) => text.includes('"videoId":"' + id + '"'))) {
+      text = text.replace(/"muteOnStart"/g, '"no_mute"');
+    }
+    return text;
+  };
   const isAd = (e) => e?.command?.reelWatchEndpoint?.adClientParams?.isAd;
   const clean = (value) => {
     if (Array.isArray(value?.entries)) value.entries = value.entries.filter((e) => !isAd(e));
@@ -65,7 +74,15 @@ constexpr char kYouTubeScript[] = R"js((() => {
 
   // The server makes a player that asks for ads wait for them, shown or not. So it is asked as a page
   // that has none. The next way is tried when the video does not start.
-  const ways = [(request) => { request.params = 'eAFgAQ'; }, () => {}];
+  const ways = [(request) => {
+    const { videoId, params } = request;
+    if (params === 'eAFgAQ') return;
+    request.params = 'eAFgAQ';
+    // A preview in a list is meant to be silent.
+    const open = new URLSearchParams(location.search).get('v') === videoId;
+    if (params?.startsWith('YAHI') && !open) silenced.delete(videoId);
+    else if (videoId) silenced.add(videoId);
+  }, () => {}];
   let way = 0;
   wrap(JSON, 'stringify', (target, self, args) => {
     const request = args[0];
