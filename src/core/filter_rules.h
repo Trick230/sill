@@ -33,6 +33,11 @@ class FilterRules {
   // are kept from opening them, otherwise "1". "0" for those that are, though a parent is listed.
   std::string PopupIndex() const;
 
+  // Pages that only lead to another one: for each host, groups of a pattern for what follows it,
+  // the parameter that holds the address, and "1" when that comes without its scheme. Read by
+  // SkipTo.
+  std::string UrlSkipIndex() const;
+
   size_t rule_count() const;
   size_t skipped() const { return skipped_; }
   size_t domain_count() const;
@@ -41,6 +46,8 @@ class FilterRules {
   using Exceptions = std::map<std::string, std::set<std::string>>;  // hosts, by what is excepted
 
   void AddPopup(bool exception, bool third_party, std::string_view host);
+  void AddUrlSkip(std::string_view pattern, std::string_view parameter, bool add_https,
+                  bool narrowed);
   void AddRule(const std::optional<std::string>& start, const Filter& filter,
                std::string_view pattern);
   void AddModifier(bool csp, const std::string& value, std::string_view pattern,
@@ -56,6 +63,7 @@ class FilterRules {
   Exceptions csp_exceptions_;
   std::map<std::string, bool> popups_;  // true when only for other sites
   std::set<std::string, std::less<>> popup_exceptions_;
+  std::map<std::string, std::string> url_skips_;
   std::set<std::string> bad_filters_;
   size_t skipped_ = 0;
 };

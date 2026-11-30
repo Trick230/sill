@@ -15,6 +15,9 @@ struct Filter {
   bool popup = false;
   std::optional<std::string> remove_param;  // empty in an exception for all of them
   std::optional<std::string> csp;           // likewise
+  std::string_view stand_in;
+  std::string_view url_parameter;  // of "urlskip", where the page to go to is
+  bool add_https = false;
   std::optional<bool> third_party;
   std::set<std::string> types;
   std::set<std::string> excluded_types;
@@ -29,8 +32,30 @@ struct Filter {
 namespace {
 
 constexpr int kBlockPriority = 1;
-constexpr int kAllowPriority = 2;
-constexpr int kImportantPriority = 3;
+constexpr int kRedirectPriority = 2;
+constexpr int kAllowPriority = 3;
+constexpr int kImportantPriority = 4;
+
+// What a redirect filter asks for, and the file of the extension that stands in for it.
+constexpr std::pair<std::string_view, std::string_view> kStandIns[] = {
+    {"noopjs", "noop.js"},
+    {"noop.js", "noop.js"},
+    {"nooptext", "noop.txt"},
+    {"noop.txt", "noop.txt"},
+    {"empty", "noop.txt"},
+    {"noopcss", "noop.css"},
+    {"noop.css", "noop.css"},
+    {"noopframe", "noop.html"},
+    {"noop.html", "noop.html"},
+    {"1x1.gif", "1x1.gif"},
+    {"1x1-transparent.gif", "1x1.gif"},
+    {"2x2.png", "1x1.gif"},
+    {"2x2-transparent.png", "1x1.gif"},
+    {"32x32.png", "1x1.gif"},
+    {"32x32-transparent.png", "1x1.gif"},
+    {"3x2.png", "1x1.gif"},
+    {"noopmp3-0.1s", "noop.mp3"},
+    {"noop-0.1s.mp3", "noop.mp3"}};
 constexpr int kSitePriority = 100;
 // A rule that holds domains and no pattern is tried on every request, while the engine finds one
 // with a pattern by the address. So only many domains are worth a rule of their own.
@@ -197,6 +222,28 @@ bool ParseOption(std::string_view option, Filter& filter) {
     return ParseRequestDomains(option.substr(10), filter.excluded_request_domains);
   }
   if (!negated && option.starts_with("method=")) return ParseMethods(option.substr(7), filter);
+  if (!negated && option.starts_with("redirect=")) {
+    std::string_view name = option.substr(9);
+    name = name.substr(0, name.find(':'));  // the priority
+    const auto it =
+        std::ranges::find(kStandIns, name, &std::pair<std::string_view, std::string_view>::first);
+    if (it == std::end(kStandIns) || filter.exception) return false;
+    filter.stand_in = it->second;
+    return true;
+  }
+  if (!negated && option.starts_with("urlskip=?")) {
+    std::string_view steps = option.substr(9);
+    filter.url_parameter = TakeUntil(steps, ' ');
+    while (!steps.empty()) {
+      const std::string_view step = TakeUntil(steps, ' ');
+      if (step == "+https") {
+        filter.add_https = true;
+      } else if (step != "-uricomponent") {  // always decoded
+        return false;
+      }
+    }
+    return !filter.url_parameter.empty() && !filter.exception;
+  }
   if (!negated && option == "popup") return filter.popup = true;
   if (!negated && option == "all") {
     for (const TypeName& type : kTypes) filter.types.emplace(type.rule);
@@ -286,12 +333,20 @@ std::optional<std::string> RuleStart(const Filter& filter) {
   if (allow_page && !types.empty()) return std::nullopt;
   if (filter.whole_document && !allow_page) types.emplace("main_frame");
 
-  const int priority = filter.important   ? kImportantPriority
-                       : filter.exception ? kAllowPriority
-                                          : kBlockPriority;
+  const int priority = filter.important           ? kImportantPriority
+                       : filter.exception         ? kAllowPriority
+                       : !filter.stand_in.empty() ? kRedirectPriority
+                                                  : kBlockPriority;
   std::string out = "\"priority\":" + std::to_string(priority) + ",\"action\":{\"type\":\"";
-  out += allow_page ? "allowAllRequests" : filter.exception ? "allow" : "block";
-  out += "\"},\"condition\":{\"isUrlFilterCaseSensitive\":";
+  if (!filter.stand_in.empty()) {
+    out += "redirect\",\"redirect\":{\"extensionPath\":\"/stand-ins/";
+    out += filter.stand_in;
+    out += "\"}";
+  } else {
+    out += allow_page ? "allowAllRequests" : filter.exception ? "allow" : "block";
+    out += '"';
+  }
+  out += "},\"condition\":{\"isUrlFilterCaseSensitive\":";
   out += filter.match_case ? "true" : "false";
   if (allow_page) types = {"main_frame", "sub_frame"};
   if (!types.empty()) {
@@ -432,6 +487,17 @@ void FilterRules::AddFilter(std::string_view line) {
       }
     }
   }
+  if (!filter.url_parameter.empty()) {
+    const bool narrowed = filter.third_party || !filter.initiators.empty() ||
+                          !filter.excluded_initiators.empty() || !filter.request_domains.empty();
+    AddUrlSkip(pattern, filter.url_parameter, filter.add_https, narrowed);
+    return;
+  }
+  // A page is never replaced.
+  if (!filter.stand_in.empty() && (filter.whole_document || filter.types.contains("main_frame"))) {
+    ++skipped_;
+    return;
+  }
   if (filter.popup) {
     const bool narrowed = filter.third_party == false || !filter.initiators.empty() ||
                           !filter.excluded_initiators.empty() || !filter.request_domains.empty() ||
@@ -537,6 +603,29 @@ void FilterRules::AddModifier(bool csp, const std::string& value, std::string_vi
   std::string condition = start->substr(start->find(",\"condition\""));
   if (!pattern.empty()) condition += ",\"urlFilter\":\"" + Escape(pattern) + '"';
   (csp ? policies_ : params_)[condition].insert(value);
+}
+
+void FilterRules::AddUrlSkip(std::string_view pattern, std::string_view parameter, bool add_https,
+                             bool narrowed) {
+  const std::string_view host = HostOf(pattern);
+  const std::string_view rest = host.empty() ? "" : pattern.substr(2 + host.size());
+  const bool plain = std::ranges::all_of(parameter, [](char c) { return c > ' ' && c < 0x7F; });
+  if (host.empty() || narrowed || !plain || !IsPrintableAscii(rest)) {
+    ++skipped_;
+    return;
+  }
+  std::string& line = url_skips_[std::string(host)];
+  line += '\t';
+  line += rest.empty() ? "*" : rest;
+  line += '\t';
+  line += parameter;
+  line += add_https ? "\t1" : "\t0";
+}
+
+std::string FilterRules::UrlSkipIndex() const {
+  std::string out;
+  for (const auto& [host, line] : url_skips_) out += host + line + '\n';
+  return out;
 }
 
 std::string FilterRules::PopupIndex() const {

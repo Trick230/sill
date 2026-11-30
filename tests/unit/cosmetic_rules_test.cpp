@@ -84,3 +84,14 @@ TEST(CosmeticScriptIsQuoted) {
         "(()=>{const s=new CSSStyleSheet();s.replaceSync('a[b=\\'c\\\\d\\']{}\\n');"
         "document.adoptedStyleSheets.push(s)})()");
 }
+
+TEST(CosmeticGenericWithoutClassTestsBefore) {
+  CHECK(Rules("##div[class*=\"x\"] > p\n##[class^=\"x\"]~p\n").GenericCss().empty());
+  CHECK(!Rules("##div > p[class*=\"x y\"]\n").GenericCss().empty());
+  CHECK(!Site("a.example##div[class*=\"x\"] > p\n", "a.example").empty());
+}
+
+TEST(CosmeticGenericIsIndexed) {
+  CHECK(Rules("##[class^=\"ad\"]\n###x ~ *\n").GenericCss().empty());
+  CHECK(!Rules("##a[href^=\"x.y\"]\n").GenericCss().empty());
+}

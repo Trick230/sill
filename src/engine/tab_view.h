@@ -17,6 +17,8 @@ class TabViewDelegate {
  public:
   virtual void OnViewTitle(TabId id, std::wstring title) = 0;
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
+  // True when another address is loaded instead.
+  virtual bool OnViewNavigating(TabId id, const std::wstring& url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
   virtual void OnViewContent(TabId id, std::wstring url) = 0;  // the new document exists
   virtual void OnViewLoaded(TabId id) = 0;

@@ -8,6 +8,8 @@
 
 #include "core/cosmetic_rules.h"
 #include "core/filter_rules.h"
+#include "core/url_input.h"
+#include "core/url_skip.h"
 #include "core/utf.h"
 #include "platform/file.h"
 #include "platform/http.h"
@@ -27,9 +29,10 @@ constexpr char kPrivacyRules[] =
     R"([{"id":1,"priority":1,"action":{"type":"modifyHeaders","requestHeaders":[)"
     R"({"header":"sec-gpc","operation":"set","value":"1"}]},"condition":{"resourceTypes":[)"
     R"("main_frame","sub_frame","script","xmlhttprequest"]}}])";
-constexpr char kManifestVersion[] = "3";  // raised when Manifest() writes something else
+constexpr char kManifestVersion[] = "4";  // raised when Manifest() writes something else
 constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
 constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
+constexpr wchar_t kUrlSkipsFile[] = L"\\url-skips.txt";
 constexpr wchar_t kPopupsFile[] = L"\\popups.txt";
 constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
 constexpr wchar_t kSitesFile[] = L"\\sites.txt";
@@ -143,6 +146,27 @@ std::string Hash(std::string_view data) {
   return std::to_string(hash);
 }
 
+bool WriteStandIns(const std::wstring& dir) {
+  constexpr unsigned char kGif[] = {
+      0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0xff, 0xff, 0xff, 0x21, 0xf9, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2c, 0x00, 0x00,
+      0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3b};
+  constexpr unsigned char kFrame[] = {0xff, 0xfb, 0x90,
+                                      0xc4};  // MPEG 1 layer 3, 128 kb/s, 44.1 kHz
+  constexpr size_t kFrameBytes = 417;
+  std::string sound;
+  for (int i = 0; i < 4; ++i) {
+    std::string frame(reinterpret_cast<const char*>(kFrame), sizeof(kFrame));
+    frame.resize(kFrameBytes, '\0');
+    sound += frame;
+  }
+  const std::string_view gif(reinterpret_cast<const char*>(kGif), sizeof(kGif));
+  return EnsureDirectory(dir) && WriteCacheFile(dir + L"\\noop.js", "(() => {})();\n") &&
+         WriteCacheFile(dir + L"\\noop.txt", "\n") && WriteCacheFile(dir + L"\\noop.css", "\n") &&
+         WriteCacheFile(dir + L"\\noop.html", "<!doctype html><title></title>\n") &&
+         WriteCacheFile(dir + L"\\1x1.gif", gif) && WriteCacheFile(dir + L"\\noop.mp3", sound);
+}
+
 // One host per line.
 std::set<std::string, std::less<>> ReadHosts(const std::wstring& path) {
   std::set<std::string, std::less<>> hosts;
@@ -164,7 +188,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out = "3\n";  // raised when the same lists give other files
+  std::string out = "4\n";  // raised when the same lists give other files
   for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
   return out;
 }
@@ -223,6 +247,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
          WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
          WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
          WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
+         WriteFileAtomic(dir + kUrlSkipsFile, rules.UrlSkipIndex()) &&
          WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
          WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
@@ -254,6 +279,8 @@ std::string Blocker::Manifest() const {
   std::string out =
       "{\"manifest_version\":3,\"name\":\"Sill content blocking\",\"version\":\"1.0\","
       "\"permissions\":[\"declarativeNetRequest\"],\"host_permissions\":[\"<all_urls>\"],"
+      "\"web_accessible_resources\":[{\"resources\":[\"stand-ins/*\"],"
+      "\"matches\":[\"<all_urls>\"],\"use_dynamic_url\":true}],"
       "\"declarative_net_request\":{\"rule_resources\":["
       "{\"id\":\"lists\",\"enabled\":true,\"path\":\"rules.json\"},"
       "{\"id\":\"privacy\",\"enabled\":true,\"path\":\"privacy.json\"},"
@@ -333,6 +360,7 @@ void Blocker::Install() {
   const std::string generation = Generation();
   if (!profile7 || generation.empty() ||
       !WriteFileAtomic(extension_dir_ + L"\\manifest.json", Manifest()) ||
+      !WriteStandIns(extension_dir_ + L"\\stand-ins") ||
       !WriteFileAtomic(extension_dir_ + L"\\privacy.json", kPrivacyRules) ||
       !WriteFileAtomic(extension_dir_ + L"\\youtube.js", kYouTubeScript) ||
       !WriteFileAtomic(extension_dir_ + L"\\sites.json", AllowedSitesJson(allowed_sites_))) {
@@ -364,6 +392,12 @@ void Blocker::FinishInstall(const std::string& generation, bool ok) {
   }
   const auto waiting = std::exchange(waiting_, {});
   for (const auto& callback : waiting) callback();
+}
+
+std::wstring Blocker::SkipTarget(const std::wstring& url) const {
+  if (!enabled() || url.find(L'?') == std::wstring::npos || IsSiteAllowed(Host(url))) return {};
+  const MappedFile index(config_.dir + kUrlSkipsFile);
+  return FromUtf8(SkipTo(index.view(), ToUtf8(url)));
 }
 
 std::wstring Blocker::HideScript(std::wstring_view host) const {

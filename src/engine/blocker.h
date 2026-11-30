@@ -45,6 +45,9 @@ class Blocker {
   // The lists keep this page from opening windows there.
   bool IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const;
 
+  // Where a page that only leads to another one goes to, or empty.
+  std::wstring SkipTarget(const std::wstring& url) const;
+
   // A script that hides what the lists name on this host, or empty. For pages that start to load.
   std::wstring HideScript(std::wstring_view host) const;
 

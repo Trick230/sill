@@ -50,8 +50,8 @@ TEST(FilterNegatedTypesNeverReachPages) {
 }
 
 TEST(FilterExceptionsWin) {
-  CHECK(Has(Convert("@@||ads.example/ok^\n"), "\"priority\":2,\"action\":{\"type\":\"allow\"}"));
-  CHECK(Has(Convert("||ads.example/x$important\n"), "\"priority\":3"));
+  CHECK(Has(Convert("@@||ads.example/ok^\n"), "\"priority\":3,\"action\":{\"type\":\"allow\"}"));
+  CHECK(Has(Convert("||ads.example/x$important\n"), "\"priority\":4"));
   CHECK(Has(Convert("@@||site.example^$document\n"), "\"type\":\"allowAllRequests\""));
 }
 
@@ -64,7 +64,7 @@ TEST(FilterInitiators) {
 TEST(FilterSkipsWhatItCannotExpress) {
   FilterRules rules;
   rules.AddList(
-      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=noop.js\n"
+      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=google-ima.js\n"
       "/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
       "||\xC3\xA9.example^\n");
   CHECK(rules.rule_count() == 0);
@@ -202,4 +202,21 @@ TEST(FilterContentSecurityPolicy) {
   const std::string json = Convert("||a.example^$csp=script-src 'self' *.b.example\n");
   CHECK(Has(json, "\"operation\":\"append\",\"value\":\"script-src 'self' *.b.example\""));
   CHECK(Has(json, "\"resourceTypes\":[\"main_frame\",\"sub_frame\"]"));
+}
+
+TEST(FilterStandIns) {
+  const std::string json = Convert("||a.example/x.js$script,redirect=noopjs:10\n");
+  CHECK(Has(json,
+            "\"priority\":2,\"action\":{\"type\":\"redirect\",\"redirect\":"
+            "{\"extensionPath\":\"/stand-ins/noop.js\"}}"));
+  CHECK(Convert("||a.example/x$redirect=unknown.js\n@@||a.example/x$redirect=noopjs\n"
+                "||a.example^$document,redirect=noopjs\n") == "[]");
+}
+
+TEST(FilterUrlSkips) {
+  FilterRules rules;
+  rules.AddList(
+      "||a.example/out?*$urlskip=?u\n||a.example^$urlskip=?to +https\n"
+      "||b.example^$urlskip=?u -base64\n||c.example^$urlskip=?u,domain=x.example\n");
+  CHECK(rules.UrlSkipIndex() == "a.example\t/out?*\tu\t0\t^\tto\t1\n");
 }

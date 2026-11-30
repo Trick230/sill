@@ -280,6 +280,16 @@ void TabHost::OnViewIcon(TabId id, const std::string& png) {
   if (delegate_ && tab) delegate_->OnHostIcon(tab->url, png);
 }
 
+bool TabHost::OnViewNavigating(TabId id, const std::wstring& url) {
+  std::wstring target = blocker_.SkipTarget(url);
+  if (target.empty()) return false;
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, target = std::move(target)] {
+    if (alive.expired()) return;
+    if (TabView* view = ViewOf(id)) view->Navigate(target);
+  });
+  return true;
+}
+
 void TabHost::OnViewLoading(TabId id) {
   if (delegate_) delegate_->OnHostLoading(id, true);
 }

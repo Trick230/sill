@@ -7,6 +7,7 @@ add_library(sill_core STATIC
   core/session_codec.cpp
   core/tab_model.cpp
   core/url_input.cpp
+  core/url_skip.cpp
   core/utf.cpp)
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_core PUBLIC sill_options)

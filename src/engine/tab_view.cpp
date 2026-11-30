@@ -157,6 +157,13 @@ void TabView::SubscribePage() {
                       if (SUCCEEDED(args->get_RequestHeaders(headers.Out())) && headers) {
                         headers->Contains(L"Content-Type", &body);
                       }
+                      CoString url;
+                      if (!body && SUCCEEDED(args->get_Uri(url.Out()))) {
+                        if (delegate_->OnViewNavigating(id_, url.c_str())) {
+                          args->put_Cancel(TRUE);
+                          return;
+                        }
+                      }
                       has_request_body_ = body != FALSE;
                       capture_granted_ = false;
                       delegate_->OnViewLoading(id_);

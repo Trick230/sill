@@ -244,7 +244,8 @@ try {
     '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
     '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
     '/plain' = '<title>plain</title>plain'
-    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n##.sill-generic`n*`$removeparam=sill_track`n||127.0.0.1^`$popup`nlocalhost##.sill-site`n"
+    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n/stand-in.js`$script,redirect=noopjs`n||localhost^`$urlskip=?to_page`n##.sill-generic`n*`$removeparam=sill_track`n||127.0.0.1^`$popup`nlocalhost##.sill-site`n"
+    '/stand' = '<title>stand</title><script>window.r = "none"</script><script src=/stand-in.js onload="r = 1" onerror="r = 2"></script>'
     '/echo' = '<title>gpc {GPC} query {QUERY}</title>echo'
     '/banner/x' = 'x'
     '/banner/ok' = 'x'
@@ -305,6 +306,8 @@ try {
   $shown = { Invoke-Page $port "$url/ads" '["sill-generic", "sill-site", "kept"].map((c) => getComputedStyle(document.querySelector("." + c)).display).join(" ")' }
   [void](Invoke-Page $port "$url/ads" 'void (window.__f = fetch("/echo?keep=1&sill_track=2").then((r) => r.text()).then((s) => window.__echo = s))')
   Test-That 'tracking parameter is removed and the privacy signal sent' (Wait-For { (Invoke-Page $port "$url/ads" 'window.__echo || ""') -match 'gpc 1 query \?keep=1<' } 5) "($(Invoke-Page $port "$url/ads" '(window.__echo || "").slice(0, 60)'))"
+  [void](Invoke-Page $port "$url/ads" 'void (window.__s = new Promise((done) => { const s = document.createElement("script"); s.src = "/stand-in.js"; s.onload = () => window.__stand = "loaded"; s.onerror = () => window.__stand = "failed"; document.head.append(s) }))')
+  Test-That 'a blocked script is replaced by an empty one' (Wait-For { (Invoke-Page $port "$url/ads" 'window.__stand || ""') -eq 'loaded' } 5) "($(Invoke-Page $port "$url/ads" 'window.__stand'))"
   $tabs = Get-State Tabs
   [void](Invoke-Page $port "$url/ads" 'void window.open("http://127.0.0.1:" + location.port + "/plain")' $true)
   Start-Sleep -Seconds 1
