@@ -320,7 +320,6 @@ void TabHost::ApplyCorners() const {
     }
     HRGN region = nullptr;
     if (corners_ > 0) {
-      if (!IsWindowVisible(child)) continue;  // when its tab is shown
       const int width = static_cast<int>(bounds_.right - bounds_.left);
       const int height = static_cast<int>(bounds_.bottom - bounds_.top);
       region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * corners_, 2 * corners_);
