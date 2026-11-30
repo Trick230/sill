@@ -5,6 +5,27 @@
 #include <utility>
 
 namespace sill {
+
+// One filter of a list, parsed.
+struct Filter {
+  bool exception = false;
+  bool important = false;
+  bool match_case = false;
+  bool whole_document = false;
+  bool popup = false;
+  std::optional<std::string> remove_param;  // empty in an exception for all of them
+  std::optional<std::string> csp;           // likewise
+  std::optional<bool> third_party;
+  std::set<std::string> types;
+  std::set<std::string> excluded_types;
+  std::set<std::string> initiators;
+  std::set<std::string> excluded_initiators;
+  std::set<std::string> request_domains;
+  std::set<std::string> excluded_request_domains;
+  std::set<std::string> methods;
+  std::set<std::string> excluded_methods;
+};
+
 namespace {
 
 constexpr int kBlockPriority = 1;
@@ -36,22 +57,6 @@ constexpr TypeName kTypes[] = {
     {"websocket", "websocket"},
     {"ping", "ping"},
     {"other", "other"},
-};
-
-struct Filter {
-  bool exception = false;
-  bool important = false;
-  bool match_case = false;
-  bool whole_document = false;
-  std::optional<bool> third_party;
-  std::set<std::string> types;
-  std::set<std::string> excluded_types;
-  std::set<std::string> initiators;
-  std::set<std::string> excluded_initiators;
-  std::set<std::string> request_domains;
-  std::set<std::string> excluded_request_domains;
-  std::set<std::string> methods;
-  std::set<std::string> excluded_methods;
 };
 
 std::string_view Trim(std::string_view s) {
@@ -192,8 +197,28 @@ bool ParseOption(std::string_view option, Filter& filter) {
     return ParseRequestDomains(option.substr(10), filter.excluded_request_domains);
   }
   if (!negated && option.starts_with("method=")) return ParseMethods(option.substr(7), filter);
-  if (!negated && option == "popup") {
-    filter.types.emplace("popup");  // kept out of the rule, see ToTypes
+  if (!negated && option == "popup") return filter.popup = true;
+  if (!negated && option == "all") {
+    for (const TypeName& type : kTypes) filter.types.emplace(type.rule);
+    filter.types.emplace("main_frame");
+    return filter.popup = true;
+  }
+  if (!negated && (option == "removeparam" || option.starts_with("removeparam="))) {
+    const std::string_view name = option.substr(std::min(option.size(), size_t{12}));
+    const bool plain = std::ranges::all_of(name, [](char c) {
+      return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+             c == '_' || c == '-' || c == '.' || c == '%';
+    });
+    if (!plain || (name.empty() && !filter.exception)) return false;
+    filter.remove_param = name;
+    return true;
+  }
+  if (!negated && (option == "csp" || option.starts_with("csp="))) {
+    const std::string_view policy = option.substr(std::min(option.size(), size_t{4}));
+    const bool plain = std::ranges::all_of(
+        policy, [](char c) { return c >= ' ' && c < 0x7F && c != '"' && c != '\\'; });
+    if (!plain || (policy.empty() && !filter.exception)) return false;
+    filter.csp = policy;
     return true;
   }
   const auto type = std::ranges::find(kTypes, option, &TypeName::filter);
@@ -227,22 +252,48 @@ std::string Escape(std::string_view s) {
   return out;
 }
 
+// For a page, "domain=" names the page itself, while for the engine it is the page that led to it.
+// So the page becomes a filter of its own, on its address.
+std::vector<Filter> SplitPage(const Filter& filter) {
+  if (filter.exception || !filter.types.contains("main_frame") ||
+      (filter.initiators.empty() && filter.excluded_initiators.empty())) {
+    return {filter};
+  }
+  std::vector<Filter> parts;
+  Filter rest = filter;
+  rest.types.erase("main_frame");
+  if (!rest.types.empty()) parts.push_back(rest);
+  if (filter.request_domains.empty()) {
+    Filter page = filter;
+    page.types = {"main_frame"};
+    page.third_party.reset();
+    page.request_domains = filter.initiators;
+    page.excluded_request_domains.insert(filter.excluded_initiators.begin(),
+                                         filter.excluded_initiators.end());
+    page.initiators.clear();
+    page.excluded_initiators.clear();
+    parts.push_back(page);
+  }
+  return parts;
+}
+
 // Everything of a rule but its pattern: `{"priority":..,"action":..,"condition":{"k":..`.
 // The condition is left open, and starts with a harmless key so that commas are uniform.
 std::optional<std::string> RuleStart(const Filter& filter) {
   std::set<std::string> types = filter.types;
-  const bool only_popup = types.erase("popup") > 0 && types.empty();
-  if (only_popup) return std::nullopt;
-  if (filter.whole_document && (!filter.exception || !types.empty())) return std::nullopt;
+  if (filter.popup && types.empty() && !filter.whole_document) return std::nullopt;
+  const bool allow_page = filter.whole_document && filter.exception;
+  if (allow_page && !types.empty()) return std::nullopt;
+  if (filter.whole_document && !allow_page) types.emplace("main_frame");
 
   const int priority = filter.important   ? kImportantPriority
                        : filter.exception ? kAllowPriority
                                           : kBlockPriority;
   std::string out = "\"priority\":" + std::to_string(priority) + ",\"action\":{\"type\":\"";
-  out += filter.whole_document ? "allowAllRequests" : filter.exception ? "allow" : "block";
+  out += allow_page ? "allowAllRequests" : filter.exception ? "allow" : "block";
   out += "\"},\"condition\":{\"isUrlFilterCaseSensitive\":";
   out += filter.match_case ? "true" : "false";
-  if (filter.whole_document) types = {"main_frame", "sub_frame"};
+  if (allow_page) types = {"main_frame", "sub_frame"};
   if (!types.empty()) {
     AppendList(out, "resourceTypes", types);
   } else if (!filter.excluded_types.empty()) {
@@ -299,6 +350,13 @@ std::string Canonical(std::string_view line, bool& badfilter) {
     out += option;
   }
   return out;
+}
+
+// The host of "||host", whatever follows, or empty.
+std::string_view HostOf(std::string_view pattern) {
+  if (!pattern.starts_with("||")) return {};
+  const std::string_view host = pattern.substr(2, pattern.find_first_of("^/*", 2) - 2);
+  return IsRuleHost(host) ? host : std::string_view();
 }
 
 // The host of "||host^", or empty.
@@ -374,10 +432,69 @@ void FilterRules::AddFilter(std::string_view line) {
       }
     }
   }
+  if (filter.popup) {
+    const bool narrowed = filter.third_party == false || !filter.initiators.empty() ||
+                          !filter.excluded_initiators.empty() || !filter.request_domains.empty() ||
+                          !filter.excluded_request_domains.empty();
+    AddPopup(filter.exception, filter.third_party == true,
+             filter.exception ? HostOf(pattern)
+             : narrowed       ? std::string_view()
+                              : DomainOnly(pattern));
+  }
+  // What an option leaves out of those it adds.
+  const auto leave_out = [&filter] {
+    for (const std::string& type : filter.excluded_types) filter.types.erase(type);
+    filter.excluded_types.clear();
+    return !filter.types.empty();
+  };
+  if (filter.remove_param || filter.csp) {
+    const bool csp = filter.csp.has_value();
+    const std::string value = csp ? *filter.csp : *filter.remove_param;
+    if (filter.exception) {
+      // An exception rule would also let through what is blocked, so the host is left out instead.
+      Exceptions& exceptions = csp ? csp_exceptions_ : param_exceptions_;
+      const std::string_view host = HostOf(pattern);
+      if (!host.empty()) exceptions[value].emplace(host);
+      exceptions[value].insert(filter.request_domains.begin(), filter.request_domains.end());
+      if (pattern.empty() || pattern == "*") {
+        exceptions[value].insert(filter.initiators.begin(), filter.initiators.end());
+      }
+      if (exceptions[value].empty()) ++skipped_;
+      return;
+    }
+    if (filter.types.empty() && !filter.whole_document) {
+      filter.types = {"main_frame", "sub_frame"};
+      if (!csp) filter.types.emplace("xmlhttprequest");
+    }
+    if (filter.whole_document) filter.types.emplace("main_frame");
+    filter.whole_document = filter.popup = false;
+    if (!leave_out()) {
+      ++skipped_;
+      return;
+    }
+    for (const Filter& part : SplitPage(filter)) AddModifier(csp, value, pattern, RuleStart(part));
+    return;
+  }
+  if (filter.whole_document && !filter.exception) {
+    filter.types.emplace("main_frame");
+    filter.whole_document = false;
+  }
+  if (!filter.types.empty() && !leave_out()) {
+    ++skipped_;
+    return;
+  }
   const bool regex = pattern.size() > 1 && pattern.starts_with('/') && pattern.ends_with('/');
-  const auto start = RuleStart(filter);
   // One regular expression that the engine does not take makes it refuse every rule.
-  if (regex || !start || !IsPrintableAscii(pattern)) {
+  if (regex || !IsPrintableAscii(pattern)) {
+    ++skipped_;
+    return;
+  }
+  for (const Filter& part : SplitPage(filter)) AddRule(RuleStart(part), part, pattern);
+}
+
+void FilterRules::AddRule(const std::optional<std::string>& start, const Filter& filter,
+                          std::string_view pattern) {
+  if (!start) {
     ++skipped_;
     return;
   }
@@ -398,8 +515,41 @@ void FilterRules::AddFilter(std::string_view line) {
   rules_.push_back(std::move(rule));
 }
 
+void FilterRules::AddPopup(bool exception, bool third_party, std::string_view host) {
+  if (host.empty()) return;
+  if (exception) {
+    popup_exceptions_.emplace(host);
+  } else {
+    bool& only_third_party = popups_.try_emplace(std::string(host), third_party).first->second;
+    only_third_party &= third_party;
+  }
+}
+
+void FilterRules::AddModifier(bool csp, const std::string& value, std::string_view pattern,
+                              const std::optional<std::string>& start) {
+  while (pattern.starts_with('*')) pattern.remove_prefix(1);
+  while (pattern.ends_with('*')) pattern.remove_suffix(1);
+  const bool regex = pattern.size() > 1 && pattern.starts_with('/') && pattern.ends_with('/');
+  if (regex || !start || !IsPrintableAscii(pattern) || pattern.starts_with("||*")) {
+    ++skipped_;
+    return;
+  }
+  std::string condition = start->substr(start->find(",\"condition\""));
+  if (!pattern.empty()) condition += ",\"urlFilter\":\"" + Escape(pattern) + '"';
+  (csp ? policies_ : params_)[condition].insert(value);
+}
+
+std::string FilterRules::PopupIndex() const {
+  std::map<std::string, std::string_view> lines;
+  for (const auto& [host, third_party] : popups_) lines[host] = third_party ? "3" : "1";
+  for (const std::string& host : popup_exceptions_) lines[host] = "0";
+  std::string out;
+  for (const auto& [host, kind] : lines) (((out += host) += '\t') += kind) += '\n';
+  return out;
+}
+
 size_t FilterRules::rule_count() const {
-  size_t count = rules_.size();
+  size_t count = rules_.size() + params_.size() + policies_.size();
   for (const auto& [rule, domains] : domains_by_rule_) {
     count += domains.size() < kMinGroup ? domains.size() : 1;
   }
@@ -436,6 +586,39 @@ std::string FilterRules::ToJson() const {
       open(rule);
       out += ",\"urlFilter\":\"||" + domain + "^\"}}";
     }
+  }
+  const auto modifier = [&](const std::string& condition, const std::string& action,
+                            const std::set<std::string>& hosts) {
+    if (id == kMaxRules) return;
+    open("\"priority\":1,\"action\":" + action + condition);
+    if (condition.find("\"excludedRequestDomains\"") == std::string::npos) {
+      AppendList(out, "excludedRequestDomains", hosts);
+    }
+    out += "}}";
+  };
+  const auto hosts_of = [](const Exceptions& exceptions, const std::set<std::string>& values) {
+    std::set<std::string> hosts;
+    for (const auto& [value, names] : exceptions) {
+      if (value.empty() || values.contains(value)) hosts.insert(names.begin(), names.end());
+    }
+    return hosts;
+  };
+  for (const auto& [condition, names] : params_) {
+    std::string list;
+    AppendList(list, "removeParams", names);
+    modifier(condition,
+             "{\"type\":\"redirect\",\"redirect\":{\"transform\":{\"queryTransform\":{" +
+                 list.substr(1) + "}}}}",
+             hosts_of(param_exceptions_, names));
+  }
+  for (const auto& [condition, policies] : policies_) {
+    std::string all;
+    for (const std::string& policy : policies) all += (all.empty() ? "" : ", ") + policy;
+    modifier(condition,
+             "{\"type\":\"modifyHeaders\",\"responseHeaders\":[{\"header\":"
+             "\"content-security-policy\",\"operation\":\"append\",\"value\":\"" +
+                 all + "\"}]}",
+             hosts_of(csp_exceptions_, policies));
   }
   for (const std::string& rule : rules_) {
     if (id == kMaxRules) break;

@@ -35,9 +35,15 @@ class Blocker {
 
   // The engine runs: installs rules it does not have yet, and refreshes old lists.
   void OnViewCreated();
-  void OnEngineGone() { installing_ = false; }
+  void OnEngineGone() {
+    installing_ = false;
+    protected_ = false;
+  }
 
   bool IsSiteAllowed(std::wstring_view host) const;
+
+  // The lists keep this page from opening windows there.
+  bool IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const;
 
   // A script that hides what the lists name on this host, or empty. For pages that start to load.
   std::wstring HideScript(std::wstring_view host) const;
@@ -49,6 +55,7 @@ class Blocker {
   // The allowed entry that covers the host, which may be a parent domain.
   std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
   bool ListsAreOld() const;
+  void Protect();
   void StartUpdate();
   void Install();
   void FinishInstall(const std::string& generation, bool ok);
@@ -65,6 +72,7 @@ class Blocker {
   uint64_t last_attempt_ms_ = 0;
   bool updating_ = false;
   bool installing_ = false;
+  bool protected_ = false;  // the engine's own tracking prevention is set
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

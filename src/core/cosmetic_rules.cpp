@@ -105,8 +105,9 @@ std::string_view GenericHideHost(std::string_view line) {
   return IsRuleHost(host) ? host : std::string_view();
 }
 
-// The line of a host without the host, or empty.
-std::string_view FindSite(std::string_view index, std::string_view host) {
+}  // namespace
+
+std::string_view FindHost(std::string_view index, std::string_view host) {
   size_t low = 0;
   size_t high = index.size();
   while (low < high) {
@@ -125,8 +126,6 @@ std::string_view FindSite(std::string_view index, std::string_view host) {
   }
   return {};
 }
-
-}  // namespace
 
 void CosmeticRules::AddList(std::string_view text) {
   ForEachFilterLine(text, [this](std::string_view line) {
@@ -211,7 +210,7 @@ std::string SiteCss(std::string_view index, std::string_view host) {
   std::set<std::string_view> hide;
   std::set<std::string_view> leave;
   while (!host.empty()) {
-    std::string_view selectors = FindSite(index, host);
+    std::string_view selectors = FindHost(index, host);
     while (!selectors.empty()) {
       std::string_view selector = TakeUntil(selectors, '\t');
       if (selector.starts_with('-')) {

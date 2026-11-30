@@ -11,6 +11,7 @@
 #include "core/utf.h"
 #include "platform/file.h"
 #include "platform/http.h"
+#include "platform/mapped_file.h"
 
 namespace sill {
 namespace {
@@ -21,9 +22,15 @@ constexpr uint64_t kRetryMs = 60ull * 60 * 1000;
 constexpr size_t kMaxListBytes = 16 << 20;
 constexpr wchar_t kRulesHashFile[] = L"\\rules.txt";
 constexpr wchar_t kListsFile[] = L"\\lists.txt";
-constexpr char kManifestVersion[] = "2";  // raised when Manifest() writes something else
+// Global Privacy Control: asks sites not to sell or share what they learn.
+constexpr char kPrivacyRules[] =
+    R"([{"id":1,"priority":1,"action":{"type":"modifyHeaders","requestHeaders":[)"
+    R"({"header":"sec-gpc","operation":"set","value":"1"}]},"condition":{"resourceTypes":[)"
+    R"("main_frame","sub_frame","script","xmlhttprequest"]}}])";
+constexpr char kManifestVersion[] = "3";  // raised when Manifest() writes something else
 constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
 constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
+constexpr wchar_t kPopupsFile[] = L"\\popups.txt";
 constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
 constexpr wchar_t kSitesFile[] = L"\\sites.txt";
 
@@ -157,7 +164,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out = "2\n";  // raised when the same lists give other files
+  std::string out = "3\n";  // raised when the same lists give other files
   for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
   return out;
 }
@@ -216,6 +223,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
          WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
          WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
          WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
+         WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
          WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
          (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists)));
@@ -248,6 +256,7 @@ std::string Blocker::Manifest() const {
       "\"permissions\":[\"declarativeNetRequest\"],\"host_permissions\":[\"<all_urls>\"],"
       "\"declarative_net_request\":{\"rule_resources\":["
       "{\"id\":\"lists\",\"enabled\":true,\"path\":\"rules.json\"},"
+      "{\"id\":\"privacy\",\"enabled\":true,\"path\":\"privacy.json\"},"
       "{\"id\":\"sites\",\"enabled\":true,\"path\":\"sites.json\"}]},\"content_scripts\":["
       "{\"matches\":[\"*://*.youtube.com/*\",\"*://*.youtube-nocookie.com/*\"],"
       "\"js\":[\"youtube.js\"],\"world\":\"MAIN\",\"all_frames\":true,"
@@ -275,7 +284,21 @@ bool Blocker::ListsAreOld() const {
          ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists);
 }
 
+void Blocker::Protect() {
+  ICoreWebView2* view = any_view_();
+  if (protected_ || !view) return;
+  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
+  ComPtr<ICoreWebView2Profile> profile;
+  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
+  if (const auto profile3 = SILL_AS(profile, ICoreWebView2Profile3)) {
+    protected_ = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
+        enabled() ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
+                  : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
+  }
+}
+
 void Blocker::OnViewCreated() {
+  Protect();  // also back to the default, which the profile does not do by itself
   if (!enabled()) return;
   const std::string generation = Generation();
   if (!generation.empty() && generation != installed_) Install();
@@ -310,6 +333,7 @@ void Blocker::Install() {
   const std::string generation = Generation();
   if (!profile7 || generation.empty() ||
       !WriteFileAtomic(extension_dir_ + L"\\manifest.json", Manifest()) ||
+      !WriteFileAtomic(extension_dir_ + L"\\privacy.json", kPrivacyRules) ||
       !WriteFileAtomic(extension_dir_ + L"\\youtube.js", kYouTubeScript) ||
       !WriteFileAtomic(extension_dir_ + L"\\sites.json", AllowedSitesJson(allowed_sites_))) {
     return;
@@ -344,10 +368,31 @@ void Blocker::FinishInstall(const std::string& generation, bool ok) {
 
 std::wstring Blocker::HideScript(std::wstring_view host) const {
   if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
-  // Read for each page rather than kept: Windows caches the file, and Sill stays small.
-  const auto index = ReadWholeFile(config_.dir + kSiteIndexFile);
-  const std::string css = index ? SiteCss(*index, SiteOf(host)) : std::string();
+  const MappedFile index(config_.dir + kSiteIndexFile);
+  const std::string css = SiteCss(index.view(), SiteOf(host));
   return css.empty() ? std::wstring() : FromUtf8(StyleScript(css));
+}
+
+bool Blocker::IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const {
+  if (!enabled() || host.empty() || IsSiteAllowed(opener_host)) return false;
+  const MappedFile index(config_.dir + kPopupsFile);
+  std::string opener = SiteOf(opener_host);
+  if (opener.starts_with("www.")) opener.erase(0, 4);
+  const std::string name = SiteOf(host);
+  std::string_view rest = name;
+  while (!rest.empty()) {
+    const std::string_view line = FindHost(index.view(), rest);
+    if (!line.empty()) {
+      const std::string listed(rest);
+      const bool same_site =
+          opener == listed || opener.ends_with('.' + listed) || listed.ends_with('.' + opener);
+      return line == "1" || (line == "3" && !same_site);
+    }
+    const size_t dot = rest.find('.');
+    if (dot == std::string_view::npos) return false;
+    rest.remove_prefix(dot + 1);
+  }
+  return false;
 }
 
 bool Blocker::IsSiteAllowed(std::wstring_view host) const {

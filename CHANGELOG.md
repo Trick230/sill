@@ -19,6 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The page in front is suspended while the window is minimized.
 - The engine starts at the first typed character, so the first address opens sooner.
 - Ad elements are hidden, and YouTube ads removed.
+- Tracking parameters removed, listed popups kept closed, Global Privacy Control and strict tracking prevention.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
 

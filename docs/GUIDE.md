@@ -68,7 +68,10 @@ earliest. Nothing changes without EasyList.
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
 covers the subdomains too. Elements are hidden with style sheets: the filters for every site through the extension, on the page itself
 and not in its frames, and those for one site by Sill. Filters that need a script and those the engine
-cannot express exactly, such as regular expressions, are skipped. On YouTube a small script removes the
+cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
+lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not
+to sell or share data (Global Privacy Control). The tracking prevention of the engine is set to strict for the
+whole profile, so Ctrl+Shift+B does not change it. On YouTube a small script removes the
 ads from the data of the player.
 
 ## Discarding

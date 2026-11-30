@@ -315,11 +315,18 @@ void TabHost::OnViewLoaded(TabId id) {
   if (y > 0) it->second.view->ScrollTo(y);
 }
 
-void TabHost::OnViewNewWindow(TabId, ICoreWebView2NewWindowRequestedEventArgs* args) {
+void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) {
   BOOL user_initiated = FALSE;
   args->get_IsUserInitiated(&user_initiated);
   if (!user_initiated) {
     args->put_Handled(TRUE);  // unrequested popup
+    return;
+  }
+  CoString uri;
+  args->get_Uri(uri.Out());
+  const Tab* from = model_.Find(opener);
+  if (from && blocker_.IsPopupBlocked(Host(from->url), Host(uri.c_str()))) {
+    args->put_Handled(TRUE);
     return;
   }
   ComPtr<ICoreWebView2WindowFeatures> features;
@@ -330,8 +337,6 @@ void TabHost::OnViewNewWindow(TabId, ICoreWebView2NewWindowRequestedEventArgs* a
   const bool background = !sized && (middle || GetAsyncKeyState(VK_CONTROL) < 0);
   ComPtr<ICoreWebView2Deferral> deferral;
   if (FAILED(args->GetDeferral(deferral.Out()))) return;
-  CoString uri;
-  args->get_Uri(uri.Out());
   std::wstring url = uri.c_str();
   if (url.empty()) url = L"about:blank";
   // The new page must be handed to the opener, otherwise sign-in popups lose window.opener.

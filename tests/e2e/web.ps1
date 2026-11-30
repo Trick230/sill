@@ -14,7 +14,7 @@ function Start-WebServer([hashtable]$pages) {
       try { $context = $listener.GetContext() } catch { break }
       $body = $pages[$context.Request.Url.AbsolutePath]
       if ($null -eq $body) { $context.Response.StatusCode = 404; $body = '' }
-      $body = $body.Replace('{METHOD}', $context.Request.HttpMethod)
+      $body = $body.Replace('{METHOD}', $context.Request.HttpMethod).Replace('{GPC}', "$($context.Request.Headers['Sec-GPC'])").Replace('{QUERY}', $context.Request.Url.Query)
       $bytes = [Text.Encoding]::UTF8.GetBytes($body)
       $context.Response.ContentType = 'text/html; charset=utf-8'
       try { $context.Response.OutputStream.Write($bytes, 0, $bytes.Length); $context.Response.Close() } catch { }

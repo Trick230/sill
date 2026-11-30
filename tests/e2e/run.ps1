@@ -244,7 +244,8 @@ try {
     '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
     '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
     '/plain' = '<title>plain</title>plain'
-    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n##.sill-generic`nlocalhost##.sill-site`n"
+    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n##.sill-generic`n*`$removeparam=sill_track`n||127.0.0.1^`$popup`nlocalhost##.sill-site`n"
+    '/echo' = '<title>gpc {GPC} query {QUERY}</title>echo'
     '/banner/x' = 'x'
     '/banner/ok' = 'x'
     '/ads' = '<title>ads</title><link rel=icon href="data:image/png;base64,{ICON}"><p class=sill-generic>a<p class=sill-site>b<p class=kept>c<script>
@@ -302,6 +303,15 @@ try {
   [void](Invoke-Page $port "$url/ads" 'location.reload()')
   Test-That 'pattern and domain blocked, exception and rest pass' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
   $shown = { Invoke-Page $port "$url/ads" '["sill-generic", "sill-site", "kept"].map((c) => getComputedStyle(document.querySelector("." + c)).display).join(" ")' }
+  [void](Invoke-Page $port "$url/ads" 'void (window.__f = fetch("/echo?keep=1&sill_track=2").then((r) => r.text()).then((s) => window.__echo = s))')
+  Test-That 'tracking parameter is removed and the privacy signal sent' (Wait-For { (Invoke-Page $port "$url/ads" 'window.__echo || ""') -match 'gpc 1 query \?keep=1<' } 5) "($(Invoke-Page $port "$url/ads" '(window.__echo || "").slice(0, 60)'))"
+  $tabs = Get-State Tabs
+  [void](Invoke-Page $port "$url/ads" 'void window.open("http://127.0.0.1:" + location.port + "/plain")' $true)
+  Start-Sleep -Seconds 1
+  Test-That 'a window to a listed host stays closed' ((Get-State Tabs) -eq $tabs)
+  [void](Invoke-Page $port "$url/ads" 'void window.open("/plain")' $true)
+  Test-That 'and others open' (Wait-For { (Get-State Tabs) -eq $tabs + 1 } 5)
+  Send-Command $cmd.CloseTab
   Test-That 'elements are hidden, by the list and for the site' (Wait-For { (& $shown) -eq 'none none block' } 10) "($(& $shown))"
   Send-Command $cmd.ToggleBlocking
   Test-That 'blocking turns off for the site' (Wait-For { (& $ads) -eq 'banner 1 exception 1 domain 1 plain 1' } 10) "($(& $ads))"

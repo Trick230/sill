@@ -64,11 +64,11 @@ TEST(FilterInitiators) {
 TEST(FilterSkipsWhatItCannotExpress) {
   FilterRules rules;
   rules.AddList(
-      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp=x\n||a.example^$redirect=noop.js\n"
-      "||a.example^$document\n/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
+      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=noop.js\n"
+      "/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
       "||\xC3\xA9.example^\n");
   CHECK(rules.rule_count() == 0);
-  CHECK(rules.skipped() == 9);
+  CHECK(rules.skipped() == 8);
 }
 
 TEST(FilterIgnoresCommentsAndCosmetics) {
@@ -155,4 +155,51 @@ TEST(FilterConditionalLines) {
   CHECK(!Has(json, "firefox") && !Has(json, "/html") && !Has(json, "/both"));
   CHECK(Has(json, "/either") && !Has(json, "/neither"));
   CHECK(Has(json, "/other") && Has(json, "/chromium") && Has(json, "/desktop"));
+}
+
+TEST(FilterWholePages) {
+  CHECK(Has(Convert("||a.example^$document\n"), "\"resourceTypes\":[\"main_frame\"]"));
+  CHECK(Has(Convert("||a.example^$all\n"), "\"main_frame\""));
+}
+
+TEST(FilterDomainOfAPageIsThePage) {
+  const std::string json = Convert("$csp=child-src 'none',domain=a.example\n");
+  CHECK(Has(json, "\"resourceTypes\":[\"main_frame\"],\"requestDomains\":[\"a.example\"]"));
+  CHECK(Has(json, "\"resourceTypes\":[\"sub_frame\"],\"initiatorDomains\":[\"a.example\"]"));
+}
+
+TEST(FilterTypesLeftOut) {
+  CHECK(!Has(Convert("$removeparam=x,~xhr\n"), "xmlhttprequest"));
+  CHECK(!Has(Convert("||a.example^$all,~media\n"), "\"media\""));
+}
+
+TEST(FilterPopups) {
+  FilterRules rules;
+  rules.AddList(
+      "||a.example^$popup\n||b.example^$popup,third-party\n||c.example^$all\n"
+      "||d.example^$popup\n@@||d.example/x$popup,domain=y.example\n@@||z.a.example^$popup\n"
+      "||e.example^$popup,domain=x.example\n||f.example^$popup,1p\n");
+  CHECK(rules.PopupIndex() ==
+        "a.example\t1\nb.example\t3\nc.example\t1\nd.example\t0\nz.a.example\t0\n");
+}
+
+TEST(FilterRemovedParameters) {
+  const std::string json = Convert("$removeparam=utm_source\n*$removeparam=utm_medium\n");
+  CHECK(Has(json, "\"removeParams\":[\"utm_medium\",\"utm_source\"]"));
+  CHECK(Has(json, "\"resourceTypes\":[\"main_frame\",\"sub_frame\",\"xmlhttprequest\"]"));
+  CHECK(Has(Convert("||a.example^$removeparam=x\n"), "\"urlFilter\":\"||a.example^\""));
+  CHECK(Convert("$removeparam=/x/\n$removeparam\n$removeparam=~x\n") == "[]");
+}
+
+TEST(FilterParameterExceptions) {
+  const std::string json =
+      Convert("$removeparam=x\n@@||a.example^$removeparam=x\n@@||b.example/p$removeparam\n");
+  CHECK(Has(json, "\"excludedRequestDomains\":[\"a.example\",\"b.example\"]"));
+  CHECK(!Has(json, "\"allow\""));
+}
+
+TEST(FilterContentSecurityPolicy) {
+  const std::string json = Convert("||a.example^$csp=script-src 'self' *.b.example\n");
+  CHECK(Has(json, "\"operation\":\"append\",\"value\":\"script-src 'self' *.b.example\""));
+  CHECK(Has(json, "\"resourceTypes\":[\"main_frame\",\"sub_frame\"]"));
 }

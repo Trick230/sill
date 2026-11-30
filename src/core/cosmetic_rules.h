@@ -36,6 +36,9 @@ class CosmeticRules {
   size_t skipped_ = 0;
 };
 
+// The rest of the line of a host in an index of sorted lines, or empty.
+std::string_view FindHost(std::string_view index, std::string_view host);
+
 // The sheet for a host: its filters and those of its parent domains. Empty when there are none.
 std::string SiteCss(std::string_view index, std::string_view host);
 
