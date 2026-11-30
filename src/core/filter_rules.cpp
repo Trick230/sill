@@ -489,9 +489,27 @@ void FilterRules::AddFilter(std::string_view line) {
   }
   if (!filter.url_parameter.empty()) {
     const bool narrowed = filter.third_party || !filter.initiators.empty() ||
-                          !filter.excluded_initiators.empty() || !filter.request_domains.empty();
+                          !filter.excluded_initiators.empty() || !filter.request_domains.empty() ||
+                          !filter.excluded_request_domains.empty() || !filter.methods.empty() ||
+                          !filter.excluded_methods.empty() || filter.match_case;
     AddUrlSkip(pattern, filter.url_parameter, filter.add_https, narrowed);
     return;
+  }
+  if (!filter.stand_in.empty()) {
+    // For what it can stand in for only. A socket would be let through.
+    constexpr std::pair<std::string_view, std::string_view> kKinds[] = {
+        {".js", "script"}, {".css", "stylesheet"}, {".html", "sub_frame"},
+        {".gif", "image"}, {".mp3", "media"},      {".txt", "xmlhttprequest"}};
+    if (filter.types.empty()) {
+      for (const auto& [suffix, type] : kKinds) {
+        if (filter.stand_in.ends_with(suffix)) filter.types.emplace(type);
+      }
+    }
+    filter.types.erase("websocket");
+    if (filter.types.empty()) {
+      ++skipped_;
+      return;
+    }
   }
   // A page is never replaced.
   if (!filter.stand_in.empty() && (filter.whole_document || filter.types.contains("main_frame"))) {

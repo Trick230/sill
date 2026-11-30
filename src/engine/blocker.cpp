@@ -29,7 +29,7 @@ constexpr char kPrivacyRules[] =
     R"([{"id":1,"priority":1,"action":{"type":"modifyHeaders","requestHeaders":[)"
     R"({"header":"sec-gpc","operation":"set","value":"1"}]},"condition":{"resourceTypes":[)"
     R"("main_frame","sub_frame","script","xmlhttprequest"]}}])";
-constexpr char kManifestVersion[] = "4";  // raised when Manifest() writes something else
+constexpr char kManifestVersion[] = "5";  // raised when Manifest() writes something else
 constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
 constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
 constexpr wchar_t kUrlSkipsFile[] = L"\\url-skips.txt";
@@ -146,6 +146,11 @@ std::string Hash(std::string_view data) {
   return std::to_string(hash);
 }
 
+// Leaves alone what is there: the engine may be reading it.
+bool EnsureFile(const std::wstring& path, std::string_view data) {
+  return ReadWholeFile(path) == std::string(data) || WriteCacheFile(path, data);
+}
+
 bool WriteStandIns(const std::wstring& dir) {
   constexpr unsigned char kGif[] = {
       0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00,
@@ -161,10 +166,10 @@ bool WriteStandIns(const std::wstring& dir) {
     sound += frame;
   }
   const std::string_view gif(reinterpret_cast<const char*>(kGif), sizeof(kGif));
-  return EnsureDirectory(dir) && WriteCacheFile(dir + L"\\noop.js", "(() => {})();\n") &&
-         WriteCacheFile(dir + L"\\noop.txt", "\n") && WriteCacheFile(dir + L"\\noop.css", "\n") &&
-         WriteCacheFile(dir + L"\\noop.html", "<!doctype html><title></title>\n") &&
-         WriteCacheFile(dir + L"\\1x1.gif", gif) && WriteCacheFile(dir + L"\\noop.mp3", sound);
+  return EnsureDirectory(dir) && EnsureFile(dir + L"\\noop.js", "(() => {})();\n") &&
+         EnsureFile(dir + L"\\noop.txt", "\n") && EnsureFile(dir + L"\\noop.css", "\n") &&
+         EnsureFile(dir + L"\\noop.html", "<!doctype html><title></title>\n") &&
+         EnsureFile(dir + L"\\1x1.gif", gif) && EnsureFile(dir + L"\\noop.mp3", sound);
 }
 
 // One host per line.
@@ -188,7 +193,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out = "4\n";  // raised when the same lists give other files
+  std::string out = "5\n";  // raised when the same lists give other files
   for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
   return out;
 }

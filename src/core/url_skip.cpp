@@ -1,5 +1,6 @@
 #include "core/url_skip.h"
 
+#include <algorithm>
 #include <cctype>
 
 #include "core/cosmetic_rules.h"
@@ -57,7 +58,9 @@ std::string_view HostPart(std::string_view url) {
   const size_t scheme = url.find("://");
   if (scheme == std::string_view::npos) return {};
   const std::string_view rest = url.substr(scheme + 3);
-  return rest.substr(0, rest.find_first_of("/?#:@"));
+  const std::string_view authority = rest.substr(0, rest.find_first_of("/?#"));
+  if (authority.find('@') != std::string_view::npos) return {};  // a name in front of the host
+  return authority.substr(0, authority.find(':'));
 }
 
 }  // namespace
@@ -88,6 +91,7 @@ bool MatchesPattern(std::string_view pattern, std::string_view text) {
 std::string SkipTo(std::string_view index, std::string_view url) {
   if (!url.starts_with("http://") && !url.starts_with("https://")) return {};
   const std::string_view host = HostPart(url);
+  if (host.empty()) return {};
   const std::string_view rest = url.substr(url.find("://") + 3 + host.size());
   std::string_view name = host;
   while (!name.empty()) {
@@ -99,11 +103,18 @@ std::string SkipTo(std::string_view index, std::string_view url) {
       if (!MatchesPattern(pattern, rest)) continue;
       std::string target = Parameter(url, parameter);
       const bool has_scheme = target.starts_with("http://") || target.starts_with("https://");
-      if (!has_scheme && add_https) target = "https://" + target;
-      const bool clean = target.find_first_of(" \t\r\n\\\"<>") == std::string::npos;
+      if (add_https) {
+        if (target.starts_with("http://")) target.erase(0, 7);
+        if (!target.starts_with("https://")) target = "https://" + target;
+      }
+      const bool clean = std::ranges::all_of(target, [](char c) {
+        return c > ' ' && c < 0x7F && c != '"' && c != '\\' && c != '<' && c != '>';
+      });
       const std::string_view to = HostPart(target);
-      if (clean && (has_scheme || add_https) && IsRuleHost(to) &&
-          to.find('.') != std::string_view::npos && to != host) {
+      // Not an address inside the local network, which a number may be.
+      const bool named = IsRuleHost(to) && to.find('.') != std::string_view::npos &&
+                         std::isalpha(static_cast<unsigned char>(to.back())) != 0;
+      if (clean && named && (has_scheme || add_https) && to != host) {
         return target;
       }
     }

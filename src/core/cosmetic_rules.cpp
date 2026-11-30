@@ -85,7 +85,9 @@ bool IsIndexed(std::string_view selector) {
   char quote = 0;
   for (size_t i = 0; i < selector.size(); ++i) {
     const char c = selector[i];
-    if (quote != 0) {
+    if (c == '\\') {
+      ++i;
+    } else if (quote != 0) {
       if (c == quote) quote = 0;
     } else if (c == '"' || c == '\'') {
       quote = c;
@@ -94,7 +96,8 @@ bool IsIndexed(std::string_view selector) {
     } else if (c == ')' || c == ']') {
       --depth;
     } else if (depth == 0) {
-      if (c == ' ' || c == '>' || c == '+' || c == '~' || c == ',') {
+      if (c == ',') return false;  // several selectors, of which only the last would be looked at
+      if (c == ' ' || c == '>' || c == '+' || c == '~') {
         last.clear();
       } else {
         last += c;

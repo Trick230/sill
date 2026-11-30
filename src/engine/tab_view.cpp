@@ -158,7 +158,9 @@ void TabView::SubscribePage() {
                         headers->Contains(L"Content-Type", &body);
                       }
                       CoString url;
-                      if (!body && SUCCEEDED(args->get_Uri(url.Out()))) {
+                      BOOL redirected = FALSE;
+                      args->get_IsRedirected(&redirected);  // two sites could send it in circles
+                      if (!body && !redirected && SUCCEEDED(args->get_Uri(url.Out()))) {
                         if (delegate_->OnViewNavigating(id_, url.c_str())) {
                           args->put_Cancel(TRUE);
                           return;

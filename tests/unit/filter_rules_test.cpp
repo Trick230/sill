@@ -209,6 +209,8 @@ TEST(FilterStandIns) {
   CHECK(Has(json,
             "\"priority\":2,\"action\":{\"type\":\"redirect\",\"redirect\":"
             "{\"extensionPath\":\"/stand-ins/noop.js\"}}"));
+  CHECK(Has(Convert("||a.example/x.js$redirect=noopjs\n"), "\"resourceTypes\":[\"script\"]"));
+  CHECK(Convert("||a.example/x$websocket,redirect=noopjs\n") == "[]");
   CHECK(Convert("||a.example/x$redirect=unknown.js\n@@||a.example/x$redirect=noopjs\n"
                 "||a.example^$document,redirect=noopjs\n") == "[]");
 }

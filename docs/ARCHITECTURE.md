@@ -38,7 +38,9 @@ grouped, so tens of thousands of them fit in a few rules. Regular expressions ar
 engine does not take makes it refuse every rule. A rule with no pattern is tried on every request, so
 only large groups of domains are one. `CosmeticRules` writes one sheet for every page, loaded by the
 extension, and an index by host that `Blocker` searches when a document starts. In every frame that sheet
-made a page with 12 of them 46 ms slower to load, so it stays on the page itself. `Blocker` writes them as an extension with no
+made a page with 12 of them 46 ms slower to load, so it stays on the page itself. Filters for every
+site that test the class of an ancestor, or that name no class, id or tag, are left out of it: they made each
+style change 46 ms and the first paint 48 ms slower on a large page. `Blocker` writes them as an extension with no
 script and installs it in the engine profile, which keeps it across restarts. Matching in the engine was
 faster than answering `WebResourceRequested` in Sill (103 against 131 to 133 ms for a page with 400
 scripts, 100 of them blocked; 150 ms with no blocking) and also covers frames.

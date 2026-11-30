@@ -71,7 +71,9 @@ and not in its frames, and those for one site by Sill. Filters that need a scrip
 cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
 lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not
 to sell or share data (Global Privacy Control). The tracking prevention of the engine is set to strict for the
-whole profile, so Ctrl+Shift+B does not change it. On YouTube a small script removes the
+whole profile, so Ctrl+Shift+B does not change it. Some blocked scripts, images and
+sounds are replaced by empty ones, so that pages do not break, and links that only lead to another site go
+there directly. On YouTube a small script removes the
 ads from the data of the player.
 
 ## Discarding

@@ -31,4 +31,10 @@ TEST(UrlSkipRefusesOtherTargets) {
   CHECK(SkipTo(index, "https://a.example/?u=https://u%40b.example/").empty());
   CHECK(SkipTo(index, "https://a.example/?u=https://b.example/%0d%0ax").empty());
   CHECK(SkipTo(index, "https://a.example/?u=https://localhost/").empty());
+  CHECK(SkipTo(index, "https://a.example/?u=http://192.168.1.1/").empty());
+  CHECK(SkipTo(index, "https://a.example/?u=https://b.example@c.example/").empty());
+  CHECK(SkipTo(index, "https://a.example@c.example/?u=https://b.example/").empty());
+  CHECK(SkipTo(index, "https://a.example/?u=https://b.example/%22+x").empty());
+  CHECK(SkipTo("a.example\t*\tu\t1\n", "https://a.example/?u=http://b.example/") ==
+        "https://b.example/");
 }

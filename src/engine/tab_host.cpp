@@ -285,7 +285,9 @@ bool TabHost::OnViewNavigating(TabId id, const std::wstring& url) {
   if (target.empty()) return false;
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, target = std::move(target)] {
     if (alive.expired()) return;
-    if (TabView* view = ViewOf(id)) view->Navigate(target);
+    // By the page and not by Sill: a navigation of the browser would be trusted with the cookies
+    // that a site keeps from others. SkipTo leaves nothing in the target that ends the string.
+    if (TabView* view = ViewOf(id)) view->Run(L"location.href=\"" + target + L"\"");
   });
   return true;
 }
