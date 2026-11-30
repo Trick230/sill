@@ -413,7 +413,7 @@ try {
   [void](Invoke-Page $port "$url/plain" $save $true)
   Test-That 'a download goes to the chosen folder, beside one of the same name' (Wait-For { Test-Path "$work\dl\got (2).txt" } 10)
   Test-That 'which is not touched' ([IO.File]::ReadAllText("$work\dl\got.txt") -eq 'there before')
-  Test-That 'and is in the list, done' (Wait-For { @((Get-Content "$data\downloads.txt") | Where-Object { $_ -match "^\d+`t2`t" }).Count -eq 1 } 5)
+  Test-That 'and is in the list, done' (Wait-For { try { @((Get-Content "$data\downloads.txt" -ErrorAction Stop) | Where-Object { $_ -match "^\d+`t2`t" }).Count -eq 1 } catch { $false } } 5)
   [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => location.href = "http://localhost:1/none", 50)'); Start-Sleep -Seconds 4
   Send-Command $cmd.NewTab
   Start-Sleep -Milliseconds 500
