@@ -1,4 +1,4 @@
-// The tab column: window buttons, address row, tabs. Drawn by the main window; not a window itself.
+// The tab column: window buttons, address, tabs. Drawn by the main window; not a window itself.
 #pragma once
 
 #include <windows.h>
@@ -7,6 +7,7 @@
 #include <string>
 
 #include "core/tab_model.h"
+#include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -32,7 +33,7 @@ struct SidebarHit {
 
 class Sidebar {
  public:
-  explicit Sidebar(const TabModel& model) : model_(model) {}
+  Sidebar(const TabModel& model, IconCache& icons) : model_(model), icons_(icons) {}
 
   // Text shown after the address, such as a note that blocking is off.
   void SetAddressNote(std::function<std::wstring(const Tab&)> note) { note_ = std::move(note); }
@@ -46,6 +47,11 @@ class Sidebar {
   bool Scroll(int wheel_delta);   // true when a repaint is needed
   void RevealActive();
 
+  // While a tab is dragged its row follows the pointer.
+  int RowTop(TabId id) const;
+  void SetDrag(TabId id, int row_top);  // kNoTab ends it
+  size_t DropIndex() const;             // where the dragged row would land
+
  private:
   RECT AddressRect() const;
   RECT NewTabRect() const;
@@ -55,15 +61,22 @@ class Sidebar {
   RECT CaptionButtonRect(int from_right) const;
   int RowPitch() const;
   int MaxScroll() const;
+  float Radius() const { return static_cast<float>(Scale(metrics::kRadius, dpi_)); }
+  bool ActiveIsBlank() const;
   void PaintCaption(Painter& painter, const Theme& theme, bool maximized) const;
-  void PaintRow(Painter& painter, const Theme& theme, size_t index) const;
+  void PaintAddress(Painter& painter, const Theme& theme) const;
+  void PaintRow(Painter& painter, const Theme& theme, size_t index, const RECT& row) const;
+  void PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect) const;
 
   const TabModel& model_;
+  IconCache& icons_;
   std::function<std::wstring(const Tab&)> note_;
   UINT dpi_ = 96;
   int height_ = 0;
   int scroll_ = 0;
   SidebarHit hover_;
+  TabId drag_ = kNoTab;
+  int drag_top_ = 0;
 };
 
 }  // namespace sill

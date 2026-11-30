@@ -1,7 +1,7 @@
 # Guide
 
 ## Window
-- The column holds the window buttons, the address, the new-tab row and the tabs. Drag its top to move
+- The column holds the new-tab and window buttons, the address and the tabs. Drag a tab to move it. Drag its top to move
   the window; scroll it with the wheel.
 - Click the address, or press Ctrl+L, to edit it. Enter opens it, Esc closes the field.
 - Text without spaces that looks like an address is opened; anything else is searched on Google.
@@ -36,8 +36,10 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
-`%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, `Blocker`
-with the filter rules and the sites where blocking is off, and `WebView2` with cookies and site data. A session that cannot be read is kept as `session.txt.unreadable`.
+`%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, `Icons`
+with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+with cookies and site data. A session that cannot be read is kept as `session.txt.unreadable`. Icons
+not refreshed for 60 days are removed.
 
 Sign-ins may not survive moving the profile to another PC, because the engine encrypts cookies for the
 Windows account.

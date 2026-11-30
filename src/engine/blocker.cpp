@@ -53,20 +53,6 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 // Rules know hosts, not ports.
 std::string SiteOf(std::wstring_view host) { return ToUtf8(host.substr(0, host.find(L':'))); }
 
-// Milliseconds since the file was written, or nothing when it does not exist.
-std::optional<uint64_t> AgeOf(const std::wstring& path) {
-  WIN32_FILE_ATTRIBUTE_DATA data;
-  if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) return std::nullopt;
-  FILETIME now_time;
-  GetSystemTimeAsFileTime(&now_time);
-  const auto ticks = [](FILETIME t) {
-    return (static_cast<uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime;
-  };
-  const uint64_t now = ticks(now_time);
-  const uint64_t written = ticks(data.ftLastWriteTime);
-  return now > written ? (now - written) / 10'000 : 0;
-}
-
 // Worker thread. Either every list is read and the rules are replaced, or nothing changes.
 bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir,
                  const std::wstring& extension_dir) {
@@ -109,7 +95,7 @@ std::string Blocker::Generation() const {
 }
 
 bool Blocker::ListsAreOld() const {
-  const auto age = AgeOf(config_.dir + kRulesHashFile);
+  const auto age = FileAgeMs(config_.dir + kRulesHashFile);
   return !age || *age > kMaxAgeMs;
 }
 

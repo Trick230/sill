@@ -7,13 +7,14 @@
 #include <d2d1.h>
 #include <dwrite.h>
 
+#include <cstdint>
 #include <string_view>
 
 #include "engine/com.h"
 
 namespace sill {
 
-enum class TextStyle { kBody, kSmall, kIcon, kMessage };
+enum class TextStyle { kBody, kTile, kIcon, kMessage };
 enum class TextAlign { kLeft, kCenter };
 
 class Painter {
@@ -27,6 +28,8 @@ class Painter {
   void Fill(const RECT& rect, COLORREF color);
   void FillRound(const RECT& rect, float radius, COLORREF color);
   void StrokeRound(const RECT& rect, float radius, COLORREF color);
+  // Premultiplied BGRA, `size` pixels wide and high.
+  void Image(const uint32_t* pixels, int size, const RECT& rect);
   void Text(std::wstring_view text, const RECT& rect, TextStyle style, COLORREF color,
             TextAlign align);
 

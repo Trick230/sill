@@ -74,6 +74,23 @@ TEST(CloseLastOpensBlank) {
   CHECK(!model.ReopenClosed());
 }
 
+TEST(MoveKeepsTheActiveTab) {
+  TabModel model(FixedClock);
+  model.Restore({}, 0);
+  const TabId first = model.active_id();
+  const TabId c = model.Add(L"c", false);
+  const TabId b = model.Add(L"b", false);
+  model.Move(first, 2);
+  CHECK(model.tabs()[0].id == b && model.tabs()[1].id == c && model.tabs()[2].id == first);
+  CHECK(model.active_id() == first);
+  model.Move(c, 0);
+  CHECK(model.tabs()[0].id == c && model.tabs()[1].id == b);
+  CHECK(model.active_id() == first);
+  model.Move(c, 9);
+  model.Move(kNoTab, 0);
+  CHECK(model.tabs()[0].id == c);
+}
+
 TEST(SelectOffsetWraps) {
   TabModel model(FixedClock);
   model.Restore({}, 0);

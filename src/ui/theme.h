@@ -12,6 +12,7 @@ struct Theme {
   COLORREF hover = 0;
   COLORREF selected = 0;
   COLORREF border = 0;
+  COLORREF divider = 0;  // between the column and the page
   COLORREF text = 0;
   COLORREF text_muted = 0;
 

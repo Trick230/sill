@@ -31,7 +31,7 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
                  return nullptr;
                }) {}
 
-TabHost::~TabHost() = default;
+TabHost::~TabHost() { RemoveAllPages(); }
 
 void TabHost::Navigate(TabId id, std::wstring url) {
   model_.SetTitle(id, {});
@@ -50,13 +50,13 @@ void TabHost::Navigate(TabId id, std::wstring url) {
 void TabHost::ReloadStopped() {
   const auto it = pages_.find(model_.active_id());
   if (it == pages_.end() || !(it->second.stopped || it->second.failed)) return;
-  pages_.erase(it);
+  RemovePage(it->first);
   EnsureLive(model_.active_id());
 }
 
 void TabHost::CloseAll() {
   delegate_ = nullptr;
-  pages_.clear();
+  RemoveAllPages();
 }
 
 void TabHost::ToggleBlocking() {
@@ -187,12 +187,17 @@ void TabHost::OnActiveTabChanged(TabId previous, TabId current) {
   }
 }
 
-void TabHost::OnTabClosing(TabId id) { pages_.erase(id); }
+void TabHost::OnTabClosing(TabId id) { RemovePage(id); }
 
 void TabHost::OnViewTitle(TabId id, std::wstring title) { model_.SetTitle(id, std::move(title)); }
 
 void TabHost::OnViewUrl(TabId id, std::wstring url) {
   if (!url.empty() && url != L"about:blank") model_.SetUrl(id, std::move(url));
+}
+
+void TabHost::OnViewIcon(TabId id, const std::string& png) {
+  const Tab* tab = model_.Find(id);
+  if (delegate_ && tab) delegate_->OnHostIcon(tab->url, png);
 }
 
 void TabHost::OnViewLoaded(TabId id) {
@@ -248,11 +253,11 @@ void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
     if (alive.expired()) return;
     const TabId active = model_.active_id();
     if (whole_browser) {
-      pages_.clear();
+      RemoveAllPages();
       environment_.Reset();
       blocker_.OnEngineGone();
       pages_[active].stopped = true;
-    } else if (pages_.erase(id) > 0 && id == active) {
+    } else if (RemovePage(id) && id == active) {
       pages_[active].stopped = true;
     }
     if (delegate_) {
@@ -321,7 +326,7 @@ void TabHost::FinishDiscard(TabId id, ProbeResult result) {
     return;
   }
   model_.SetScroll(id, result.scroll_y);
-  pages_.erase(it);
+  RemovePage(it->first);
 }
 
 PageStatus TabHost::ActiveStatus() const {
@@ -349,5 +354,9 @@ TabView* TabHost::ViewOf(TabId id) const {
   const auto it = pages_.find(id);
   return it == pages_.end() ? nullptr : it->second.view.get();
 }
+
+bool TabHost::RemovePage(TabId id) { return !pages_.extract(id).empty(); }
+
+void TabHost::RemoveAllPages() { const std::map<TabId, Page> closing = std::exchange(pages_, {}); }
 
 }  // namespace sill

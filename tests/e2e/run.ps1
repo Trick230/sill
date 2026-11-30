@@ -16,6 +16,9 @@ public static class Native {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out Rect r);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Point p);
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
+  public struct Point { public int X, Y; }
   public struct Rect { public int L, T, R, B; }
 }
 '@
@@ -74,6 +77,25 @@ function New-Page([string]$name, [string]$body) {
   [IO.File]::WriteAllText($path, "<!doctype html><title>$name</title><body>$body</body>")
   return ([Uri]$path).AbsoluteUri
 }
+# Client coordinates in device-independent pixels.
+function Get-ClientColor([int]$x, [int]$y) {
+  $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
+  $p = New-Object Native+Point; [void][Native]::ClientToScreen($hwnd, [ref]$p)
+  $dpi = [Native]::GetDpiForWindow($hwnd)
+  $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $g = [Drawing.Graphics]::FromImage($bitmap); $dc = $g.GetHdc()
+  [void][Native]::PrintWindow($hwnd, $dc, 2); $g.ReleaseHdc($dc)
+  $color = $bitmap.GetPixel(($p.X - $r.L) + [int]($x * $dpi / 96), ($p.Y - $r.T) + [int]($y * $dpi / 96))
+  $g.Dispose(); $bitmap.Dispose()
+  return $color.ToArgb() -band 0xFFFFFF
+}
+function Send-Mouse([int]$message, [int]$x, [int]$y, [int]$buttons = 0) {
+  $dpi = [Native]::GetDpiForWindow($hwnd)
+  $position = ([int]($y * $dpi / 96) -shl 16) -bor [int]($x * $dpi / 96)
+  [void][Native]::SendMessageW($hwnd, $message, [IntPtr]$buttons, [IntPtr]$position)
+}
+# Middle of a tab row, see ui\sidebar.cpp.
+function Get-RowY([int]$index) { 82 + 36 * $index + 17 }
 function Get-PageColor {
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
   $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -147,6 +169,15 @@ try {
   Test-That 'scroll kept across two discards' ($saved -match "0`t1200`t[^`t]*tall")
 
   'tabs and field'
+  Send-Mouse 0x201 80 (Get-RowY 0) 1
+  foreach ($step in 1..8) { Send-Mouse 0x200 80 ((Get-RowY 0) + 9 * $step) 1 }
+  Save-Shot 'drag'
+  Send-Mouse 0x202 80 (Get-RowY 2)
+  Test-That 'dragging moves a tab' ((Get-State Active) -eq 2) "(index $(Get-State Active))"
+  Send-Mouse 0x201 80 (Get-RowY 3) 1
+  Send-Mouse 0x200 80 ((Get-RowY 3) + 3) 1
+  Send-Mouse 0x202 80 ((Get-RowY 3) + 3)
+  Test-That 'a small move is only a click' ((Get-State Active) -eq 3)
   Send-Command $cmd.NewTab
   Test-That 'new tab opens the field' ((Get-State Tabs) -eq 5 -and (Get-State Field) -eq 1)
   Send-Command $cmd.NewTab
@@ -180,7 +211,10 @@ try {
   'pages that must not be lost'
   Test-That 'clean exit' (Stop-Sill)
   [void](Wait-For { (Get-Engine).Count -eq 0 })
-  $server = Start-WebServer @{
+  $red = New-Object Drawing.Bitmap 32, 32
+  $g = [Drawing.Graphics]::FromImage($red); $g.Clear([Drawing.Color]::FromArgb(255, 0, 0)); $g.Dispose()
+  $png = New-Object IO.MemoryStream; $red.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+  $pages = @{
     '/form'  = '<title>form</title><form method=post action=/answer><input name=a value=1></form>'
     '/answer' = '<title>answer {METHOD}</title>answer'
     '/sound' = '<title>sound</title>sound'
@@ -192,12 +226,14 @@ try {
     '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n"
     '/banner/x' = 'x'
     '/banner/ok' = 'x'
-    '/ads' = '<title>ads</title><script>
+    '/ads' = '<title>ads</title><link rel=icon href="data:image/png;base64,{ICON}"><script>
       const get = (u) => fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => 1, () => 0);
       (async () => document.title = "banner " + await get("/banner/x") + " exception " + await get("/banner/ok") +
         " domain " + await get("http://ads.test:" + location.port + "/x") + " plain " + await get("/plain"))();
       </script>'
   }
+  $pages['/ads'] = $pages['/ads'].Replace('{ICON}', [Convert]::ToBase64String($png.ToArray()))
+  $server = Start-WebServer $pages
   $url = $server.Url
   $port = Get-Random -Minimum 20000 -Maximum 40000
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
@@ -249,11 +285,13 @@ try {
   Save-Shot 'ads-allowed'
   Send-Command $cmd.ToggleBlocking
   Test-That 'and on again' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
+  Test-That 'site icon in the tab' (Wait-For { (Get-ClientColor 25 (Get-RowY 0)) -eq 0xFF0000 } 10)
   $workers = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.url -match '^chrome-extension' })
   Test-That 'no extension process' ($workers.Count -eq 0)
   Test-That 'clean exit' (Stop-Sill)
   [void](Wait-For { (Get-Engine).Count -eq 0 })
   Start-Sill @($list)
+  Test-That 'icon is back at once after a restart' (Wait-For { (Get-ClientColor 25 (Get-RowY 0)) -eq 0xFF0000 } 2)
   Test-That 'blocks from the first page after a restart' (Wait-For { try { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } catch { $false } } 10)
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 

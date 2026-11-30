@@ -48,6 +48,7 @@ class TabModel {
   void Select(TabId id);
   void SelectIndex(size_t index);
   void SelectOffset(int offset);  // wraps around
+  void Move(TabId id, size_t index);
   bool ReopenClosed();
 
   void SetUrl(TabId id, std::wstring url);

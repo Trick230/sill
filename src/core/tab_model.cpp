@@ -76,6 +76,21 @@ void TabModel::SelectOffset(int offset) {
   SelectIndex(static_cast<size_t>(((static_cast<ptrdiff_t>(active_) + offset) % n + n) % n));
 }
 
+void TabModel::Move(TabId id, size_t index) {
+  const size_t from = IndexOf(id);
+  if (from == tabs_.size() || index >= tabs_.size() || from == index) return;
+  const TabId active = active_id();
+  const auto begin = tabs_.begin();
+  const auto at = [begin](size_t i) { return begin + static_cast<ptrdiff_t>(i); };
+  if (from < index) {
+    std::rotate(at(from), at(from + 1), at(index + 1));
+  } else {
+    std::rotate(at(index), at(from), at(from + 1));
+  }
+  active_ = IndexOf(active);
+  NotifyChanged();
+}
+
 bool TabModel::ReopenClosed() {
   if (closed_.empty()) return false;
   std::wstring url = std::move(closed_.back());

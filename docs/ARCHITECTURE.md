@@ -19,6 +19,7 @@ Layers, each depending only on the ones before it:
   post the work with `UiThread::Post`.
 - Asynchronous results hold a tab id or a weak reference, never a bare view pointer.
 - The engine starts with the first page, never with the window.
+- Pages leave the map before they are destroyed: closing a view moves the focus, which calls back.
 - The window draws on the CPU (Direct2D software target). No GPU device.
 - No timer runs while there is at most one live page, except the short delay before saving.
 - Files are replaced atomically and keep the previous version as `.bak`.

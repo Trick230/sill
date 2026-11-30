@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" height="96" alt="">
+
 # Sill
 
 **A Windows 11 browser that keeps hundreds of tabs and pays only for the ones in use.**
@@ -10,6 +12,10 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
+
+[![Sill with a column of tabs and a page](docs/assets/hero.png)](docs/assets/hero.png)
+
+<sub>Sill in the dark theme. The sites are made up, and only the open tab has a page in memory.</sub>
 
 Sill is a column of tabs, one field and the page. There is no toolbar, start page or account. The
 window is native C++ and the pages run on WebView2, the engine Windows already ships and updates, so
@@ -35,10 +41,10 @@ there is no second copy of Chromium to download, patch or keep in memory.
 
 | State | Sill process, private memory | Engine, committed memory |
 | --- | --- | --- |
-| Blank window | 6.1 to 6.4 MB | No process |
-| 400 tabs, one simple page open | 7.4 to 7.7 MB | 144 to 148 MB |
+| Blank window | 6.0 MB | No process |
+| 400 tabs, one simple page open | 7.6 to 7.9 MB | 144 to 145 MB |
 
-Range of six runs of `tests/e2e/run.ps1` on Windows 11 build 26300 with WebView2 158. The script fails
+Range of three runs of `tests/e2e/run.ps1` on Windows 11 build 26300 with WebView2 158. The script fails
 when the Sill process exceeds its memory limits.
 
 ## Installation
@@ -67,7 +73,7 @@ build\bin\sill.exe https://example.com    # opens an address, in the running win
 | Ctrl+Shift+B | Turn blocking off or on for the site |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next tab / previous tab |
 | Ctrl+1 to Ctrl+8 / Ctrl+9 | Tab by position / last tab |
-| Middle click on a tab | Close it |
+| Middle click on a tab / drag it | Close it / move it |
 
 Everything else: **[docs/GUIDE.md](docs/GUIDE.md)**.
 

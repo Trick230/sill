@@ -23,6 +23,7 @@ Theme Theme::System() {
     t.hover = RGB(40, 40, 43);
     t.selected = RGB(54, 54, 58);
     t.border = RGB(66, 66, 70);
+    t.divider = RGB(44, 44, 47);
     t.text = RGB(236, 236, 238);
     t.text_muted = RGB(150, 150, 156);
   } else {
@@ -31,6 +32,7 @@ Theme Theme::System() {
     t.hover = RGB(233, 233, 236);
     t.selected = RGB(255, 255, 255);
     t.border = RGB(214, 214, 219);
+    t.divider = RGB(224, 224, 228);
     t.text = RGB(28, 28, 30);
     t.text_muted = RGB(112, 112, 118);
   }

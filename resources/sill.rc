@@ -1,6 +1,7 @@
 #include <windows.h>
 
 1 RT_MANIFEST "sill.manifest"
+1 ICON "sill.ico"
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION 0,1,0,0

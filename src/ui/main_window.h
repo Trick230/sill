@@ -9,6 +9,7 @@
 #include "core/tab_model.h"
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
+#include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/sidebar.h"
 #include "ui/theme.h"
@@ -41,7 +42,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
   };
 
-  MainWindow(TabModel& model, TabHost& host) : model_(model), host_(host), sidebar_(model) {}
+  MainWindow(TabModel& model, TabHost& host, std::wstring icon_dir)
+      : model_(model), host_(host), icons_(std::move(icon_dir)), sidebar_(model, icons_) {}
   ~MainWindow();
   MainWindow(const MainWindow&) = delete;
   MainWindow& operator=(const MainWindow&) = delete;
@@ -59,12 +61,13 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   // TabModelObserver
   void OnTabsChanged() override;
   void OnActiveTabChanged(TabId previous, TabId current) override;
-  void OnTabClosing(TabId) override {}
+  void OnTabClosing(TabId id) override;
 
   // TabHostDelegate
   bool OnHostKey(UINT virtual_key) override { return HandleKey(virtual_key); }
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
+  void OnHostIcon(const std::wstring& url, const std::string& png) override;
 
  private:
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -74,6 +77,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   LRESULT OnHitTest(LPARAM lparam);
   void OnMouseMove(POINT point);
   void OnClick(POINT point, bool middle);
+  void DragTo(POINT point);
+  void EndDrag();
   void OnFocus();
   bool OnCopyData(const COPYDATASTRUCT& data);
   void OnThemeChanged();
@@ -92,10 +97,19 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   UINT dpi_ = 96;
   Theme theme_;
   Painter painter_;
+  IconCache icons_;
   Sidebar sidebar_;
   AddressField field_;
   bool fullscreen_ = false;
   bool tracking_mouse_ = false;
+  // The tab under the pressed button.
+  struct Press {
+    TabId tab = kNoTab;
+    int start_y = 0;
+    int grab = 0;  // from the top of the row to the pointer
+    bool dragging = false;
+  };
+  Press press_;
   WINDOWPLACEMENT placement_{};  // before fullscreen
 };
 

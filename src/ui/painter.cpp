@@ -31,7 +31,7 @@ void Painter::CreateFormats(UINT dpi) {
     float size;
   };
   static constexpr Style kStyle[kStyles] = {{L"Segoe UI Variable Text", 13},
-                                            {L"Segoe UI Variable Text", 12},
+                                            {L"Segoe UI Variable Text", 10},
                                             {L"Segoe Fluent Icons", 10},
                                             {L"Segoe UI Variable Text", 15}};
   for (size_t i = 0; i < kStyles; ++i) {
@@ -97,6 +97,17 @@ void Painter::StrokeRound(const RECT& rect, float radius, COLORREF color) {
   D2D1_RECT_F r = ToRect(rect);
   r.left += 0.5f, r.top += 0.5f, r.right -= 0.5f, r.bottom -= 0.5f;
   target_->DrawRoundedRectangle(D2D1::RoundedRect(r, radius, radius), brush, 1.0f);
+}
+
+void Painter::Image(const uint32_t* pixels, int size, const RECT& rect) {
+  const auto side = static_cast<UINT32>(size);
+  ComPtr<ID2D1Bitmap> bitmap;
+  const D2D1_BITMAP_PROPERTIES properties = D2D1::BitmapProperties(
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+  if (SUCCEEDED(target_->CreateBitmap(D2D1::SizeU(side, side), pixels, side * 4, &properties,
+                                      bitmap.Out()))) {
+    target_->DrawBitmap(bitmap.get(), ToRect(rect));
+  }
 }
 
 void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, COLORREF color,

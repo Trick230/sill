@@ -6,6 +6,8 @@
 namespace sill {
 namespace {
 
+constexpr size_t kMaxIconBytes = 256 << 10;
+
 // Returns "1 <scroll>" when nothing typed would be lost, otherwise "0 <scroll>".
 constexpr wchar_t kProbeScript[] =
     LR"js((() => {
@@ -27,6 +29,17 @@ ProbeResult ParseProbe(std::wstring_view json) {
   return result;
 }
 
+std::string ReadStream(IStream* stream, size_t max_bytes) {
+  std::string data;
+  char buffer[4096];
+  ULONG read = 0;
+  while (SUCCEEDED(stream->Read(buffer, sizeof(buffer), &read)) && read > 0) {
+    if (data.size() + read > max_bytes) return {};
+    data.append(buffer, read);
+  }
+  return data;
+}
+
 COREWEBVIEW2_COLOR ToEngineColor(COLORREF color) {
   return {255, GetRValue(color), GetGValue(color), GetBValue(color)};
 }
@@ -44,6 +57,7 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   SubscribePage();
   SubscribeDownloads();
   SubscribeFrames();
+  SubscribeIcon();
 }
 
 TabView::~TabView() { controller_->Close(); }
@@ -248,6 +262,34 @@ void TabView::SubscribeFrames() {
                       ComPtr<ICoreWebView2Frame> frame;
                       if (SUCCEEDED(args->get_Frame(frame.Out()))) TrackFrame(frames, frame.get());
                     })
+          .get(),
+      &token);
+}
+
+void TabView::SubscribeIcon() {
+  const auto view15 = SILL_AS(view_, ICoreWebView2_15);
+  if (!view15) return;
+  EventRegistrationToken token;
+  view15->add_FaviconChanged(
+      SILL_CALLBACK(
+          FaviconChangedEventHandler,
+          [this](ICoreWebView2* sender, IUnknown*) {
+            const auto shared = ComPtr<ICoreWebView2>::Share(sender);
+            const auto source = SILL_AS(shared, ICoreWebView2_15);
+            CoString uri;
+            if (!source || FAILED(source->get_FaviconUri(uri.Out())) || !*uri.c_str()) {
+              return;
+            }
+            source->GetFavicon(
+                COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+                SILL_CALLBACK(GetFaviconCompletedHandler, [this,
+                                                           alive = std::weak_ptr<int>(alive_)](
+                                                              HRESULT status, IStream* stream) {
+                  if (alive.expired() || FAILED(status) || !stream) return;
+                  const std::string png = ReadStream(stream, kMaxIconBytes);
+                  if (!png.empty()) delegate_->OnViewIcon(id_, png);
+                }).get());
+          })
           .get(),
       &token);
 }

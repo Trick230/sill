@@ -18,6 +18,7 @@ class TabViewDelegate {
   virtual void OnViewTitle(TabId id, std::wstring title) = 0;
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
   virtual void OnViewLoaded(TabId id) = 0;
+  virtual void OnViewIcon(TabId id, const std::string& png) = 0;
   virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
   virtual void OnViewCloseRequested(TabId id) = 0;
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
@@ -73,6 +74,7 @@ class TabView {
   void SubscribePage();
   void SubscribeDownloads();
   void SubscribeFrames();
+  void SubscribeIcon();
 
   // Every frame of the page, nested ones included.
   using FrameList = std::vector<ComPtr<ICoreWebView2Frame2>>;

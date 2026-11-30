@@ -23,6 +23,7 @@ class TabHostDelegate {
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
+  virtual void OnHostIcon(const std::wstring& url, const std::string& png) = 0;
 
  protected:
   ~TabHostDelegate() = default;
@@ -79,6 +80,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewTitle(TabId id, std::wstring title) override;
   void OnViewUrl(TabId id, std::wstring url) override;
   void OnViewLoaded(TabId id) override;
+  void OnViewIcon(TabId id, const std::string& png) override;
   void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
@@ -106,6 +108,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void StartDiscard(TabId id);
   void FinishDiscard(TabId id, ProbeResult result);
   TabView* ViewOf(TabId id) const;
+  // Closing a view makes Windows move the focus, which calls back into this object, so pages leave
+  // the map before they are destroyed.
+  bool RemovePage(TabId id);
+  void RemoveAllPages();
 
   TabModel& model_;
   UiThread& ui_thread_;

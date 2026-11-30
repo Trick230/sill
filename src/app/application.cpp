@@ -67,7 +67,7 @@ Application::Application(Options options)
       instance_(options_.data_dir),
       model_(Now),
       host_(model_, ui_thread_, HostConfigFrom(options_)),
-      window_(model_, host_) {}
+      window_(model_, host_, options_.data_dir + L"\\Icons") {}
 
 int Application::Run(HINSTANCE instance, int show_command) {
   const std::wstring url =

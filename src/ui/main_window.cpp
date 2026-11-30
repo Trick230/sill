@@ -3,6 +3,7 @@
 #include <dwmapi.h>
 #include <windowsx.h>
 
+#include <cstdlib>
 #include <utility>
 
 #include "core/url_input.h"
@@ -17,6 +18,8 @@ constexpr int kDefaultWidth = 1280;
 constexpr int kDefaultHeight = 820;
 constexpr int kMinWidth = 560;
 constexpr int kMinHeight = 360;
+constexpr int kDragThreshold = 6;
+constexpr int kAppIcon = 1;  // resources/sill.rc
 constexpr size_t kMaxRemoteUrl = 8'192;
 
 RECT ClientRect(HWND hwnd) {
@@ -57,7 +60,10 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   wc.lpfnWndProc = WndProc;
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-  wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+  wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(kAppIcon));
+  wc.hIconSm = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(kAppIcon), IMAGE_ICON,
+                                             GetSystemMetrics(SM_CXSMICON),
+                                             GetSystemMetrics(SM_CYSMICON), LR_SHARED));
   wc.lpszClassName = kMainWindowClass;
   if (!RegisterClassExW(&wc)) return false;
   const UINT dpi = GetDpiForSystem();
@@ -220,7 +226,39 @@ void MainWindow::SetHover(SidebarHit hit) {
   if (sidebar_.SetHover(hit)) InvalidateSidebar();
 }
 
+void MainWindow::DragTo(POINT point) {
+  if (!press_.dragging) {
+    const int distance = static_cast<int>(point.y) - press_.start_y;
+    if (std::abs(distance) < Scale(kDragThreshold, dpi_)) return;
+    press_.dragging = true;
+  }
+  sidebar_.SetDrag(press_.tab, static_cast<int>(point.y) - press_.grab);
+  model_.Move(press_.tab, sidebar_.DropIndex());
+  InvalidateSidebar();
+}
+
+void MainWindow::EndDrag() {
+  if (press_.tab == kNoTab) return;
+  press_ = {};
+  sidebar_.SetDrag(kNoTab, 0);
+  if (GetCapture() == hwnd_) ReleaseCapture();
+  InvalidateSidebar();
+}
+
+void MainWindow::OnTabClosing(TabId id) {
+  if (id == press_.tab) EndDrag();
+}
+
+void MainWindow::OnHostIcon(const std::wstring& url, const std::string& png) {
+  icons_.Put(url, png);
+  InvalidateSidebar();
+}
+
 void MainWindow::OnMouseMove(POINT point) {
+  if (press_.tab != kNoTab) {
+    DragTo(point);
+    return;
+  }
   SetHover(sidebar_.HitTest(point));
   if (!tracking_mouse_) {
     TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
@@ -238,6 +276,10 @@ void MainWindow::OnClick(POINT point, bool middle) {
     case Kind::kTab:
       model_.Select(hit.tab);
       host_.ReloadStopped();
+      press_ = {.tab = hit.tab,
+                .start_y = static_cast<int>(point.y),
+                .grab = static_cast<int>(point.y) - sidebar_.RowTop(hit.tab)};
+      SetCapture(hwnd_);
       break;
     case Kind::kTabClose:
       model_.Close(hit.tab);
@@ -435,6 +477,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_LBUTTONDOWN:
       OnClick(PointFrom(lparam), false);
+      return 0;
+    case WM_LBUTTONUP:
+    case WM_CAPTURECHANGED:
+      EndDrag();
       return 0;
     case WM_MBUTTONDOWN:
       OnClick(PointFrom(lparam), true);

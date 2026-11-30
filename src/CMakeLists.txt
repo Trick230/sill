@@ -26,12 +26,13 @@ target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2)
 
 add_library(sill_ui STATIC
   ui/address_field.cpp
+  ui/icon_cache.cpp
   ui/main_window.cpp
   ui/painter.cpp
   ui/sidebar.cpp
   ui/theme.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
-  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 user32 uuid)
+  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 user32 uuid windowscodecs)
 
 add_executable(sill
   app/application.cpp

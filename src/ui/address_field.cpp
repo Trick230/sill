@@ -1,5 +1,7 @@
 #include "ui/address_field.h"
 
+#include <commctrl.h>
+
 #include <algorithm>
 #include <utility>
 
@@ -37,7 +39,8 @@ bool AddressField::Create(HWND parent, HINSTANCE instance, Painter& painter, Cal
                           frame_, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEditId)), instance,
                           nullptr);
   if (!edit_) return false;
-  SetWindowTextW(edit_, L"");
+  SendMessageW(edit_, EM_SETCUEBANNER, TRUE,
+               reinterpret_cast<LPARAM>(L"Search or type an address"));
   SendMessageW(edit_, EM_SETLIMITTEXT, kMaxInput, 0);
   SetWindowLongPtrW(edit_, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
   edit_proc_ = reinterpret_cast<WNDPROC>(
