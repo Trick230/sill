@@ -46,6 +46,12 @@ bool UiThread::Create(HINSTANCE instance) {
 
 void UiThread::Post(std::function<void()> task) { PostTo(hwnd_, std::move(task)); }
 
+void UiThread::PostDelayed(UINT milliseconds, std::function<void()> task) {
+  const UINT_PTR timer = next_timer_++;
+  delayed_.emplace(timer, std::move(task));
+  SetTimer(hwnd_, timer, milliseconds, nullptr);
+}
+
 std::function<void(std::function<void()>)> UiThread::Poster() const {
   return [hwnd = hwnd_](std::function<void()> task) { PostTo(hwnd, std::move(task)); };
 }
@@ -76,6 +82,15 @@ LRESULT CALLBACK UiThread::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARA
   if (message == kRunTask) {
     const std::unique_ptr<Task> task(reinterpret_cast<Task*>(lparam));
     (*task)();
+    return 0;
+  }
+  if (message == WM_TIMER) {
+    auto* self = reinterpret_cast<UiThread*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    KillTimer(hwnd, wparam);
+    // Out of the map before it runs, as it may ask for another.
+    if (auto task = self ? self->delayed_.extract(wparam) : decltype(self->delayed_)::node_type()) {
+      task.mapped()();
+    }
     return 0;
   }
   if (message == kLowMemory) {

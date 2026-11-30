@@ -5,11 +5,15 @@
 #include <vector>
 
 #include "core/url_input.h"
+#include "platform/audio_label.h"
+#include "platform/file.h"
 
 namespace sill {
 namespace {
 
 // A page that has not answered the probe by now is hung; it counts as a refusal.
+constexpr int kLabelAttempts = 6;
+constexpr UINT kLabelDelayMs = 400;
 constexpr uint64_t kProbeTimeoutMs = 10'000;
 
 }  // namespace
@@ -228,6 +232,18 @@ void TabHost::OnViewIcon(TabId id, const std::string& png) {
 
 void TabHost::OnViewLoading(TabId id) {
   if (delegate_) delegate_->OnHostLoading(id, true);
+}
+
+void TabHost::OnViewSound() { LabelSound(kLabelAttempts); }
+
+void TabHost::LabelSound(int attempts) {
+  // The sound starts a moment after the page says so.
+  if (attempts == 0) return;
+  ui_thread_.PostDelayed(kLabelDelayMs, [this, alive = std::weak_ptr<int>(alive_), attempts] {
+    if (alive.expired()) return;
+    const std::vector<DWORD> ids = environment_.ProcessIds();
+    if (!LabelAudioSessions(ids, L"Sill", ExecutablePath())) LabelSound(attempts - 1);
+  });
 }
 
 void TabHost::OnViewHistory(TabId id) {

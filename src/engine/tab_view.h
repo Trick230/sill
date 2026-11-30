@@ -19,6 +19,7 @@ class TabViewDelegate {
   virtual void OnViewUrl(TabId id, std::wstring url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
   virtual void OnViewLoaded(TabId id) = 0;
+  virtual void OnViewSound() = 0;            // the page started to play
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;
   virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
@@ -81,6 +82,7 @@ class TabView {
   void SubscribeDownloads();
   void SubscribeFrames();
   void SubscribeIcon();
+  void SubscribeSound();
 
   // Every frame of the page, nested ones included.
   using FrameList = std::vector<ComPtr<ICoreWebView2Frame2>>;

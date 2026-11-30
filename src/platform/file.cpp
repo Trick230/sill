@@ -12,8 +12,7 @@ namespace {
 constexpr LONGLONG kMaxFileSize = 64 << 20;
 
 std::wstring ExecutableDir() {
-  std::wstring path(32'768, L'\0');
-  path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+  const std::wstring path = ExecutablePath();
   const size_t slash = path.find_last_of(L'\\');
   return slash == std::wstring::npos ? std::wstring(L".") : path.substr(0, slash);
 }
@@ -87,6 +86,12 @@ std::optional<uint64_t> FileAgeMs(const std::wstring& path) {
 bool EnsureDirectory(const std::wstring& path) {
   const int result = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
   return result == ERROR_SUCCESS || IsDirectory(path);
+}
+
+std::wstring ExecutablePath() {
+  std::wstring path(32'768, L'\0');
+  path.resize(GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size())));
+  return path;
 }
 
 std::wstring DefaultDataDir() {

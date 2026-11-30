@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Content blocking with EasyList and EasyPrivacy, matched by the engine, with a switch per site.
 - Site icons, tab reordering and an application icon.
 - Acrylic backdrop, animations, navigation buttons, a loading ring and the Nunito font.
+- An entry of its own in the Windows volume mixer.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.
 

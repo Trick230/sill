@@ -58,6 +58,7 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   SubscribeDownloads();
   SubscribeFrames();
   SubscribeIcon();
+  SubscribeSound();
 }
 
 TabView::~TabView() { controller_->Close(); }
@@ -267,6 +268,23 @@ void TabView::SubscribeFrames() {
                     [frames = frames_](ICoreWebView2*, ICoreWebView2FrameCreatedEventArgs* args) {
                       ComPtr<ICoreWebView2Frame> frame;
                       if (SUCCEEDED(args->get_Frame(frame.Out()))) TrackFrame(frames, frame.get());
+                    })
+          .get(),
+      &token);
+}
+
+void TabView::SubscribeSound() {
+  const auto view8 = SILL_AS(view_, ICoreWebView2_8);
+  if (!view8) return;
+  EventRegistrationToken token;
+  view8->add_IsDocumentPlayingAudioChanged(
+      SILL_CALLBACK(IsDocumentPlayingAudioChangedEventHandler,
+                    [this](ICoreWebView2*, IUnknown*) {
+                      BOOL playing = FALSE;
+                      if (const auto view = SILL_AS(view_, ICoreWebView2_8)) {
+                        view->get_IsDocumentPlayingAudio(&playing);
+                      }
+                      if (playing) delegate_->OnViewSound();
                     })
           .get(),
       &token);

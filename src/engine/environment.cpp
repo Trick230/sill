@@ -32,21 +32,28 @@ void Environment::Finish(ICoreWebView2Environment* environment) {
 
 void Environment::Reset() { environment_.Reset(); }
 
-uint64_t Environment::CommitMb() const {
+std::vector<DWORD> Environment::ProcessIds() const {
+  std::vector<DWORD> ids;
   const auto environment8 = SILL_AS(environment_, ICoreWebView2Environment8);
   ComPtr<ICoreWebView2ProcessInfoCollection> processes;
-  if (!environment8 || FAILED(environment8->GetProcessInfos(processes.Out()))) return 0;
+  if (!environment8 || FAILED(environment8->GetProcessInfos(processes.Out()))) return ids;
   UINT count = 0;
   processes->get_Count(&count);
-  uint64_t bytes = 0;
   for (UINT i = 0; i < count; ++i) {
     ComPtr<ICoreWebView2ProcessInfo> info;
-    INT32 pid = 0;
-    if (FAILED(processes->GetValueAtIndex(i, info.Out())) || FAILED(info->get_ProcessId(&pid))) {
-      continue;
+    INT32 id = 0;
+    if (SUCCEEDED(processes->GetValueAtIndex(i, info.Out())) &&
+        SUCCEEDED(info->get_ProcessId(&id))) {
+      ids.push_back(static_cast<DWORD>(id));
     }
-    const UniqueHandle process(
-        OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid)));
+  }
+  return ids;
+}
+
+uint64_t Environment::CommitMb() const {
+  uint64_t bytes = 0;
+  for (const DWORD id : ProcessIds()) {
+    const UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id));
     PROCESS_MEMORY_COUNTERS_EX counters{};
     counters.cb = sizeof(counters);
     if (process && K32GetProcessMemoryInfo(process.get(),
@@ -57,5 +64,4 @@ uint64_t Environment::CommitMb() const {
   }
   return bytes >> 20;
 }
-
 }  // namespace sill

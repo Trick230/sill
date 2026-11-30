@@ -87,6 +87,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewUrl(TabId id, std::wstring url) override;
   void OnViewLoading(TabId id) override;
   void OnViewLoaded(TabId id) override;
+  void OnViewSound() override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
   void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;
@@ -113,6 +114,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
                            const ViewReady& ready);
   void FailPage(TabId id, uint32_t generation);
   void ShowIfActive(TabId id);
+  void LabelSound(int attempts);
   void StartDiscard(TabId id);
   void FinishDiscard(TabId id, ProbeResult result);
   TabView* ViewOf(TabId id) const;

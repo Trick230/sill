@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <map>
 
 #include "platform/handle.h"
 
@@ -21,6 +22,8 @@ class UiThread {
   // Safe to call from inside an engine callback. Tasks still queued at destruction are dropped.
   void Post(std::function<void()> task);
 
+  void PostDelayed(UINT milliseconds, std::function<void()> task);
+
   // Posts from any thread, and outlives this object.
   std::function<void(std::function<void()>)> Poster() const;
 
@@ -37,6 +40,8 @@ class UiThread {
   UniqueHandle low_memory_;
   HANDLE wait_ = nullptr;
   std::function<void()> low_memory_callback_;
+  std::map<UINT_PTR, std::function<void()>> delayed_;
+  UINT_PTR next_timer_ = 1;
 };
 
 }  // namespace sill

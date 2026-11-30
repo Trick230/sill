@@ -21,6 +21,8 @@ std::optional<uint64_t> FileAgeMs(const std::wstring& path);
 
 bool EnsureDirectory(const std::wstring& path);
 
+std::wstring ExecutablePath();
+
 // "data" next to the executable when it exists, otherwise the user's local application data.
 std::wstring DefaultDataDir();
 
