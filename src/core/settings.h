@@ -1,0 +1,48 @@
+// What the user chose. Kept as "name=value" lines, so a version that does not know one leaves it
+// be.
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace sill {
+
+struct SearchEngine {
+  const char* id;         // in the file
+  const wchar_t* name;    // as shown
+  const wchar_t* prefix;  // of the address, before the words
+};
+
+std::span<const SearchEngine> SearchEngines();
+
+struct Settings {
+  static constexpr int kForever = -1;  // of history_days; 0 keeps none
+
+  bool blocking = true;
+  bool strict = true;  // the engine's own tracking prevention
+  int64_t budget_mb = 600;
+  int64_t suspend_minutes = 1;
+  int64_t discard_minutes = 5;
+  std::string search = "google";
+  bool restore_session = true;
+  std::wstring download_dir;  // empty for the folder of Windows
+  bool ask_where = false;
+  int history_days = 90;
+
+  // Lines of names this version does not know, to be written back.
+  std::vector<std::string> unknown;
+
+  const SearchEngine& Engine() const;
+
+  bool operator==(const Settings&) const = default;
+};
+
+std::string EncodeSettings(const Settings& settings);
+
+// Values out of range become the nearest one allowed; what cannot be read keeps its default.
+Settings DecodeSettings(std::string_view data);
+
+}  // namespace sill

@@ -2,10 +2,13 @@
 add_library(sill_core STATIC
   core/cosmetic_rules.cpp
   core/discard_policy.cpp
+  core/download_list.cpp
   core/filter_rules.cpp
+  core/history.cpp
   core/motion.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
+  core/settings.cpp
   core/tab_model.cpp
   core/url_input.cpp
   core/url_skip.cpp

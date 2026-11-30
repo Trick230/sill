@@ -1,0 +1,107 @@
+#include "core/download_list.h"
+
+#include <algorithm>
+#include <utility>
+
+#include "core/records.h"
+
+namespace sill {
+namespace {
+
+constexpr std::string_view kHeader = "sill-downloads 1";
+
+}  // namespace
+
+double Download::Progress() const {
+  if (total <= 0) return -1;
+  return std::clamp(static_cast<double>(received) / static_cast<double>(total), 0.0, 1.0);
+}
+
+uint32_t DownloadList::Add(Download download) {
+  download.id = next_id_++;
+  const uint32_t id = download.id;
+  items_.insert(items_.begin(), std::move(download));
+  while (items_.size() > kMax) {
+    const auto last = std::ranges::find_if(items_.rbegin(), items_.rend(),
+                                           [](const Download& d) { return !d.IsActive(); });
+    if (last == items_.rend()) break;
+    items_.erase(std::next(last).base());
+  }
+  return id;
+}
+
+Download* DownloadList::Find(uint32_t id) {
+  const auto it = std::ranges::find(items_, id, &Download::id);
+  return it == items_.end() ? nullptr : &*it;
+}
+
+void DownloadList::Remove(uint32_t id) {
+  std::erase_if(items_, [id](const Download& d) { return d.id == id && !d.IsActive(); });
+}
+
+void DownloadList::RemoveFinished() {
+  std::erase_if(items_, [](const Download& d) { return !d.IsActive(); });
+}
+
+size_t DownloadList::active_count() const {
+  return static_cast<size_t>(std::ranges::count_if(items_, &Download::IsActive));
+}
+
+std::string DownloadList::Encode() const {
+  std::string out(kHeader);
+  out += '\n';
+  for (const Download& d : items_) {
+    out += std::to_string(d.time) + '\t' + std::to_string(static_cast<int>(d.state)) + '\t' +
+           std::to_string(d.received) + '\t' + std::to_string(d.total) + '\t' + ToField(d.url) +
+           '\t' + ToField(d.path) + '\n';
+  }
+  return out;
+}
+
+void DownloadList::Decode(std::string_view data) {
+  items_.clear();
+  if (TakeField(data, '\n') != kHeader) return;
+  while (!data.empty() && items_.size() < kMax) {
+    std::string_view line = TakeField(data, '\n');
+    const auto time = ToNumber(TakeField(line, '\t'));
+    const auto state = ToNumber(TakeField(line, '\t'));
+    const auto received = ToNumber(TakeField(line, '\t'));
+    const auto total = ToNumber(TakeField(line, '\t'));
+    if (!time || !state || !received || !total || *state < 0 ||
+        *state > static_cast<int>(DownloadState::kCancelled)) {
+      continue;
+    }
+    Download d;
+    d.id = next_id_++;
+    d.time = *time;
+    d.state = static_cast<DownloadState>(*state);
+    if (d.IsActive()) d.state = DownloadState::kFailed;
+    d.received = *received;
+    d.total = *total;
+    d.url = FromUtf8(TakeField(line, '\t'));
+    d.path = FromUtf8(line);
+    if (!d.path.empty()) items_.push_back(std::move(d));
+  }
+}
+
+std::wstring SizeText(int64_t bytes) {
+  if (bytes < 0) return {};
+  if (bytes < 1'000) return std::to_wstring(bytes) + L" B";
+  constexpr const wchar_t* kUnits[] = {L" KB", L" MB", L" GB", L" TB"};
+  int64_t unit = 1'000;
+  size_t i = 0;
+  // Rounding must not give "1000.0 KB".
+  while (i + 1 < std::size(kUnits) && (bytes + unit / 20) / unit >= 1'000) {
+    unit *= 1'000;
+    ++i;
+  }
+  const int64_t tenths = (bytes + unit / 20) / (unit / 10);
+  return std::to_wstring(tenths / 10) + L'.' + std::to_wstring(tenths % 10) + kUnits[i];
+}
+
+std::wstring FileName(std::wstring_view path) {
+  const size_t slash = path.find_last_of(L"\\/");
+  return std::wstring(slash == std::wstring_view::npos ? path : path.substr(slash + 1));
+}
+
+}  // namespace sill
