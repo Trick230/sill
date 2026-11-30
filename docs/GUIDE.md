@@ -60,12 +60,13 @@ Sign-ins may not survive moving the profile to another PC, because the engine en
 Windows account.
 
 ## Content blocking
-On by default. The first page starts the download of EasyList and EasyPrivacy; the rules apply as soon
-as they are ready and are refreshed when older than four days. A failed download keeps the rules in use
-and is tried again after an hour at the earliest.
+On by default. The first page starts the download of EasyList, EasyPrivacy, Peter Lowe's list and five
+uBlock Origin lists; the rules apply as soon as they are ready and are refreshed when older than four
+days. A list that does not answer is used as it was, or left out, and is tried again after an hour at the
+earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
-covers the subdomains too. Cosmetic filters and filters the engine cannot express exactly are skipped.
+covers the subdomains too. Cosmetic filters and filters the engine cannot express exactly, such as regular expressions, are skipped.
 
 ## Discarding
 Background pages are suspended after a minute, which stops their scripts. So is the page in front while

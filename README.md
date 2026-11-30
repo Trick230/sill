@@ -33,8 +33,8 @@ there is no second copy of Chromium to download, patch or keep in memory.
   pressure, one page at a time, and restores the scroll position.
 - **Nothing you are doing is thrown away.** Pages with sound, calls, downloads, unsent text or the
   answer to a form stay alive.
-- **Ads and trackers are blocked inside the engine.** EasyList and EasyPrivacy become rules the engine
-  matches itself: no request passes through Sill and no extension process runs.
+- **Ads and trackers are blocked inside the engine.** EasyList, EasyPrivacy, the uBlock Origin lists and
+  Peter Lowe's list become rules the engine matches itself: no request passes through Sill and no extension process runs.
 - **Self-contained build.** Every tool and library is pinned by hash inside the project folder.
 
 ## Benchmarks
@@ -89,8 +89,8 @@ The layers and their rules are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Data and privacy
 
-- Sill has no telemetry, account or server. Its only network request is the download of the filter
-  lists from easylist.to, about every four days while in use. `--no-blocking` turns it off.
+- Sill has no telemetry, account or server. Its only network requests are the downloads of the filter
+  lists from easylist.to, ublockorigin.github.io and pgl.yoyo.org, about every four days while in use. `--no-blocking` turns it off.
 - What you type leaves the machine only when you press Enter: to the address, or to Google as a search.
 - The session is a local text file. Cookies and site data stay in the local WebView2 profile.
 - WebView2 is a Microsoft component with its own network activity, such as SmartScreen checks.
@@ -125,7 +125,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
 ## Acknowledgements
 
-- [EasyList and EasyPrivacy](https://easylist.to), downloaded at run time under their own license
+- [EasyList and EasyPrivacy](https://easylist.to), the
+  [uBlock Origin lists](https://github.com/uBlockOrigin/uAssets) and
+  [Peter Lowe's list](https://pgl.yoyo.org/adservers/), downloaded at run time under their own licenses
 - [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), the engine
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [CMake](https://cmake.org) and
   [Ninja](https://ninja-build.org), the build tools

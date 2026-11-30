@@ -10,12 +10,15 @@
 
 namespace sill {
 
-// Network filters only. Filters the engine cannot express exactly are skipped rather than
-// approximated, so a conversion never blocks more than the list asks for.
+// Network filters only. Filters the engine cannot express exactly are skipped, and exceptions are
+// widened where they can be, so a conversion does not block more than the lists ask for.
 class FilterRules {
  public:
   // The engine guarantees this many rules to an extension.
   static constexpr size_t kMaxRules = 30'000;
+
+  // For every list, before the first AddList: the filters that it takes back from all of them.
+  void AddBadFilters(std::string_view text);
 
   void AddList(std::string_view text);
 
@@ -27,11 +30,14 @@ class FilterRules {
   size_t domain_count() const;
 
  private:
+  template <class Function>
+  static void ForEachFilter(std::string_view text, Function function);
   void AddFilter(std::string_view filter);
 
   // Filters that only name a domain, grouped by everything else they say. One rule holds them all.
   std::map<std::string, std::set<std::string, std::less<>>> domains_by_rule_;
   std::vector<std::string> rules_;  // without the id
+  std::set<std::string> bad_filters_;
   size_t skipped_ = 0;
 };
 

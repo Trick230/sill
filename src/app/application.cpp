@@ -52,7 +52,14 @@ TabHost::Config HostConfigFrom(const Options& options) {
     config.filter_lists = options.filter_lists;
   } else if (options.blocking) {
     config.filter_lists = {L"https://easylist.to/easylist/easylist.txt",
-                           L"https://easylist.to/easylist/easyprivacy.txt"};
+                           L"https://easylist.to/easylist/easyprivacy.txt",
+                           L"https://pgl.yoyo.org/adservers/"
+                           L"serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
+                           L"https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
+                           L"https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
+                           L"https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
+                           L"https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
+                           L"https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt"};
   }
   return config;
 }

@@ -103,3 +103,46 @@ TEST(RuleHosts) {
   CHECK(!IsRuleHost("a\"b"));
   CHECK(!IsRuleHost("A.example"));
 }
+
+TEST(FilterRegexesAreSkipped) {
+  CHECK(Convert("/ads[0-9]+/$script\n@@/ads[0-9]+/$script\n") == "[]");
+}
+
+TEST(FilterRequestConditions) {
+  CHECK(Has(Convert("/ad.js$to=a.example\n"), "\"requestDomains\":[\"a.example\"]"));
+  CHECK(Has(Convert("/ad.js$denyallow=a.example\n"), "\"excludedRequestDomains\":[\"a.example\"]"));
+  CHECK(Has(Convert("/ad.js$method=post\n"), "\"requestMethods\":[\"post\"]"));
+  CHECK(Convert("/ad.js$method=get|~get\n") == "[]");
+  CHECK(Has(Convert("/ad.js$from=a.example\n"), "\"initiatorDomains\":[\"a.example\"]"));
+}
+
+TEST(FilterExceptionsAreWidenedNotLost) {
+  CHECK(Has(Convert("@@||a.example/x$script,strict3p\n"), "\"type\":\"allow\""));
+  CHECK(Convert("||a.example/x$script,strict3p\n") == "[]");
+  CHECK(Convert("@@||a.example^$ghide\n") == "[]");  // not about requests
+}
+
+TEST(FilterTakenBack) {
+  FilterRules rules;
+  rules.AddBadFilters("||a.example/x$third-party,script,badfilter\n");
+  rules.AddList("||a.example/x$script,third-party\n||a.example/y$script\n");
+  CHECK(rules.rule_count() == 1);
+}
+
+TEST(FilterTakenBackUnderAnotherName) {
+  FilterRules rules;
+  rules.AddBadFilters("||a.example^$3p,badfilter\n||b.example/x$frame,from=c.example,badfilter\n");
+  rules.AddList("||a.example^$third-party\n||b.example/x$domain=c.example,subdocument\n");
+  CHECK(rules.rule_count() == 0);
+}
+
+TEST(FilterConditionalLines) {
+  const std::string json = Convert(
+      "!#if env_firefox\n/firefox.js\n!#else\n/other.js\n!#endif\n"
+      "!#if env_chromium\n/chromium.js\n!#if !env_mobile\n/desktop.js\n!#endif\n!#endif\n"
+      "!#if cap_html_filtering\n/html.js\n!#endif\n!#if a && b\n/both.js\n!#endif\n"
+      "!#if env_firefox || env_chromium\n/either.js\n!#else\n/neither.js\n!#endif\n");
+  CHECK(!Has(json, "firefox") && !Has(json, "/html") && !Has(json, "/both"));
+  CHECK(Has(json, "/either") && !Has(json, "/neither"));
+  CHECK(Has(json, "/other") && Has(json, "/chromium") && Has(json, "/desktop"));
+}

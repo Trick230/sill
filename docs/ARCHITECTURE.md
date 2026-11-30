@@ -34,7 +34,8 @@ Limits: back and forward history is lost on a discard, and unsent text inside sh
 
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
-grouped, so tens of thousands of them fit in a few rules. `Blocker` writes them as an extension with no
+grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the
+engine does not take makes it refuse every rule. `Blocker` writes them as an extension with no
 script and installs it in the engine profile, which keeps it across restarts. Matching in the engine was
 faster than answering `WebResourceRequested` in Sill (103 against 131 to 133 ms for a page with 400
 scripts, 100 of them blocked; 150 ms with no blocking) and also covers frames.
