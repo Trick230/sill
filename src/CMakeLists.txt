@@ -43,6 +43,7 @@ add_library(sill_ui STATIC
   ui/main_window.cpp
   ui/painter.cpp
   ui/panel.cpp
+  ui/popover.cpp
   ui/sidebar.cpp
   ui/suggestion_list.cpp
   ui/theme.cpp)

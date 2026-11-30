@@ -23,6 +23,9 @@ class Downloads {
   void Configure(std::wstring folder, bool ask_where);
   void SetChanged(std::function<void()> changed) { changed_ = std::move(changed); }
 
+  // Called inside the engine's own event.
+  void SetStarted(std::function<void()> started) { started_ = std::move(started); }
+
   // A page starts one. May ask the user where to.
   void OnStarting(ICoreWebView2DownloadStartingEventArgs* args);
 
@@ -51,6 +54,7 @@ class Downloads {
   uint64_t told_at_ = 0;
   HWND parent_ = nullptr;
   std::function<void()> changed_;
+  std::function<void()> started_;
   DownloadList list_;
   std::map<uint32_t, ComPtr<ICoreWebView2DownloadOperation>> operations_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);

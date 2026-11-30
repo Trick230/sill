@@ -27,6 +27,11 @@ constexpr wchar_t kGlyphStar[] = L"\uE734";
 constexpr wchar_t kGlyphStarFull[] = L"\uE735";
 constexpr wchar_t kGlyphSettings[] = L"\uE713";
 constexpr int kStarWidth = 30;
+// Of the bookmarks, in device-independent pixels.
+constexpr int kTileWidth = 38;  // at least
+constexpr int kTileHeight = 34;
+constexpr int kTileGap = 4;
+constexpr size_t kTileRows = 3;
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
@@ -180,10 +185,63 @@ RECT Sidebar::FooterRect(int from_left) const {
   return {left, top, left + size, top + size};
 }
 
+const std::vector<Visit>& Sidebar::Marks() const {
+  static const std::vector<Visit> none;
+  return bookmarks_ ? bookmarks_() : none;
+}
+
+int Sidebar::TileColumns() const {
+  const RECT row = AddressRect();
+  const int gap = Scale(kTileGap, dpi_);
+  return std::max(1,
+                  (static_cast<int>(row.right - row.left) + gap) / (Scale(kTileWidth, dpi_) + gap));
+}
+
+size_t Sidebar::TileCount() const {
+  return std::min(Marks().size(), static_cast<size_t>(TileColumns()) * kTileRows);
+}
+
+int Sidebar::GridHeight() const {
+  const int count = static_cast<int>(TileCount());
+  if (count == 0) return 0;
+  const int rows = (count + TileColumns() - 1) / TileColumns();
+  return rows * Scale(kTileHeight, dpi_) + (rows - 1) * Scale(kTileGap, dpi_) +
+         Scale(metrics::kGap, dpi_);
+}
+
+RECT Sidebar::TileRect(size_t index) const {
+  const RECT row = AddressRect();
+  const int columns = TileColumns();
+  const int gap = Scale(kTileGap, dpi_);
+  const int space = static_cast<int>(row.right - row.left) + gap;
+  const int column = static_cast<int>(index) % columns;
+  // The edges are worked out one by one, so that the last one ends with the row.
+  const int left = static_cast<int>(row.left) + space * column / columns;
+  const int right = static_cast<int>(row.left) + space * (column + 1) / columns - gap;
+  const int top = static_cast<int>(row.bottom) + Scale(metrics::kGap, dpi_) +
+                  static_cast<int>(index) / columns * (Scale(kTileHeight, dpi_) + gap);
+  return {left, top, right, top + Scale(kTileHeight, dpi_)};
+}
+
+size_t Sidebar::NearestTile(POINT point) const {
+  size_t nearest = 0;
+  int64_t least = -1;
+  for (size_t i = 0; i < TileCount(); ++i) {
+    const RECT tile = TileRect(i);
+    const int64_t x = point.x - (tile.left + tile.right) / 2;
+    const int64_t y = point.y - (tile.top + tile.bottom) / 2;
+    if (least >= 0 && x * x + y * y >= least) continue;
+    least = x * x + y * y;
+    nearest = i;
+  }
+  return nearest;
+}
+
 RECT Sidebar::ListRect() const {
   const RECT above = AddressRect();
-  return {above.left, above.bottom + Scale(metrics::kGap, dpi_), above.right,
-          std::max(above.bottom, FooterRect(0).top - Scale(metrics::kGap, dpi_))};
+  const LONG top = above.bottom + Scale(metrics::kGap, dpi_) + GridHeight();
+  return {above.left, top, above.right,
+          std::max(top, FooterRect(0).top - Scale(metrics::kGap, dpi_))};
 }
 
 int Sidebar::RowPitch() const { return Scale(metrics::kRowHeight + metrics::kRowGap, dpi_); }
@@ -216,6 +274,9 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (HasStar() && Contains(StarRect(), point)) return {Kind::kStar, kNoTab};
   if (Contains(AddressRect(), point)) {
     return {ActiveIsBlank() ? Kind::kCaption : Kind::kAddress, kNoTab};
+  }
+  for (size_t i = 0; i < TileCount(); ++i) {
+    if (Contains(TileRect(i), point)) return {.kind = Kind::kTile, .tile = i};
   }
   if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
   if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
@@ -298,6 +359,17 @@ void Sidebar::PaintCaption(Painter& painter, const Theme& theme, bool maximized)
 }
 
 void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
+  if (hover_.kind == Kind::kTile && hover_.tile < Marks().size() && !editing_) {
+    // The name of the bookmark under the pointer, which shows only its icon.
+    const Visit& mark = Marks()[hover_.tile];
+    const RECT row = AddressRect();
+    if (!ActiveIsBlank()) painter.FillRound(row, Radius(), theme.surface);
+    RECT name = row;
+    InflateRect(&name, -Scale(metrics::kRowLead, dpi_), 0);
+    painter.Text(mark.title.empty() ? DisplayHost(mark.url) : mark.title, name, TextStyle::kBody,
+                 theme.text_muted, TextAlign::kCenter);
+    return;
+  }
   // A blank tab has its own field, in the middle of the page.
   if (ActiveIsBlank()) return;
   const Tab& tab = *model_.Find(model_.active_id());
@@ -314,7 +386,7 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
                theme.text, TextAlign::kCenter);
   if (!HasStar()) return;
   // Always there for a page that is kept, and under the pointer for the others.
-  const bool kept = bookmarked_ && bookmarked_(tab.url);
+  const bool kept = std::ranges::find(Marks(), tab.url, &Visit::url) != Marks().end();
   const Color color = hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
   if (kept || hover > 0) {
     painter.Text(kept ? kGlyphStarFull : kGlyphStar, StarRect(), TextStyle::kIcon,
@@ -322,14 +394,42 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   }
 }
 
-void Sidebar::PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect,
-                        float opacity) const {
+void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
+  const size_t count = TileCount();
+  const Tab* active = model_.Find(model_.active_id());
+  const bool dragging = tile_from_ != tile_to_ && tile_from_ < count && tile_to_ < count;
+  for (size_t i = 0; i < count; ++i) {
+    // Which bookmark stands here, once the dragged one is let go.
+    size_t which = i;
+    if (dragging && i == tile_to_) {
+      which = tile_from_;
+    } else if (dragging && tile_from_ < tile_to_ && i >= tile_from_ && i < tile_to_) {
+      which = i + 1;
+    } else if (dragging && tile_from_ > tile_to_ && i > tile_to_ && i <= tile_from_) {
+      which = i - 1;
+    }
+    const std::wstring& url = Marks()[which].url;
+    const RECT rect = TileRect(i);
+    const bool open = active && active->url == url;
+    painter.FillRound(rect, Radius(), open ? theme.selected : theme.surface);
+    if (hover_.kind == Kind::kTile && hover_.tile == i && !dragging && !open) {
+      painter.FillRound(rect, Radius(), Faded(theme.hover, HoverOf(Kind::kTile)));
+    }
+    const int size = Scale(metrics::kIcon, dpi_);
+    const int left = static_cast<int>(rect.left + rect.right - size) / 2;
+    const int top = static_cast<int>(rect.top + rect.bottom - size) / 2;
+    PaintIcon(painter, theme, url, {left, top, left + size, top + size}, 1);
+  }
+}
+
+void Sidebar::PaintIcon(Painter& painter, const Theme& theme, const std::wstring& url,
+                        const RECT& rect, float opacity) const {
   const int size = static_cast<int>(rect.right - rect.left);
-  if (const IconImage* icon = icons_.Get(tab.url, size)) {
+  if (const IconImage* icon = icons_.Get(url, size)) {
     painter.Image(icon->pixels.data(), icon->size, rect, opacity);
     return;
   }
-  const std::wstring host = DisplayHost(tab.url);
+  const std::wstring host = DisplayHost(url);
   const wchar_t letter = static_cast<wchar_t>(std::towupper(host.empty() ? L'?' : host[0]));
   const IconImage& tile = icons_.Tile(theme.dark ? RGB(255, 255, 255) : RGB(0, 0, 0), size);
   painter.Image(tile.pixels.data(), tile.size, rect, opacity * 0.09f);
@@ -357,7 +457,7 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
                    half - static_cast<float>(Scale(2, dpi_)), static_cast<float>(dpi_) / 96 * 1.5f,
                    turn_, Faded(theme.text_muted, look.presence));
     } else {
-      PaintIcon(painter, theme, tab, icon, look.presence);
+      PaintIcon(painter, theme, tab.url, icon, look.presence);
     }
     left += size + Scale(metrics::kGap, dpi_);
   }
@@ -446,6 +546,7 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   painter.PopClip();
   PaintCaption(painter, theme, maximized);
   PaintAddress(painter, theme);
+  PaintTiles(painter, theme);
   PaintFooter(painter, theme);
   if (!divider_) return;
   const int edge = at_right_ ? left_ : left_ + width() - 1;

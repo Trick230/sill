@@ -28,7 +28,8 @@ enum TestQuery : WPARAM {
   kCommitMb,
   kFieldVisible,
   kStatus,
-  kRulesInstalled
+  kRulesInstalled,
+  kPopoverVisible
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -112,9 +113,15 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
-  callbacks.is_bookmarked = [this](const std::wstring& address) {
-    return pages_.IsBookmarked(address);
+  callbacks.bookmarks = [this]() -> const std::vector<Visit>& { return pages_.bookmarks(); };
+  callbacks.on_bookmark = [this](const std::wstring& address, bool background) {
+    OpenBookmark(address, background);
   };
+  callbacks.on_bookmark_moved = [this](size_t from, size_t to) { pages_.MoveBookmark(from, to); };
+  callbacks.on_bookmark_removed = [this](const std::wstring& address) {
+    pages_.RemoveBookmark(address);
+  };
+  callbacks.on_popover = [this](Popover::Part part, size_t index) { OnPopover(part, index); };
   callbacks.on_field_closed = [this] { pages_.ForgetSuggestions(); };
   callbacks.panel.on_query = [this](const std::wstring& query) { pages_.OnQuery(query); };
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
@@ -126,8 +133,14 @@ int Application::Run(HINSTANCE instance, int show_command) {
   Pages::Callbacks pages;
   pages.show = [this](PanelPage page, bool fresh) { window_.ShowPanel(std::move(page), fresh); };
   pages.open = [this](const std::wstring& address) { model_.Add(address, true); };
+  pages.open_bookmark = [this](const std::wstring& address) { OpenBookmark(address, false); };
   pages.settings_changed = [this] { ApplySettings(); };
-  pages.bookmarks_changed = [this] { window_.OnBookmarksChanged(); };
+  pages.bookmarks_changed = [this] {
+    window_.OnBookmarksChanged();
+    if (window_.popover_visible() && pages_.popover_page() == InternalPage::kBookmarks) {
+      window_.UpdatePopover(pages_.MakePopover(InternalPage::kBookmarks));
+    }
+  };
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
@@ -137,6 +150,18 @@ int Application::Run(HINSTANCE instance, int show_command) {
   downloads_.SetChanged([this] {
     window_.SetDownloading(downloads_.list().ActiveProgress());
     pages_.OnDownloadsChanged();
+    if (window_.popover_visible() && pages_.popover_page() == InternalPage::kDownloads) {
+      window_.UpdatePopover(pages_.MakePopover(InternalPage::kDownloads));
+    }
+  });
+  downloads_.SetStarted([this] {
+    // So that it is seen to start, wherever the user is. Not inside the engine's call.
+    ui_thread_.Post([this] {
+      if (!running_ || shown_page_ == InternalPage::kDownloads) return;
+      if (window_.popover_visible()) return;
+      window_.ShowPopover(InternalPage::kDownloads, pages_.MakePopover(InternalPage::kDownloads),
+                          true);
+    });
   });
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   host_.SetStrict(settings_.strict);
@@ -214,6 +239,47 @@ void Application::OpenInternal(const wchar_t* url) {
   window_.HideField();
 }
 
+void Application::ShowPopover(InternalPage page) {
+  const bool same = pages_.popover_page() == page;
+  if (same && window_.popover_visible() && !window_.popover_brief()) {
+    window_.HidePopover();  // asked for twice: the whole list
+    OnPopover(Popover::Part::kAll, 0);
+    return;
+  }
+  if (same && window_.popover_just_hidden()) return;  // by this very click
+  window_.ShowPopover(page, pages_.MakePopover(page), false);
+}
+
+void Application::OnPopover(Popover::Part part, size_t index) {
+  const InternalPage page = pages_.popover_page();
+  if (part == Popover::Part::kAll) {
+    OpenInternal(page == InternalPage::kHistory     ? kHistoryUrl
+                 : page == InternalPage::kDownloads ? kDownloadsUrl
+                                                    : kBookmarksUrl);
+    return;
+  }
+  pages_.OnPopover(part == Popover::Part::kSide, index);
+  if (window_.popover_visible()) window_.UpdatePopover(pages_.MakePopover(page));
+}
+
+void Application::OpenBookmark(std::wstring url, bool background) {
+  if (!background) {
+    for (const Tab& tab : model_.tabs()) {
+      if (tab.url == url) {
+        model_.Select(tab.id);
+        return;
+      }
+    }
+    const Tab* active = model_.Find(model_.active_id());
+    if (active && active->IsBlank()) {
+      host_.Navigate(active->id, std::move(url));
+      window_.HideField();
+      return;
+    }
+  }
+  model_.Add(std::move(url), !background, true);
+}
+
 void Application::SaveSession() {
   if (save_pending_) KillTimer(window_.hwnd(), kSaveTimer);
   save_pending_ = false;
@@ -285,6 +351,15 @@ void Application::OnCommand(Command command) {
     case Command::kBookmarks:
       OpenInternal(kBookmarksUrl);
       break;
+    case Command::kShowHistory:
+      ShowPopover(InternalPage::kHistory);
+      break;
+    case Command::kShowDownloads:
+      ShowPopover(InternalPage::kDownloads);
+      break;
+    case Command::kShowBookmarks:
+      ShowPopover(InternalPage::kBookmarks);
+      break;
     case Command::kToggleBookmark:
       if (const Tab* active = model_.Find(model_.active_id())) {
         pages_.ToggleBookmark(active->url, active->title);
@@ -319,6 +394,7 @@ void Application::OnClosing() {
   SaveSession();
   // A menu, move or resize in progress is a loop of its own that would keep the process alive.
   SendMessageW(window_.hwnd(), WM_CANCELMODE, 0, 0);
+  window_.HidePopover();
   ShowWindow(window_.hwnd(), SW_HIDE);
   host_.CloseAll();
   PostQuitMessage(0);
@@ -379,6 +455,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kRulesInstalled:
       *result = host_.rules_installed();
+      break;
+    case kPopoverVisible:
+      *result = window_.popover_visible();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

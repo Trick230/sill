@@ -5,6 +5,7 @@
 #include <shellapi.h>
 #include <windowsx.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <utility>
 
@@ -151,7 +152,9 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
-  sidebar_.SetBookmarked(callbacks_.is_bookmarked);
+  if (!popover_.Create(hwnd_, instance)) return false;
+  popover_.SetClicked(callbacks_.on_popover);
+  sidebar_.SetBookmarks(callbacks_.bookmarks);
   sidebar_.SetNavigation([this] {
     return Sidebar::Navigation{.back = host_.CanGoBack(),
                                .forward = host_.CanGoForward(),
@@ -307,6 +310,27 @@ void MainWindow::SetDownloading(float progress) {
   InvalidateSidebar();
 }
 
+void MainWindow::OnBookmarksChanged() {
+  sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
+  Animate();
+}
+
+void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief) {
+  if (fullscreen_ && !brief) OnHostFullscreen(false);
+  if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
+  const RECT button = sidebar_.FooterRect(page == InternalPage::kHistory     ? 0
+                                          : page == InternalPage::kDownloads ? 1
+                                                                             : 2);
+  Popover::Place place;
+  place.at_right = look_.column_right;
+  place.corner = {place.at_right ? sidebar_.AddressRect().right : button.left,
+                  button.top - Scale(metrics::kGap, dpi_)};
+  place.room = static_cast<int>(place.corner.y) - Scale(metrics::kGap, dpi_);
+  place.dpi = dpi_;
+  ClientToScreen(hwnd_, &place.corner);
+  popover_.Show(std::move(content), place, theme_, brief, HasMotion());
+}
+
 void MainWindow::LayoutSuggestions() {
   suggestions_.SetLayout(field_.box(), static_cast<int>(ClientRect(hwnd_).bottom), dpi_,
                          field_.in_column());
@@ -351,6 +375,7 @@ void MainWindow::OnTabsChanged() {
 }
 
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
+  if (!popover_.brief()) popover_.Hide();
   if (fullscreen_) OnHostFullscreen(false);
   const Tab* tab = model_.Find(current);
   if (!tab || tab->IsBlank()) {
@@ -377,6 +402,7 @@ void MainWindow::OnHostPageChanged() {
 void MainWindow::OnHostFullscreen(bool on) {
   if (on == fullscreen_) return;
   fullscreen_ = on;
+  popover_.Hide();
   if (on) {
     field_.Hide();
     suggestions_.Clear();
@@ -418,14 +444,17 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   } else if (control && !shift && (key == 'W' || key == VK_F4)) {
     command = Command::kCloseTab;
   } else if (control && !shift && key == 'H') {
-    command = Command::kHistory;
+    if (repeated) return true;
+    command = Command::kShowHistory;
   } else if (control && !shift && key == 'D') {
     if (repeated) return true;  // held down: it would come and go
     command = Command::kToggleBookmark;
   } else if (control && shift && key == 'O') {
-    command = Command::kBookmarks;
+    if (repeated) return true;
+    command = Command::kShowBookmarks;
   } else if (control && !shift && key == 'J') {
-    command = Command::kDownloads;
+    if (repeated) return true;
+    command = Command::kShowDownloads;
   } else if (control && !shift && key == VK_OEM_COMMA) {
     command = Command::kSettings;
   } else if (control && !shift && key == 'L') {
@@ -443,6 +472,37 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   }
   PostMessageW(hwnd_, WM_COMMAND, static_cast<WPARAM>(command), 0);
   return true;
+}
+
+void MainWindow::EndTilePress(bool released) {
+  if (!tile_press_.on) return;
+  const TilePress press = tile_press_;
+  tile_press_ = {};
+  sidebar_.EndTileDrag();
+  if (GetCapture() == hwnd_) ReleaseCapture();
+  const auto& marks = callbacks_.bookmarks();
+  if (released && press.dragging && press.from != press.to) {
+    callbacks_.on_bookmark_moved(press.from, press.to);
+  } else if (released && !press.dragging && press.from < marks.size()) {
+    callbacks_.on_bookmark(std::wstring(marks[press.from].url), false);
+  }
+  Animate();
+}
+
+void MainWindow::OnTileMenu(size_t tile, POINT point) {
+  const auto& marks = callbacks_.bookmarks();
+  if (tile >= marks.size()) return;
+  const std::wstring url = marks[tile].url;  // the menu has a loop of its own
+  enum { kOpenBehind = 1, kRemove };
+  const HMENU menu = CreatePopupMenu();
+  AppendMenuW(menu, MF_STRING, kOpenBehind, L"Open in a new tab");
+  AppendMenuW(menu, MF_STRING, kRemove, L"Remove bookmark");
+  ClientToScreen(hwnd_, &point);
+  const int chosen =
+      TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
+  DestroyMenu(menu);
+  if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
+  if (chosen == kRemove) callbacks_.on_bookmark_removed(url);
 }
 
 void MainWindow::SetHover(SidebarHit hit) {
@@ -487,6 +547,17 @@ void MainWindow::OnMouseMove(POINT point) {
     field_.OnMouseDrag(point);
     return;
   }
+  if (tile_press_.on) {
+    const int x = std::abs(static_cast<int>(point.x - tile_press_.start.x));
+    const int y = std::abs(static_cast<int>(point.y - tile_press_.start.y));
+    if (std::max(x, y) >= Scale(kDragThreshold, dpi_)) tile_press_.dragging = true;
+    if (tile_press_.dragging) {
+      tile_press_.to = sidebar_.NearestTile(point);
+      sidebar_.SetTileDrag(tile_press_.from, tile_press_.to);
+      InvalidateSidebar();
+    }
+    return;
+  }
   if (press_.tab != kNoTab) {
     DragTo(point);
     return;
@@ -502,6 +573,7 @@ void MainWindow::OnMouseMove(POINT point) {
 }
 
 void MainWindow::OnClick(POINT point, bool middle) {
+  popover_.Hide();
   if (field_.visible() && suggestions_.Contains(point)) {
     const auto chosen = suggestions_.At(point);
     on_suggestion_ = true;
@@ -522,6 +594,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
   }
   if (middle) {
     if (hit.tab != kNoTab) model_.Close(hit.tab);
+    if (hit.kind == Kind::kTile) {
+      callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks()[hit.tile].url), true);
+    }
     return;
   }
   switch (hit.kind) {
@@ -531,6 +606,10 @@ void MainWindow::OnClick(POINT point, bool middle) {
       press_ = {.tab = hit.tab,
                 .start_y = static_cast<int>(point.y),
                 .grab = static_cast<int>(point.y) - sidebar_.RowTop(hit.tab)};
+      SetCapture(hwnd_);
+      break;
+    case Kind::kTile:
+      tile_press_ = {.on = true, .from = hit.tile, .to = hit.tile, .start = point};
       SetCapture(hwnd_);
       break;
     case Kind::kTabClose:
@@ -549,16 +628,16 @@ void MainWindow::OnClick(POINT point, bool middle) {
       callbacks_.on_command(Command::kNewTab);
       break;
     case Kind::kHistory:
-      callbacks_.on_command(Command::kHistory);
+      callbacks_.on_command(Command::kShowHistory);
       break;
     case Kind::kDownloads:
-      callbacks_.on_command(Command::kDownloads);
+      callbacks_.on_command(Command::kShowDownloads);
       break;
     case Kind::kSettings:
       callbacks_.on_command(Command::kSettings);
       break;
     case Kind::kBookmarks:
-      callbacks_.on_command(Command::kBookmarks);
+      callbacks_.on_command(Command::kShowBookmarks);
       break;
     case Kind::kStar:
       callbacks_.on_command(Command::kToggleBookmark);
@@ -591,6 +670,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
 }
 
 void MainWindow::OnThemeChanged() {
+  popover_.Hide();
   theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
   DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
@@ -603,6 +683,7 @@ void MainWindow::OnThemeChanged() {
 }
 
 void MainWindow::OnSize(WPARAM kind) {
+  popover_.Hide();
   host_.SetWindowVisible(kind != SIZE_MINIMIZED);
   if (kind != SIZE_MINIMIZED) Layout();
 }
@@ -754,6 +835,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       OnSize(wparam);
       return 0;
     case WM_MOVE:
+      popover_.Hide();
       host_.NotifyMoved();
       return 0;
     case WM_SETFOCUS:
@@ -806,6 +888,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         POINT screen = PointFrom(lparam);
         ClientToScreen(hwnd_, &screen);
         field_.OnContextMenu(screen);
+      } else if (const SidebarHit hit = sidebar_.HitTest(PointFrom(lparam));
+                 hit.kind == Kind::kTile && !fullscreen_ &&
+                 !(field_.visible() && suggestions_.Contains(PointFrom(lparam)))) {
+        OnTileMenu(hit.tile, PointFrom(lparam));
       }
       return 0;
     case WM_SETCURSOR: {
@@ -824,6 +910,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         field_.OnMouseUp();
         if (message == WM_LBUTTONUP) ReleaseCapture();
       }
+      EndTilePress(message == WM_LBUTTONUP);
       EndDrag();
       return 0;
     case WM_MBUTTONDOWN:

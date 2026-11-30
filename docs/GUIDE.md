@@ -42,15 +42,19 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 | `--test-hooks` | Messages for the end-to-end tests |
 
 ## History, downloads and settings
-Ctrl+H, Ctrl+J and Ctrl+, open them, as do the buttons at the bottom of the column, each in a tab that needs no engine. Type on the history page to search it.
+Ctrl+H, Ctrl+J and the buttons at the bottom of the column show the latest in a small card; its last row, or the
+shortcut again, opens all of them in a tab that needs no engine. Ctrl+, opens the settings. A download shows its card
+for some seconds when it starts. Type on the history page to search it.
 History is kept on this PC for 90 days, which the settings change; only http and https pages are in it. The
 settings take effect at once, except turning blocking on or off, which waits for the next start.
 
 The field suggests pages from the history and the bookmarks as you type: choose with the arrows or the mouse.
 
 ## Bookmarks
-Ctrl+D, or the star at the right of the address, keeps the page; the same again lets it go. Ctrl+Shift+O or the
-button at the bottom of the column lists them, newest first; type there to search. They are in `bookmarks.txt` in
+Ctrl+D, or the star at the right of the address, keeps the page; the same again lets it go. The first three rows of
+them stand as icons over the tabs: a click goes to the tab where the page is open or opens it, the middle button opens
+it behind, and dragging puts them in order. Ctrl+Shift+O or the button at the bottom of the column shows the latest,
+and all of them when asked again; type there to search. They are in `bookmarks.txt` in
 the profile and stay when the history is cleared.
 
 ## Sound

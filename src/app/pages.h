@@ -13,6 +13,7 @@
 #include "core/suggestions.h"
 #include "engine/downloads.h"
 #include "ui/panel.h"
+#include "ui/popover.h"
 
 namespace sill {
 
@@ -21,6 +22,7 @@ class Pages {
   struct Callbacks {
     std::function<void(PanelPage page, bool fresh)> show;
     std::function<void(const std::wstring& url)> open;
+    std::function<void(const std::wstring& url)> open_bookmark;
     std::function<void()> settings_changed;
     std::function<void()> bookmarks_changed;
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
@@ -40,9 +42,16 @@ class Pages {
   void OnQuery(const std::wstring& query);
   void OnDownloadsChanged();
 
+  // The card with the latest of a page, and what was clicked in it.
+  PopoverPage MakePopover(InternalPage page);
+  void OnPopover(bool side, size_t index);
+  InternalPage popover_page() const { return popover_page_; }
+
   // A page was visited.
   void Record(const std::wstring& url, const std::wstring& title);
-  bool IsBookmarked(const std::wstring& url) const { return bookmarks_.Contains(url); }
+  const std::vector<Visit>& bookmarks() const { return bookmarks_.items(); }
+  void MoveBookmark(size_t from, size_t to);
+  void RemoveBookmark(const std::wstring& url);
   // Keeps the page, or no longer when it is kept.
   void ToggleBookmark(const std::wstring& url, const std::wstring& title);
   // From the history and the bookmarks. What it needs is read at the first call and kept until
@@ -58,6 +67,8 @@ class Pages {
     int64_t time = 0;
     std::wstring url;
     uint32_t download = 0;
+    int action = 0;  // of an item of a card, and of its button
+    int side = 0;
   };
 
   void Refresh(bool fresh);
@@ -77,6 +88,7 @@ class Pages {
   void OnSettingsAction(const Target& target, int action);
   // Nothing when the file could not be read: it must not be written back then.
   std::optional<std::vector<Visit>> ReadHistory() const;
+  std::vector<Visit> RecentVisits() const;  // in the order of time
   void WriteHistory(const std::vector<Visit>& visits);
   bool SaveBookmarks(Bookmarks bookmarks);
   bool Confirm(int action);  // true the second time in a row
@@ -97,6 +109,8 @@ class Pages {
   std::optional<std::vector<Visit>> visits_;  // while the history page is in front
   std::optional<SuggestionSource> suggestions_;
   std::vector<Target> targets_;
+  InternalPage popover_page_ = InternalPage::kNone;
+  std::vector<Target> popover_targets_;
 };
 
 }  // namespace sill

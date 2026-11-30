@@ -22,7 +22,7 @@ bool Bookmarks::Contains(std::wstring_view url) const {
 
 bool Bookmarks::Add(Visit page) {
   if (!IsWorthKeeping(page.url) || Contains(page.url)) return false;
-  items_.insert(items_.begin(), std::move(page));
+  items_.push_back(std::move(page));
   return true;
 }
 
@@ -31,6 +31,13 @@ bool Bookmarks::Retitle(std::wstring_view url, std::wstring_view title) {
   if (it == items_.end() || it->title == title) return false;
   it->title = title;
   return true;
+}
+
+void Bookmarks::Move(size_t from, size_t to) {
+  if (from >= items_.size() || to >= items_.size()) return;
+  Visit page = std::move(items_[from]);
+  items_.erase(items_.begin() + static_cast<std::ptrdiff_t>(from));
+  items_.insert(items_.begin() + static_cast<std::ptrdiff_t>(to), std::move(page));
 }
 
 bool Bookmarks::Remove(std::wstring_view url) {

@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 
+#include "core/internal_pages.h"
 #include "core/motion.h"
 #include "core/tab_model.h"
 #include "engine/tab_host.h"
@@ -13,6 +14,7 @@
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/panel.h"
+#include "ui/popover.h"
 #include "ui/sidebar.h"
 #include "ui/suggestion_list.h"
 #include "ui/theme.h"
@@ -38,6 +40,9 @@ enum class Command {
   kSettings,
   kBookmarks,
   kToggleBookmark,
+  kShowHistory,  // in a card beside its button
+  kShowDownloads,
+  kShowBookmarks,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -51,7 +56,11 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
-    std::function<bool(const std::wstring& url)> is_bookmarked;
+    std::function<const std::vector<Visit>&()> bookmarks;
+    std::function<void(const std::wstring& url, bool background)> on_bookmark;
+    std::function<void(size_t from, size_t to)> on_bookmark_moved;
+    std::function<void(const std::wstring& url)> on_bookmark_removed;
+    std::function<void(Popover::Part part, size_t index)> on_popover;
     std::function<void()> on_field_closed;
     // Extra messages, used by the end-to-end tests. True when handled.
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
@@ -78,7 +87,13 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void SetAppearance(const Appearance& look);
   void ShowPanel(PanelPage page, bool fresh);
   void HidePanel() { panel_.Clear(); }
-  void OnBookmarksChanged() { InvalidateSidebar(); }
+  void OnBookmarksChanged();
+  void ShowPopover(InternalPage page, PopoverPage content, bool brief);
+  void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
+  void HidePopover() { popover_.Hide(); }
+  bool popover_visible() const { return popover_.visible(); }
+  bool popover_brief() const { return popover_.brief(); }
+  bool popover_just_hidden() const { return popover_.JustHidden(); }
   void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
   bool field_visible() const { return field_.visible(); }
 
@@ -105,6 +120,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnMouseMove(POINT point);
   void OnClick(POINT point, bool middle);
   void DragTo(POINT point);
+  void EndTilePress(bool released);
+  void OnTileMenu(size_t tile, POINT point);
   void EndDrag();
   void OnFocus();
   bool OnCopyData(const COPYDATASTRUCT& data);
@@ -142,6 +159,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   AddressField field_;
   Panel panel_{painter_, icons_};
   SuggestionList suggestions_{icons_};
+  Popover popover_{painter_, icons_};
   bool fullscreen_ = false;
   bool dispatching_ = false;
   bool tracking_mouse_ = false;
@@ -160,6 +178,15 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     bool dragging = false;
   };
   Press press_;
+  // The bookmark under the pressed button.
+  struct TilePress {
+    bool on = false;
+    size_t from = 0;
+    size_t to = 0;
+    POINT start{};
+    bool dragging = false;
+  };
+  TilePress tile_press_;
   WINDOWPLACEMENT placement_{};  // before fullscreen
 };
 

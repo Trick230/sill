@@ -24,7 +24,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Script filters of eleven kinds, with code of our own.
 - History, downloads and settings pages, drawn by Sill.
 - Suggestions from the history in the field, and buttons for the pages of Sill.
-- Bookmarks, with a page of their own and suggestions in the field.
+- Bookmarks, as icons over the tabs, with a page of their own and suggestions in the field.
+- Cards with the latest history, downloads and bookmarks, in place of the engine's list of downloads.
 - Appearance settings, and animations on the pages of Sill.
 - Address bar edited in place, with its own selection and caret.
 - Portable build, unit tests and end-to-end tests with memory limits.

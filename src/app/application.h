@@ -38,6 +38,9 @@ class Application : public TabModelObserver {
   void OnClosing();
   void OnPageShown();
   void OpenInternal(const wchar_t* url);
+  void ShowPopover(InternalPage page);
+  void OnPopover(Popover::Part part, size_t index);
+  void OpenBookmark(std::wstring url, bool background);
   void ApplySettings();
   TabHost::Config HostConfig();
   void OnLowMemory();

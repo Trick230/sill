@@ -1,0 +1,357 @@
+#include "ui/popover.h"
+
+#include <dwmapi.h>
+#include <windowsx.h>
+
+#include <algorithm>
+#include <cwctype>
+#include <utility>
+
+#include "core/url_input.h"
+#include "ui/back_buffer.h"
+
+namespace sill {
+namespace {
+
+constexpr wchar_t kClass[] = L"SillPopover";
+constexpr DWORD kCornerPreference = 33;  // DWMWA_WINDOW_CORNER_PREFERENCE
+constexpr DWORD kBorderColor = 34;       // DWMWA_BORDER_COLOR
+constexpr int kRoundCorners = 2;         // DWMWCP_ROUND
+
+// Device-independent pixels.
+constexpr int kWidth = 320;
+constexpr int kPad = 6;
+constexpr int kHeader = 34;
+constexpr int kItem = 46;
+constexpr int kFooter = 34;
+constexpr int kSide = 34;
+
+enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer };
+constexpr UINT kFrameMs = 15;
+constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr UINT kBriefMs = 5'000;
+constexpr UINT kAgainMs = 1'000;
+constexpr uint64_t kJustMs = 250;
+
+}  // namespace
+
+Popover::~Popover() {
+  if (hwnd_) DestroyWindow(hwnd_);
+}
+
+bool Popover::Create(HWND owner, HINSTANCE instance) {
+  owner_ = owner;
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = WndProc;
+  wc.hInstance = instance;
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  wc.lpszClassName = kClass;
+  if (!RegisterClassExW(&wc)) return false;
+  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, L"", WS_POPUP, 0, 0, 0, 0, owner,
+                       nullptr, instance, this)) {
+    return false;
+  }
+  DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  return true;
+}
+
+void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, bool brief,
+                   bool motion) {
+  if (!hwnd_) return;
+  page_ = std::move(page);
+  place_ = place;
+  theme_ = theme;
+  brief_ = brief;
+  hover_ = pressed_ = {};
+  DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
+  if (!visible_) alpha_ = motion ? 0 : 255;
+  SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
+  if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+  if (brief) {
+    SetTimer(hwnd_, kLeaveTimer, kBriefMs, nullptr);
+  } else {
+    KillTimer(hwnd_, kLeaveTimer);
+  }
+  visible_ = true;
+  Arrange(SWP_SHOWWINDOW);
+  if (!brief) {
+    SetActiveWindow(hwnd_);
+    SetFocus(hwnd_);
+  }
+}
+
+void Popover::Update(PopoverPage page) {
+  if (!visible_) return;
+  page_ = std::move(page);
+  if (hover_.index >= ItemCount()) hover_ = {};
+  Arrange(0);
+}
+
+void Popover::Arrange(UINT flags) {
+  const int width = S(kWidth);
+  const int height = Height();
+  const int left = static_cast<int>(place_.corner.x) - (place_.at_right ? width : 0);
+  SetWindowPos(hwnd_, nullptr, left, static_cast<int>(place_.corner.y) - height, width, height,
+               SWP_NOACTIVATE | SWP_NOZORDER | flags);
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Popover::Hide(bool focus_owner) {
+  if (!visible_) return;
+  visible_ = false;
+  hidden_at_ = GetTickCount64();
+  KillTimer(hwnd_, kFadeTimer);
+  KillTimer(hwnd_, kLeaveTimer);
+  // Otherwise Windows may give the focus to another program.
+  if (focus_owner && GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
+  ShowWindow(hwnd_, SW_HIDE);
+  pointer_inside_ = false;
+  page_ = {};
+}
+
+bool Popover::JustHidden() const { return !brief_ && GetTickCount64() - hidden_at_ < kJustMs; }
+
+size_t Popover::ItemCount() const {
+  const int room = place_.room - S(2 * kPad + kHeader + kFooter);
+  return std::min(page_.items.size(), static_cast<size_t>(std::max(room / S(kItem), 1)));
+}
+
+int Popover::Height() const {
+  // With nothing in it there is a row for saying so.
+  const int rows = std::max(static_cast<int>(ItemCount()), 1);
+  return S(2 * kPad + kHeader + kFooter) + rows * S(kItem);
+}
+
+RECT Popover::ItemRect(size_t index) const {
+  const int top = S(kPad + kHeader) + static_cast<int>(index) * S(kItem);
+  return {S(kPad), top, S(kWidth - kPad), top + S(kItem)};
+}
+
+RECT Popover::SideRect(size_t index) const {
+  const RECT item = ItemRect(index);
+  return {item.right - S(kSide), item.top, item.right, item.bottom};
+}
+
+RECT Popover::AllRect() const {
+  const int bottom = Height() - S(kPad);
+  return {S(kPad), bottom - S(kFooter), S(kWidth - kPad), bottom};
+}
+
+Popover::Hit Popover::HitTest(POINT point) const {
+  const RECT all = AllRect();
+  if (PtInRect(&all, point)) return {Part::kAll, 0};
+  for (size_t i = 0; i < ItemCount(); ++i) {
+    const RECT item = ItemRect(i);
+    if (!PtInRect(&item, point)) continue;
+    const RECT side = SideRect(i);
+    const bool on_side = !page_.items[i].side.empty() && PtInRect(&side, point);
+    return {on_side ? Part::kSide : Part::kItem, i};
+  }
+  return {};
+}
+
+void Popover::SetHover(Hit hit) {
+  if (hover_ == hit) return;
+  hover_ = hit;
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Popover::Click(Hit hit) {
+  if (hit.part == Part::kNone || !clicked_) return;
+  // What the button does is seen here; the rest leads elsewhere.
+  if (hit.part == Part::kSide) {
+    // What comes under the pointer at the second click of a double one was not meant.
+    const uint64_t now = GetTickCount64();
+    if (now - side_at_ < GetDoubleClickTime()) return;
+    side_at_ = now;
+  } else {
+    Hide();
+  }
+  clicked_(hit.part, hit.index);
+}
+
+bool Popover::OnKey(UINT key) {
+  if (key == VK_ESCAPE) {
+    Hide();
+    return true;
+  }
+  if (key == VK_RETURN) {
+    Click(hover_);
+    return true;
+  }
+  if (key != VK_DOWN && key != VK_UP) return false;
+  // The items, and the row at the end.
+  const int places = static_cast<int>(ItemCount()) + 1;
+  int now = key == VK_DOWN ? -1 : 0;
+  if (hover_.part == Part::kAll) {
+    now = places - 1;
+  } else if (hover_.part != Part::kNone) {
+    now = static_cast<int>(hover_.index);
+  }
+  const int next = (now + (key == VK_DOWN ? 1 : places - 1)) % places;
+  if (next == places - 1) {
+    SetHover({Part::kAll, 0});
+  } else {
+    SetHover({Part::kItem, static_cast<size_t>(next)});
+  }
+  return true;
+}
+
+void Popover::OnTimer(UINT_PTR timer) {
+  if (timer == kFadeTimer) {
+    alpha_ = std::min(alpha_ + kFadeStep, 255);
+    SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
+    if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+  } else if (timer == kLeaveTimer) {
+    if (pointer_inside_) {
+      SetTimer(hwnd_, kLeaveTimer, kAgainMs, nullptr);
+    } else {
+      Hide();
+    }
+  }
+}
+
+void Popover::PaintItem(size_t index) {
+  const PopoverItem& item = page_.items[index];
+  const RECT rect = ItemRect(index);
+  const auto radius = static_cast<float>(S(metrics::kButtonRadius));
+  const bool lit = hover_.part != Part::kAll && hover_.part != Part::kNone && hover_.index == index;
+  if (lit) painter_.FillRound(rect, radius, theme_.hover);
+  const int size = S(metrics::kIcon);
+  const int left = static_cast<int>(rect.left) + S(metrics::kRowLead);
+  const int middle = static_cast<int>(rect.top + rect.bottom) / 2;
+  const RECT icon{left, middle - size / 2, left + size, middle - size / 2 + size};
+  if (const IconImage* image = icons_.Get(item.icon_url, size)) {
+    painter_.Image(image->pixels.data(), image->size, icon);
+  } else {
+    const std::wstring host = DisplayHost(item.icon_url);
+    const wchar_t letter = static_cast<wchar_t>(std::towupper(host.empty() ? L'?' : host[0]));
+    const IconImage& tile = icons_.Tile(theme_.dark ? RGB(255, 255, 255) : RGB(0, 0, 0), size);
+    painter_.Image(tile.pixels.data(), tile.size, icon, 0.09f);
+    painter_.Text(std::wstring_view(&letter, 1), icon, TextStyle::kTile, theme_.text_muted,
+                  TextAlign::kCenter);
+  }
+  const int start = left + size + S(metrics::kRowLead);
+  const int end = item.side.empty() ? static_cast<int>(rect.right) - S(8)
+                                    : static_cast<int>(SideRect(index).left);
+  painter_.Text(item.text, {start, rect.top + S(5), end, middle + S(2)}, TextStyle::kBody,
+                theme_.text, TextAlign::kLeft);
+  painter_.Text(item.detail, {start, middle + S(1), end, rect.bottom - S(5)}, TextStyle::kSmall,
+                theme_.text_muted, TextAlign::kLeft);
+  if (!item.side.empty()) {
+    const bool on_side = lit && hover_.part == Part::kSide;
+    if (on_side) painter_.FillRound(SideRect(index), radius, theme_.selected);
+    painter_.Text(item.side, SideRect(index), TextStyle::kIcon,
+                  on_side ? theme_.text : theme_.text_muted, TextAlign::kCenter);
+  }
+  if (item.progress >= 0) {
+    const auto from = static_cast<float>(start);
+    const auto to = static_cast<float>(end);
+    const auto bottom = static_cast<float>(rect.bottom - S(2));
+    const auto line = static_cast<float>(S(2));
+    painter_.FillRoundF(from, bottom - line, to, bottom, line / 2, theme_.selected);
+    painter_.FillRoundF(from, bottom - line, from + (to - from) * std::min(item.progress, 1.0f),
+                        bottom, line / 2, theme_.text);
+  }
+}
+
+void Popover::Paint() {
+  PAINTSTRUCT ps;
+  const HDC dc = BeginPaint(hwnd_, &ps);
+  RECT area{};
+  GetClientRect(hwnd_, &area);
+  if (area.right > 0 && area.bottom > 0) {
+    const BackBuffer buffer(dc, area);
+    if (buffer && painter_.Begin(buffer.dc(), area, place_.dpi)) {
+      painter_.Clear(Color(theme_.field));
+      const int lead = S(kPad + metrics::kRowLead);
+      painter_.Text(page_.title, {lead, S(kPad), S(kWidth) - lead, S(kPad + kHeader)},
+                    TextStyle::kStrong, theme_.text, TextAlign::kLeft);
+      if (page_.items.empty()) {
+        RECT row = ItemRect(0);
+        row.left = lead;
+        painter_.Text(page_.empty, row, TextStyle::kBody, theme_.text_muted, TextAlign::kLeft);
+      }
+      for (size_t i = 0; i < ItemCount(); ++i) PaintItem(i);
+      RECT all = AllRect();
+      const bool lit = hover_.part == Part::kAll;
+      if (lit) {
+        painter_.FillRound(all, static_cast<float>(S(metrics::kButtonRadius)), theme_.hover);
+      }
+      painter_.Text(page_.all, all, TextStyle::kBody, lit ? theme_.text : theme_.text_muted,
+                    TextAlign::kCenter);
+      painter_.End();
+      GdiFlush();
+      buffer.Present();
+    }
+  }
+  EndPaint(hwnd_, &ps);
+}
+
+LRESULT Popover::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  switch (message) {
+    case WM_PAINT:
+      Paint();
+      return 0;
+    case WM_ERASEBKGND:
+      return 1;
+    case WM_TIMER:
+      OnTimer(wparam);
+      return 0;
+    case WM_ACTIVATE:
+      if (LOWORD(wparam) == WA_INACTIVE && !brief_) Hide(false);
+      return 0;
+    case WM_MOUSEACTIVATE:
+      if (brief_) return MA_NOACTIVATE;
+      break;
+    case WM_KEYDOWN:
+      if (OnKey(static_cast<UINT>(wparam))) return 0;
+      break;
+    case WM_MOUSEMOVE:
+      if (!pointer_inside_) {
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
+        pointer_inside_ = TrackMouseEvent(&track) != FALSE;
+      }
+      SetHover(HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}));
+      return 0;
+    case WM_MOUSELEAVE:
+      pointer_inside_ = false;
+      SetHover({});
+      return 0;
+    case WM_LBUTTONDOWN:
+      pressed_ = HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+      return 0;
+    case WM_LBUTTONUP: {
+      const Hit hit = HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+      if (std::exchange(pressed_, {}) == hit) Click(hit);
+      return 0;
+    }
+    case WM_CLOSE:  // Alt+F4 is about the program
+      Hide();
+      PostMessageW(owner_, WM_CLOSE, 0, 0);
+      return 0;
+    default:
+      break;
+  }
+  return DefWindowProcW(hwnd_, message, wparam, lparam);
+}
+
+LRESULT CALLBACK Popover::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+  if (message == WM_NCCREATE) {
+    auto* self = static_cast<Popover*>(reinterpret_cast<CREATESTRUCTW*>(lparam)->lpCreateParams);
+    self->hwnd_ = hwnd;
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
+  }
+  auto* self = reinterpret_cast<Popover*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+  if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
+    self->visible_ = false;
+    self->hwnd_ = nullptr;
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+  }
+  return self ? self->OnMessage(message, wparam, lparam)
+              : DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+}  // namespace sill

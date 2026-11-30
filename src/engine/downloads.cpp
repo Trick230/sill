@@ -27,6 +27,7 @@ void Downloads::Configure(std::wstring folder, bool ask_where) {
 }
 
 void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args) {
+  args->put_Handled(TRUE);  // the engine shows no list of its own
   if (ask_where_) {
     ComPtr<ICoreWebView2Deferral> deferral;
     if (FAILED(args->GetDeferral(deferral.Out()))) return;
@@ -98,6 +99,7 @@ void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::
       &token);
   Update(id);
   Changed(true);
+  if (started_) started_();
 }
 
 void Downloads::Update(uint32_t id) {

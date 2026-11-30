@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "core/history.h"
 #include "core/motion.h"
 #include "core/tab_model.h"
 #include "ui/icon_cache.h"
@@ -30,6 +31,7 @@ struct SidebarHit {
     kReload,
     kAddress,
     kStar,
+    kTile,
     kNewTab,
     kHistory,
     kDownloads,
@@ -40,6 +42,7 @@ struct SidebarHit {
   };
   Kind kind = Kind::kNone;
   TabId tab = kNoTab;
+  size_t tile = 0;  // the bookmark
 
   bool operator==(const SidebarHit&) const = default;
 };
@@ -60,9 +63,16 @@ class Sidebar {
   void SetNavigation(std::function<Navigation()> navigation) {
     navigation_ = std::move(navigation);
   }
-  void SetBookmarked(std::function<bool(const std::wstring& url)> bookmarked) {
-    bookmarked_ = std::move(bookmarked);
+  void SetBookmarks(std::function<const std::vector<Visit>&()> bookmarks) {
+    bookmarks_ = std::move(bookmarks);
   }
+  // While a bookmark is dragged the grid is drawn as it would be.
+  void SetTileDrag(size_t from, size_t to) {
+    tile_from_ = from;
+    tile_to_ = to;
+  }
+  void EndTileDrag() { tile_from_ = tile_to_ = 0; }
+  size_t NearestTile(POINT point) const;
   void SetDivider(bool divider) { divider_ = divider; }
   void SetEditing(bool editing) { editing_ = editing; }
   // From 0 to 1 while files come in, negative otherwise.
@@ -82,6 +92,7 @@ class Sidebar {
   SidebarHit HitTest(POINT point) const;  // client coordinates
 
   RECT AddressRect() const;
+  RECT FooterRect(int from_left) const;
 
   // Where things should be changed: the model, the hover or the scroll. Without motion everything
   // is there at once.
@@ -119,7 +130,12 @@ class Sidebar {
   RECT StarRect() const;  // in the address
   bool HasStar() const;
   RECT CaptionButtonRect(int from_right) const;
-  RECT FooterRect(int from_left) const;
+  const std::vector<Visit>& Marks() const;
+  int TileColumns() const;
+  size_t TileCount() const;
+  int GridHeight() const;  // with the gap under it, 0 when there is none
+  RECT TileRect(size_t index) const;
+  void PaintTiles(Painter& painter, const Theme& theme) const;
   RECT ListRect() const;
   RECT RowRect(size_t index) const;  // one past the last tab is the new-tab row
   RECT RowCloseRect(const RECT& row) const;
@@ -136,14 +152,16 @@ class Sidebar {
   void PaintFooter(Painter& painter, const Theme& theme) const;
   void PaintNewTab(Painter& painter, const Theme& theme) const;
   void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
-  void PaintIcon(Painter& painter, const Theme& theme, const Tab& tab, const RECT& rect,
+  void PaintIcon(Painter& painter, const Theme& theme, const std::wstring& url, const RECT& rect,
                  float opacity) const;
 
   const TabModel& model_;
   IconCache& icons_;
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
-  std::function<bool(const std::wstring& url)> bookmarked_;
+  std::function<const std::vector<Visit>&()> bookmarks_;
+  size_t tile_from_ = 0;
+  size_t tile_to_ = 0;
   UINT dpi_ = 96;
   int left_ = 0;
   int width_ = 232;

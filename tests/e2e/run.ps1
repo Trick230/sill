@@ -36,8 +36,8 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; SelectTab = 16 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; SelectTab = 19 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -116,7 +116,7 @@ function Get-ClientHeight {
   $r = New-Object Native+Rect; [void][Native]::GetClientRect($hwnd, [ref]$r)
   return $r.B * 96 / ([Native]::GetDpiForWindow($hwnd) * 1.08)
 }
-function Save-Shot([string]$name) {
+function Save-Shot([string]$name, [IntPtr]$hwnd = $script:hwnd) {
   if (-not $Shots) { return }
   New-Item -ItemType Directory -Force $Shots | Out-Null
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
@@ -417,6 +417,15 @@ try {
   Start-Sleep -Milliseconds 600; Save-Shot 'bookmarks'
   Send-Command $cmd.ToggleBookmark
   Test-That 'a page of Sill is not kept' (-not (& $marks).Contains('sill:'))
+  $tabs = Get-State Tabs
+  Send-Mouse 0x201 29 105 1; Send-Mouse 0x202 29 105
+  Test-That 'a bookmark in the column goes to its open tab' ((Wait-For { (Get-State Status) -eq 2 } 3) -and (Get-State Tabs) -eq $tabs)
+  Send-Command $cmd.ShowBookmarks
+  Test-That 'the latest are in a card' ((Get-State Popover) -eq 1)
+  $card = { [Native]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'SillPopover', [NullString]::Value) }
+  Start-Sleep -Milliseconds 400; Save-Shot 'card-bookmarks' (& $card)
+  Send-Command ($cmd.SelectTab + 1)
+  Test-That 'which goes with another tab' ((Get-State Popover) -eq 0)
   Send-Command $cmd.CloseTab
   [void](Wait-For { (Get-State Status) -eq 2 })
   Send-Command $cmd.ToggleBookmark
@@ -425,6 +434,7 @@ try {
   [IO.File]::WriteAllText("$work\dl\got.txt", 'there before')
   [void](Invoke-Page $port "$url/plain" $save $true)
   Test-That 'a download goes to the chosen folder, beside one of the same name' (Wait-For { Test-Path "$work\dl\got (2).txt" } 10)
+  Test-That 'a download shows itself' (Wait-For { (Get-State Popover) -eq 1 } 3)
   Test-That 'which is not touched' ([IO.File]::ReadAllText("$work\dl\got.txt") -eq 'there before')
   Test-That 'and is in the list, done' (Wait-For { try { @((Get-Content "$data\downloads.txt" -ErrorAction Stop) | Where-Object { $_ -match "^\d+`t2`t" }).Count -eq 1 } catch { $false } } 5)
   [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => location.href = "http://localhost:1/none", 50)'); Start-Sleep -Seconds 4
@@ -439,7 +449,10 @@ try {
   Test-That 'a suggestion is opened with the arrow and Enter' (Wait-For { (Get-State Status) -eq 2 } 8)
   Send-Mouse 0x201 60 ([int]((Get-ClientHeight) - 23)) 1
   Send-Mouse 0x202 60 ([int]((Get-ClientHeight) - 23))
-  Test-That 'the column opens the downloads' (Wait-For { (Get-State Status) -eq 5 } 3)
+  Test-That 'the column shows the latest downloads' (Wait-For { (Get-State Popover) -eq 1 } 3)
+  Start-Sleep -Milliseconds 400; Save-Shot 'card-downloads' (& $card)
+  Send-Command $cmd.Downloads
+  Test-That 'and opens all of them' (Wait-For { (Get-State Status) -eq 5 } 3)
   Test-That 'a page that failed is not a visit' (-not (Get-Content "$data\history.txt" -Raw).Contains('/none'))
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 

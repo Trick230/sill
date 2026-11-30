@@ -68,6 +68,10 @@ constexpr CategoryLook kCategories[] = {
 
 constexpr size_t kMaxRows = 3'000;
 constexpr size_t kMaxSuggestionBytes = 2 << 20;  // of the end of the history
+constexpr size_t kPopoverItems = 8;
+constexpr wchar_t kGlyphCross[] = L"\uE711";
+constexpr wchar_t kGlyphFolder[] = L"\uE838";
+constexpr wchar_t kGlyphAgain[] = L"\uE72C";
 constexpr uint64_t kConfirmMs = 700;
 constexpr int64_t kNewBookmarkSeconds = 30;
 
@@ -307,17 +311,21 @@ void Pages::TidyHistoryFile() {
   if (tidy != *visits) WriteHistory(tidy);
 }
 
+std::vector<Visit> Pages::RecentVisits() const {
+  if (settings_.history_days == 0) return {};
+  const std::string data = ReadWholeFile(history_path_).value_or("");
+  std::string_view recent = data;
+  if (recent.size() > kMaxSuggestionBytes) {
+    recent.remove_prefix(recent.size() - kMaxSuggestionBytes);
+    recent.remove_prefix(std::min(recent.find('\n'), recent.size() - 1) + 1);
+  }
+  return DecodeHistory(recent);
+}
+
 std::vector<Suggestion> Pages::Suggest(const std::wstring& text) {
   if (text.empty()) return {};
   if (!suggestions_) {
-    const std::string data =
-        settings_.history_days == 0 ? "" : ReadWholeFile(history_path_).value_or("");
-    std::string_view recent = data;
-    if (recent.size() > kMaxSuggestionBytes) {
-      recent.remove_prefix(recent.size() - kMaxSuggestionBytes);
-      recent.remove_prefix(std::min(recent.find('\n'), recent.size() - 1) + 1);
-    }
-    suggestions_.emplace(DecodeHistory(recent), bookmarks_.items(), UnixNow());
+    suggestions_.emplace(RecentVisits(), bookmarks_.items(), UnixNow());
   }
   return suggestions_->Find(text, SuggestionList::kMaxRows);
 }
@@ -412,6 +420,7 @@ bool Pages::SaveBookmarks(Bookmarks bookmarks) {
   bookmarks_ = std::move(bookmarks);
   suggestions_.reset();
   callbacks_.bookmarks_changed();
+  if (page_ == InternalPage::kBookmarks) Refresh(false);
   return true;
 }
 
@@ -420,6 +429,17 @@ void Pages::ToggleBookmark(const std::wstring& url, const std::wstring& title) {
   if (changed.Remove(url) || changed.Add({UnixNow(), url, title})) {
     if (!SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
   }
+}
+
+void Pages::MoveBookmark(size_t from, size_t to) {
+  Bookmarks changed = bookmarks_;
+  changed.Move(from, to);
+  if (!SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
+}
+
+void Pages::RemoveBookmark(const std::wstring& url) {
+  Bookmarks changed = bookmarks_;
+  if (changed.Remove(url) && !SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
 }
 
 std::vector<PanelRow> Pages::BookmarkRows() {
@@ -457,13 +477,16 @@ std::vector<PanelRow> Pages::BookmarkRows() {
 
 void Pages::OnBookmarkAction(const Target& target, int action) {
   if (action == kOpen) {
-    callbacks_.open(target.url);
+    callbacks_.open_bookmark(target.url);
     return;
   }
   if (action != kRemove) return;
   Bookmarks changed = bookmarks_;
   changed.Remove(target.url);
-  note_ = SaveBookmarks(std::move(changed)) ? L"" : L"The bookmarks could not be saved.";
+  const bool saved = SaveBookmarks(std::move(changed));
+  if (!saved) MessageBeep(MB_ICONWARNING);
+  if (page_ != InternalPage::kBookmarks) return;
+  note_ = saved ? L"" : L"The bookmarks could not be saved.";
   Refresh(false);
 }
 
@@ -542,6 +565,96 @@ void Pages::OnDownloadAction(const Target& target, int action) {
       break;
     default:
       break;
+  }
+}
+
+// The cards
+
+PopoverPage Pages::MakePopover(InternalPage which) {
+  popover_page_ = which;
+  popover_targets_.clear();
+  PopoverPage page;
+  page.title = TitleOf(which);
+  const auto add = [&](PopoverItem item, Target target) {
+    page.items.push_back(std::move(item));
+    popover_targets_.push_back(std::move(target));
+  };
+  if (which == InternalPage::kHistory) {
+    page.all = L"All history";
+    page.empty = settings_.history_days == 0 ? L"History is off, in the settings."
+                                             : L"The pages you visit will be here.";
+    std::vector<Visit> visits = RecentVisits();
+    const int64_t offset = UtcOffsetSeconds();
+    const int64_t today = DayOf(UnixNow(), offset);
+    while (!visits.empty() && page.items.size() < kPopoverItems) {
+      const Visit visit = std::move(visits.back());
+      visits.pop_back();
+      if (std::ranges::find(popover_targets_, visit.url, &Target::url) != popover_targets_.end()) {
+        continue;
+      }
+      const std::wstring host = DisplayHost(visit.url);
+      const bool is_today = DayOf(visit.time, offset) == today;
+      add({.text = visit.title.empty() ? host : visit.title,
+           .detail = (is_today ? TimeText(visit.time) : DateText(visit.time)) + L"   " + host,
+           .icon_url = visit.url},
+          {.time = visit.time, .url = visit.url, .action = kOpen});
+    }
+  } else if (which == InternalPage::kBookmarks) {
+    page.all = L"All bookmarks";
+    page.empty = L"Ctrl+D, or the star, keeps a page here.";
+    std::vector<Visit> items = bookmarks_.items();
+    std::ranges::stable_sort(items, std::ranges::greater(), &Visit::time);
+    if (items.size() > kPopoverItems) items.resize(kPopoverItems);
+    for (const Visit& mark : items) {
+      const std::wstring host = DisplayHost(mark.url);
+      add({.text = mark.title.empty() ? host : mark.title,
+           .detail = host,
+           .icon_url = mark.url,
+           .side = kGlyphCross},
+          {.url = mark.url, .action = kOpen, .side = kRemove});
+    }
+  } else if (which == InternalPage::kDownloads) {
+    page.all = L"All downloads";
+    page.empty = L"Downloads will be here.";
+    for (const Download& d : downloads_.list().items()) {
+      if (page.items.size() == kPopoverItems) break;
+      const bool exists = d.state == DownloadState::kDone && FileExists(d.path);
+      PopoverItem item{.text = FileName(d.path),
+                       .detail = StateText(d, exists) + L"   " + DisplayHost(d.url),
+                       .icon_url = d.url};
+      Target target{.url = d.url, .download = d.id};
+      if (d.IsActive()) {
+        item.progress = static_cast<float>(std::max(d.Progress(), 0.0));
+        item.side = kGlyphCross;
+        target.side = kCancel;
+      } else if (exists) {
+        item.side = kGlyphFolder;
+        target.action = kOpenFile;
+        target.side = kShowFile;
+      } else if (IsWebUrl(d.url)) {
+        item.side = kGlyphAgain;
+        target.side = kRetry;
+      } else {
+        item.side = kGlyphCross;
+        target.side = kRemove;
+      }
+      add(std::move(item), std::move(target));
+    }
+  }
+  return page;
+}
+
+void Pages::OnPopover(bool side, size_t index) {
+  if (index >= popover_targets_.size()) return;
+  const Target target = popover_targets_[index];
+  const int action = side ? target.side : target.action;
+  if (action == 0) return;
+  if (popover_page_ == InternalPage::kHistory) {
+    OnHistoryAction(target, action);
+  } else if (popover_page_ == InternalPage::kBookmarks) {
+    OnBookmarkAction(target, action);
+  } else if (popover_page_ == InternalPage::kDownloads) {
+    OnDownloadAction(target, action);
   }
 }
 
