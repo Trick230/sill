@@ -49,7 +49,11 @@ function Wait-For([scriptblock]$condition, [int]$seconds = 20) {
   return $false
 }
 function Get-State([string]$what) { [int64][Native]::SendMessageW($hwnd, $WM_TESTQUERY, [IntPtr]$qry[$what], [IntPtr]::Zero) }
-function Send-Command([int]$id) { [void][Native]::SendMessageW($hwnd, 0x111, [IntPtr]$id, [IntPtr]::Zero) }
+# One that arrives while Sill handles a message is put off until it has.
+function Send-Command([int]$id) {
+  [void][Native]::SendMessageW($hwnd, 0x111, [IntPtr]$id, [IntPtr]::Zero)
+  Start-Sleep -Milliseconds 60
+}
 function Send-LowMemory { [void][Native]::SendMessageW($hwnd, $WM_LOWMEM, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Get-Engine { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) }) }
 function Start-Sill([string[]]$extra = @('--no-blocking')) {
@@ -83,7 +87,7 @@ function New-Page([string]$name, [string]$body) {
 function Get-ClientColor([int]$x, [int]$y) {
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
   $p = New-Object Native+Point; [void][Native]::ClientToScreen($hwnd, [ref]$p)
-  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # kUiPercent in ui\theme.h
+  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # Appearance::scale
   $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
   $g = [Drawing.Graphics]::FromImage($bitmap); $dc = $g.GetHdc()
   [void][Native]::PrintWindow($hwnd, $dc, 2); $g.ReleaseHdc($dc)
@@ -92,7 +96,7 @@ function Get-ClientColor([int]$x, [int]$y) {
   return $color.ToArgb() -band 0xFFFFFF
 }
 function Send-Mouse([int]$message, [int]$x, [int]$y, [int]$buttons = 0) {
-  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # kUiPercent in ui\theme.h
+  $dpi = [Native]::GetDpiForWindow($hwnd) * 1.08  # Appearance::scale
   $position = ([int]($y * $dpi / 96) -shl 16) -bor [int]($x * $dpi / 96)
   [void][Native]::SendMessageW($hwnd, $message, [IntPtr]$buttons, [IntPtr]$position)
 }

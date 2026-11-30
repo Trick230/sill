@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/discard_policy.h"
+#include "core/settings.h"
 #include "core/tab_model.h"
 #include "engine/blocker.h"
 #include "engine/environment.h"
@@ -76,6 +77,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool IsBlockingOff(std::wstring_view url) const;
   bool rules_installed() const { return blocker_.rules_installed(); }
   void SetBounds(const RECT& bounds);
+  // Of pages that have both.
+  void SetColorScheme(ThemeChoice choice);
+  void SetCorners(int radius);  // of the pages, in pixels
   void SetBackground(COLORREF color) { background_ = color; }
   void SetWindowVisible(bool visible);
   void FocusPage();
@@ -132,6 +136,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
                            const ViewReady& ready);
   void FailPage(TabId id, uint32_t generation);
   void NoteVisit(TabId id);
+  void ApplyScheme(ICoreWebView2* view) const;
+  void ApplyCorners() const;
   void ShowIfActive(TabId id);
   void LabelSound(int attempts);
   void SuspendWhileHidden(bool was_idle);
@@ -155,6 +161,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   TabHostDelegate* delegate_ = nullptr;
   COLORREF background_ = RGB(255, 255, 255);
   RECT bounds_{};
+  ThemeChoice scheme_ = ThemeChoice::kSystem;
+  int corners_ = 0;
   bool window_visible_ = true;
   uint64_t warm_until_ms_ = 0;
   uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize

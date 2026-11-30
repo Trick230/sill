@@ -30,6 +30,13 @@ TEST(SettingsRoundTrip) {
   s.search = "ecosia";
   s.download_dir = L"D:\\caf\u00e9 = x";
   s.history_days = Settings::kForever;
+  s.look = {.theme = ThemeChoice::kDark,
+            .card = true,
+            .column_right = true,
+            .column_width = 200,
+            .scale = 120,
+            .glass = false,
+            .motion = false};
   CHECK(DecodeSettings(EncodeSettings(s)) == s);
   CHECK(DecodeSettings(EncodeSettings(Settings())) == Settings());
 }
@@ -56,6 +63,8 @@ TEST(SettingsOutOfRange) {
   CHECK(s.history_days == Settings::kForever);
   CHECK(s.search == "google");
   CHECK(s.blocking);
+  CHECK(DecodeSettings("sill-settings 1\ntheme=pink\nscale=900\n").look.scale == 140);
+  CHECK(DecodeSettings("sill-settings 1\ntheme=pink\n").look.theme == ThemeChoice::kSystem);
 }
 
 TEST(HistoryRoundTrip) {

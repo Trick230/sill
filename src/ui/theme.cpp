@@ -13,9 +13,10 @@ bool PersonalizeFlag(const wchar_t* name) {
 }
 }  // namespace
 
-Theme Theme::System() {
+Theme Theme::From(ThemeChoice choice, bool glass) {
   Theme t;
-  t.dark = !PersonalizeFlag(L"AppsUseLightTheme");
+  t.dark = choice == ThemeChoice::kSystem ? !PersonalizeFlag(L"AppsUseLightTheme")
+                                          : choice == ThemeChoice::kDark;
   // Greys only: what stands out is the page.
   if (t.dark) {
     t.tint = Color(22, 22, 22, 96);
@@ -44,7 +45,7 @@ Theme Theme::System() {
     t.field_border = RGB(226, 226, 226);
     t.selection = Color(0, 0, 0, 31);
   }  // Windows would replace the backdrop with a plain grey.
-  if (!PersonalizeFlag(L"EnableTransparency")) t.tint = t.solid;
+  if (!glass || !PersonalizeFlag(L"EnableTransparency")) t.tint = t.solid;
   return t;
 }
 

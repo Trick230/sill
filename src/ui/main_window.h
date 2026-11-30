@@ -72,6 +72,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool HandleKey(UINT virtual_key);
   void ShowField();
   void HideField();
+  void SetAppearance(const Appearance& look);
   void ShowPanel(PanelPage page, bool fresh);
   void HidePanel() { panel_.Clear(); }
   void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
@@ -109,6 +110,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void ExtendBackdrop();
   void Layout();
   RECT PageRect() const;
+  bool HasMotion() const;
+  bool IsCard() const { return look_.card && !fullscreen_; }
+  // Of the panel, and nothing else.
+  void AnimatePanel();
   RECT FieldArea() const;
   void SetHover(SidebarHit hit);
   // Something in the column changed: animates towards it and repaints.
@@ -123,6 +128,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Callbacks callbacks_;
   HWND hwnd_ = nullptr;
   UINT dpi_ = 96;
+  Appearance look_;
   Theme theme_;
   Painter painter_;
   IconCache icons_;
@@ -135,6 +141,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool tracking_mouse_ = false;
   bool on_suggestion_ = false;  // the last press was, and the list is gone
   bool in_motion_ = false;
+  // Moved at the last frame, so the next one has to be drawn even if it is the end.
+  bool column_moved_ = false;
+  bool field_moved_ = false;
+  bool panel_moved_ = false;
   LONGLONG last_frame_ = 0;
   // The tab under the pressed button.
   struct Press {

@@ -9,16 +9,33 @@
 #include <string>
 #include <vector>
 
+#include "core/motion.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
 namespace sill {
 
+// A small drawing of what a choice looks like.
+enum class Picture {
+  kNone,
+  kCard,
+  kEdgeToEdge,
+  kColumnLeft,
+  kColumnRight,
+  kThemeSystem,
+  kThemeLight,
+  kThemeDark,
+  kNarrow,
+  kNormal,
+  kWide,
+};
+
 struct PanelButton {
   int action = 0;
   std::wstring text;
   bool on = false;  // the one that is chosen, in a row of choices
+  Picture picture = Picture::kNone;
 };
 
 // A category, at the left of the page.
@@ -74,7 +91,12 @@ class Panel {
   void Set(PanelPage page, bool fresh);
   void Clear();  // lets go of the rows
 
+  // Lets time pass. True while something still moves.
+  bool Step(float seconds);
+  void SnapMotion();  // everything is there at once
+
   void SetLayout(const RECT& area, UINT dpi);
+  void SetCorners(int radius) { corners_ = static_cast<float>(radius); }  // of the page, in pixels
   void Paint(Painter& painter, const Theme& theme) const;
 
   void OnMouseMove(POINT point);
@@ -104,10 +126,20 @@ class Panel {
   RECT NavRect(size_t index) const;
   RECT SearchRect() const;
   int TextLeft(size_t row) const;
+  bool HasPictures(size_t row) const;
+  size_t PictureColumns(size_t row) const;
+  // What moves, by what it belongs to.
+  static uint64_t KeyOf(const Hit& hit);
+  float HoverOf(const Hit& hit) const;
+  void SetHover(const Hit& hit);
+  void AimMotion(bool at_once);
+  RECT ChoiceRect(size_t row) const;  // of the chosen one, where it is going
+  void PaintPicture(Painter& painter, const Theme& theme, const PanelButton& button,
+                    const RECT& rect, float hover) const;
   void PaintNav(Painter& painter, const Theme& theme) const;
   void PaintSearch(Painter& painter, const Theme& theme) const;
   void PaintButtons(Painter& painter, const Theme& theme, size_t index) const;
-  void PaintSwitch(Painter& painter, const Theme& theme, const RECT& track, bool on) const;
+  void PaintSwitch(Painter& painter, const Theme& theme, const RECT& track, float on) const;
   void Measure();
   int ViewTop() const;
   int MaxScroll() const;
@@ -143,8 +175,21 @@ class Panel {
   std::map<std::wstring, int> text_widths_;
   RECT area_{};
   UINT dpi_ = 96;
+  float corners_ = 0;
   int scroll_ = 0;
   Hit hover_;
+  struct Slide {
+    Spring x;
+    Spring width;
+  };
+  Spring shown_scroll_;
+  Spring nav_y_;
+  Fade entered_;
+  std::map<uint64_t, Fade> hovers_;  // only those that are lit or still fading
+  std::map<int, Fade> switches_;     // by the action of the row
+  std::map<int, Fade> pictures_;     // by the action of the button
+  std::map<int, Slide> slides_;      // by the action of the first choice
+  mutable int shift_ = 0;            // of what is drawn, while it moves
   size_t selected_ = kNone;
   size_t selected_button_ = kNone;  // of that row, or kNone for the row itself
 };

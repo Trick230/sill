@@ -25,6 +25,9 @@ struct Range {
 constexpr Range kBudget{300, 8'192};
 constexpr Range kSuspend{1, 60};
 constexpr Range kDiscard{1, 1'440};
+constexpr Range kColumn{180, 320};
+constexpr Range kScale{90, 140};
+constexpr const char* kThemes[] = {"system", "light", "dark"};
 constexpr Range kHistory{Settings::kForever, 3'650};
 
 void ReadNumber(std::string_view text, Range range, auto& value) {
@@ -66,6 +69,14 @@ std::string EncodeSettings(const Settings& settings) {
   Put(out, "download_dir", ToField(settings.download_dir));
   Put(out, "ask_where", settings.ask_where ? "1" : "0");
   Put(out, "history_days", std::to_string(settings.history_days));
+  const Appearance& look = settings.look;
+  Put(out, "theme", kThemes[static_cast<size_t>(look.theme)]);
+  Put(out, "card", look.card ? "1" : "0");
+  Put(out, "column_right", look.column_right ? "1" : "0");
+  Put(out, "column_width", std::to_string(look.column_width));
+  Put(out, "scale", std::to_string(look.scale));
+  Put(out, "glass", look.glass ? "1" : "0");
+  Put(out, "motion", look.motion ? "1" : "0");
   for (const std::string& line : settings.unknown) (out += line) += '\n';
   return out;
 }
@@ -103,6 +114,23 @@ Settings DecodeSettings(std::string_view data) {
       ReadSwitch(value, settings.ask_where);
     } else if (name == "history_days") {
       ReadNumber(value, kHistory, settings.history_days);
+    } else if (name == "theme") {
+      const auto it = std::ranges::find(kThemes, value);
+      if (it != std::end(kThemes)) {
+        settings.look.theme = static_cast<ThemeChoice>(it - std::begin(kThemes));
+      }
+    } else if (name == "card") {
+      ReadSwitch(value, settings.look.card);
+    } else if (name == "column_right") {
+      ReadSwitch(value, settings.look.column_right);
+    } else if (name == "column_width") {
+      ReadNumber(value, kColumn, settings.look.column_width);
+    } else if (name == "scale") {
+      ReadNumber(value, kScale, settings.look.scale);
+    } else if (name == "glass") {
+      ReadSwitch(value, settings.look.glass);
+    } else if (name == "motion") {
+      ReadSwitch(value, settings.look.motion);
     } else if (!line.empty()) {
       settings.unknown.emplace_back(line);
     }

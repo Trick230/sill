@@ -33,8 +33,9 @@ class Painter {
  public:
   bool Create(HINSTANCE instance);
 
-  // Draws into `dc`, whose `rect` becomes the drawing area. Coordinates are physical pixels.
-  bool Begin(HDC dc, const RECT& rect, UINT dpi);
+  // Draws into `dc`, which holds the `area` of the window from its corner. Coordinates are physical
+  // pixels of the window.
+  bool Begin(HDC dc, const RECT& area, UINT dpi);
   void End();
 
   void Clear(Color color);  // replaces what is there, transparency included

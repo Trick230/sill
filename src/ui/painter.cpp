@@ -72,7 +72,7 @@ void Painter::CreateFormats(UINT dpi) {
   format_dpi_ = dpi;
 }
 
-bool Painter::Begin(HDC dc, const RECT& rect, UINT dpi) {
+bool Painter::Begin(HDC dc, const RECT& area, UINT dpi) {
   if (!target_) {
     const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -80,8 +80,11 @@ bool Painter::Begin(HDC dc, const RECT& rect, UINT dpi) {
     if (FAILED(d2d_->CreateDCRenderTarget(&properties, target_.Out()))) return false;
   }
   if (format_dpi_ != dpi) CreateFormats(dpi);
-  if (FAILED(target_->BindDC(dc, &rect))) return false;
+  const RECT whole{0, 0, area.right - area.left, area.bottom - area.top};
+  if (FAILED(target_->BindDC(dc, &whole))) return false;
   target_->BeginDraw();
+  target_->SetTransform(
+      D2D1::Matrix3x2F::Translation(static_cast<float>(-area.left), static_cast<float>(-area.top)));
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);  // ClearType needs opaque
   target_->SetTextRenderingParams(text_look_.get());
   return true;

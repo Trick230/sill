@@ -58,12 +58,20 @@ class Sidebar {
   void SetNavigation(std::function<Navigation()> navigation) {
     navigation_ = std::move(navigation);
   }
+  void SetDivider(bool divider) { divider_ = divider; }
   void SetEditing(bool editing) { editing_ = editing; }
   // From 0 to 1 while files come in, negative otherwise.
   void SetDownloading(float progress) { downloading_ = progress; }
   void SetLoading(TabId id, bool loading);
   void SetLayout(int height, UINT dpi);
-  int width() const { return Scale(metrics::kSidebarWidth, dpi_); }
+  int width() const { return Scale(width_, dpi_); }
+  // Where its left edge is, and how wide it is in device-independent pixels.
+  void SetPlace(int left, int width, bool at_right) {
+    left_ = left;
+    width_ = width;
+    at_right_ = at_right;
+  }
+  RECT Bounds() const { return {left_, 0, left_ + width(), height_}; }
 
   void Paint(Painter& painter, const Theme& theme, bool maximized) const;
   SidebarHit HitTest(POINT point) const;  // client coordinates
@@ -129,6 +137,10 @@ class Sidebar {
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
   UINT dpi_ = 96;
+  int left_ = 0;
+  int width_ = 232;
+  bool at_right_ = false;
+  bool divider_ = true;
   int height_ = 0;
   int scroll_ = 0;
   float downloading_ = -1;

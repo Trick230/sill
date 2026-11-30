@@ -7,8 +7,11 @@ namespace sill {
 
 class BackBuffer {
  public:
-  BackBuffer(HDC target, int width, int height)
-      : target_(target), width_(width), height_(height), dc_(CreateCompatibleDC(target)) {
+  // For the part of the window that `area` is.
+  BackBuffer(HDC target, const RECT& area)
+      : target_(target), area_(area), dc_(CreateCompatibleDC(target)) {
+    const int width = static_cast<int>(area.right - area.left);
+    const int height = static_cast<int>(area.bottom - area.top);
     BITMAPINFO info{};
     info.bmiHeader.biSize = sizeof(info.bmiHeader);
     info.bmiHeader.biWidth = width;
@@ -33,12 +36,14 @@ class BackBuffer {
   explicit operator bool() const { return bitmap_ != nullptr; }
 
   // Copies the pixels with their transparency.
-  void Present() const { BitBlt(target_, 0, 0, width_, height_, dc_, 0, 0, SRCCOPY); }
+  void Present() const {
+    BitBlt(target_, area_.left, area_.top, area_.right - area_.left, area_.bottom - area_.top, dc_,
+           0, 0, SRCCOPY);
+  }
 
  private:
   HDC target_;
-  int width_;
-  int height_;
+  RECT area_;
   HDC dc_;
   HBITMAP bitmap_ = nullptr;
   HGDIOBJ old_ = nullptr;

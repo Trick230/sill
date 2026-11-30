@@ -3,6 +3,8 @@
 
 #include <windows.h>
 
+#include "core/settings.h"
+
 namespace sill {
 
 // A colour that may let the backdrop through.
@@ -42,11 +44,11 @@ struct Theme {
   COLORREF field_border = 0;
   Color selection;  // of text
 
-  static Theme System();
+  static Theme From(ThemeChoice choice, bool glass);
 };
 // Sizes in device-independent pixels.
 namespace metrics {
-inline constexpr int kSidebarWidth = 232;
+inline constexpr int kCardGap = 8;
 inline constexpr int kCaptionHeight = 46;
 inline constexpr int kCaptionButtonWidth = 30;
 inline constexpr int kNavButton = 26;
@@ -65,12 +67,10 @@ inline constexpr int kFieldMaxWidth = 560;
 inline constexpr int kFieldRadius = 14;
 }  // namespace metrics
 
-// How much larger than the sizes above the whole interface is.
-inline constexpr int kUiPercent = 108;
-
-// The density the interface is drawn at on a screen of this one.
-inline UINT UiDpi(UINT screen_dpi) {
-  return static_cast<UINT>(MulDiv(static_cast<int>(screen_dpi), kUiPercent, 100));
+// The density the interface is drawn at on a screen of this one, when it is `percent` larger than
+// the sizes above.
+inline UINT UiDpi(UINT screen_dpi, int percent) {
+  return static_cast<UINT>(MulDiv(static_cast<int>(screen_dpi), percent, 100));
 }
 
 inline int Scale(int value, UINT dpi) { return MulDiv(value, static_cast<int>(dpi), 96); }

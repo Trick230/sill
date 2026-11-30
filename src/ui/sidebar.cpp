@@ -137,15 +137,15 @@ bool Sidebar::ActiveIsBlank() const {
 RECT Sidebar::CaptionButtonRect(int from_right) const {
   const int w = Scale(metrics::kCaptionButtonWidth, dpi_);
   const int h = Scale(metrics::kNavButton, dpi_);
-  const int right = width() - Scale(metrics::kMargin - 3, dpi_) - from_right * w;
+  const int right = left_ + width() - Scale(metrics::kMargin - 3, dpi_) - from_right * w;
   const int top = (Scale(metrics::kCaptionHeight, dpi_) - h) / 2;
   return {right - w, top, right, top + h};
 }
 
 RECT Sidebar::NavigationRect(int from_left) const {
   const int size = Scale(metrics::kNavButton, dpi_);
-  const int left =
-      Scale(metrics::kMargin - 2, dpi_) + from_left * (size + Scale(metrics::kRowGap, dpi_));
+  const int left = left_ + Scale(metrics::kMargin - 2, dpi_) +
+                   from_left * (size + Scale(metrics::kRowGap, dpi_));
   const int top = (Scale(metrics::kCaptionHeight, dpi_) - size) / 2;
   return {left, top, left + size, top + size};
 }
@@ -153,13 +153,14 @@ RECT Sidebar::NavigationRect(int from_left) const {
 RECT Sidebar::AddressRect() const {
   const int top = Scale(metrics::kCaptionHeight, dpi_);
   const int margin = Scale(metrics::kMargin, dpi_);
-  return {margin, top, width() - margin, top + Scale(metrics::kAddressHeight, dpi_)};
+  return {left_ + margin, top, left_ + width() - margin,
+          top + Scale(metrics::kAddressHeight, dpi_)};
 }
 
 RECT Sidebar::FooterRect(int from_left) const {
   const int size = Scale(metrics::kNavButton, dpi_);
-  const int left =
-      Scale(metrics::kMargin - 2, dpi_) + from_left * (size + Scale(metrics::kRowGap, dpi_));
+  const int left = left_ + Scale(metrics::kMargin - 2, dpi_) +
+                   from_left * (size + Scale(metrics::kRowGap, dpi_));
   const int top = height_ - Scale(metrics::kMargin, dpi_) - size;
   return {left, top, left + size, top + size};
 }
@@ -188,7 +189,7 @@ RECT Sidebar::RowCloseRect(const RECT& row) const {
 }
 
 SidebarHit Sidebar::HitTest(POINT point) const {
-  if (point.x < 0 || point.x >= width() || point.y < 0) return {};
+  if (point.x < left_ || point.x >= left_ + width() || point.y < 0) return {};
   if (Contains(CaptionButtonRect(0), point)) return {Kind::kClose, kNoTab};
   if (Contains(CaptionButtonRect(1), point)) return {Kind::kMaximize, kNoTab};
   if (Contains(CaptionButtonRect(2), point)) return {Kind::kMinimize, kNoTab};
@@ -419,6 +420,8 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   PaintCaption(painter, theme, maximized);
   PaintAddress(painter, theme);
   PaintFooter(painter, theme);
-  painter.Fill({width() - 1, 0, width(), height_}, theme.divider);
+  if (!divider_) return;
+  const int edge = at_right_ ? left_ : left_ + width() - 1;
+  painter.Fill({edge, 0, edge + 1, height_}, theme.divider);
 }
 }  // namespace sill

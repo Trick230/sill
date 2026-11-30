@@ -115,7 +115,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
                           instance, this);
   if (!hwnd_) return false;
   SetTaskbarId(hwnd_, kTaskbarId);
-  dpi_ = UiDpi(GetDpiForWindow(hwnd_));
+  dpi_ = UiDpi(GetDpiForWindow(hwnd_), look_.scale);
   AddressField::Callbacks field;
   field.on_text = [this](const std::wstring& text) {
     if (!callbacks_.on_suggest) return;
@@ -146,10 +146,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   };
   if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
   Panel::Callbacks panel = callbacks_.panel;
-  panel.on_changed = [this] {
-    const RECT page = PageRect();
-    InvalidateRect(hwnd_, &page, FALSE);
-  };
+  panel.on_changed = [this] { AnimatePanel(); };
   panel_.SetCallbacks(std::move(panel));
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
@@ -174,9 +171,49 @@ void MainWindow::Show(int show_command) {
 
 RECT MainWindow::PageRect() const {
   RECT rect = ClientRect(hwnd_);
-  if (!fullscreen_) rect.left = sidebar_.width();
+  if (fullscreen_) return rect;
+  (look_.column_right ? rect.right : rect.left) +=
+      look_.column_right ? -sidebar_.width() : sidebar_.width();
+  if (look_.card) {
+    // Beside the column there is already room.
+    const int gap = Scale(metrics::kCardGap, dpi_);
+    rect.top += gap;
+    rect.bottom -= gap;
+    if (look_.column_right) {
+      rect.left += gap;
+    } else {
+      rect.right -= gap;
+    }
+  }
   if (rect.right < rect.left) rect.right = rect.left;
+  if (rect.bottom < rect.top) rect.bottom = rect.top;
   return rect;
+}
+
+void MainWindow::SetAppearance(const Appearance& look) {
+  const bool same = look == look_;
+  look_ = look;
+  if (!hwnd_ || same) return;
+  dpi_ = UiDpi(GetDpiForWindow(hwnd_), look_.scale);
+  OnThemeChanged();
+  Layout();
+}
+
+bool MainWindow::HasMotion() const {
+  return look_.motion && MotionAllowed() && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+}
+
+void MainWindow::AnimatePanel() {
+  if (!HasMotion()) {
+    panel_.SnapMotion();
+  } else if (!in_motion_) {
+    panel_moved_ = true;
+    in_motion_ = true;
+    last_frame_ = Ticks();
+    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+  }
+  const RECT page = PageRect();
+  InvalidateRect(hwnd_, &page, FALSE);
 }
 
 void MainWindow::ExtendBackdrop() {
@@ -187,6 +224,13 @@ void MainWindow::ExtendBackdrop() {
 
 void MainWindow::Layout() {
   ExtendBackdrop();
+  const int width = Scale(look_.column_width, dpi_);
+  sidebar_.SetPlace(look_.column_right ? static_cast<int>(ClientRect(hwnd_).right) - width : 0,
+                    look_.column_width, look_.column_right);
+  sidebar_.SetDivider(!look_.card);
+  const int corners = IsCard() ? Scale(metrics::kRadius, dpi_) : 0;
+  host_.SetCorners(corners);
+  panel_.SetCorners(corners);
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
   host_.SetBounds(page);
@@ -198,9 +242,10 @@ void MainWindow::Layout() {
 }
 
 void MainWindow::Animate() {
-  const bool motion = MotionAllowed() && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+  const bool motion = HasMotion();
   sidebar_.Sync(motion);
   if (!motion) field_.SnapMotion();
+  column_moved_ = field_moved_ = motion;
   if (motion && !in_motion_) {
     in_motion_ = true;
     last_frame_ = Ticks();
@@ -216,18 +261,27 @@ void MainWindow::OnMotionTimer() {
   const float seconds =
       static_cast<float>(now - last_frame_) / static_cast<float>(frequency.QuadPart);
   last_frame_ = now;
+  const bool column = sidebar_.Step(seconds);
   const bool field = field_.Step(seconds);
-  if (!sidebar_.Step(seconds) && !field) {
+  const bool panel = panel_.Step(seconds);
+  if (!column && !field && !panel) {
     KillTimer(hwnd_, kMotionTimer);
     in_motion_ = false;
   }
-  InvalidateSidebar();
-  if (field && !field_.in_column()) InvalidateRect(hwnd_, nullptr, FALSE);
+  const bool draw_field = field || field_moved_;
+  if (column || column_moved_ || (draw_field && field_.in_column())) InvalidateSidebar();
+  if (draw_field && !field_.in_column()) InvalidateRect(hwnd_, nullptr, FALSE);
+  if ((panel || panel_moved_) && panel_visible()) {
+    const RECT page = PageRect();
+    InvalidateRect(hwnd_, &page, FALSE);
+  }
+  column_moved_ = column;
+  field_moved_ = field;
+  panel_moved_ = panel;
 }
 
 void MainWindow::InvalidateSidebar() {
-  RECT rect = ClientRect(hwnd_);
-  rect.right = sidebar_.width();
+  const RECT rect = sidebar_.Bounds();
   InvalidateRect(hwnd_, &rect, FALSE);
 }
 
@@ -525,7 +579,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
 }
 
 void MainWindow::OnThemeChanged() {
-  theme_ = Theme::System();
+  theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
   DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
   // Acrylic, drawn by Windows. It turns solid by itself when transparency effects are off.
@@ -543,7 +597,8 @@ void MainWindow::OnSize(WPARAM kind) {
 
 void MainWindow::PaintPageArea(Painter& painter, const RECT& page) const {
   if (panel_visible()) {
-    painter.Fill(page, Color(theme_.solid));
+    const auto radius = static_cast<float>(IsCard() ? Scale(metrics::kRadius, dpi_) : 0);
+    painter.FillRound(page, radius, Color(theme_.solid));
     panel_.Paint(painter, theme_);
     return;
   }
@@ -561,16 +616,17 @@ void MainWindow::PaintPageArea(Painter& painter, const RECT& page) const {
 void MainWindow::Paint() {
   PAINTSTRUCT ps;
   const HDC dc = BeginPaint(hwnd_, &ps);
-  RECT client = ClientRect(hwnd_);
   const RECT page = PageRect();
   const bool live = host_.ActiveStatus() == PageStatus::kLive;
-  // Under a live page only the column is drawn.
-  if (live || ps.rcPaint.right <= page.left) client.right = page.left;
-  const int width = static_cast<int>(client.right);
-  const int height = static_cast<int>(client.bottom);
-  if (width > 0 && height > 0) {
-    const BackBuffer buffer(dc, width, height);
-    if (buffer && painter_.Begin(buffer.dc(), client, dpi_)) {
+  RECT area = ps.rcPaint;
+  // Under a live page only the column is drawn, and what is around the page.
+  if (live && !IsCard()) {
+    const RECT column = fullscreen_ ? RECT{} : sidebar_.Bounds();
+    IntersectRect(&area, &area, &column);
+  }
+  if (area.right > area.left && area.bottom > area.top) {
+    const BackBuffer buffer(dc, area);
+    if (buffer && painter_.Begin(buffer.dc(), area, dpi_)) {
       painter_.Clear(theme_.tint);
       if (!live) PaintPageArea(painter_, page);
       if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
@@ -778,7 +834,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     }
     case WM_DPICHANGED: {
-      dpi_ = UiDpi(HIWORD(wparam));
+      dpi_ = UiDpi(HIWORD(wparam), look_.scale);
       const RECT& r = *reinterpret_cast<const RECT*>(lparam);
       SetWindowPos(hwnd_, nullptr, r.left, r.top, r.right - r.left, r.bottom - r.top,
                    SWP_NOZORDER | SWP_NOACTIVATE);

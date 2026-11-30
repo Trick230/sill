@@ -116,6 +116,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
     return OnMessage(message, wparam, result);
   };
+  window_.SetAppearance(settings_.look);
   if (!window_.Create(instance, std::move(callbacks))) return 1;
   instance_.Mark(window_.hwnd());
   Pages::Callbacks pages;
@@ -134,6 +135,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   });
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   host_.SetStrict(settings_.strict);
+  host_.SetColorScheme(settings_.look.theme);
   pages_.TidyHistoryFile();
 
   // The host reacts first, so the window draws what the engine is already doing.
@@ -176,7 +178,9 @@ void Application::ApplySettings() {
   WriteFileAtomic(settings_path_, EncodeSettings(settings_));
   host_.SetLimits(LimitsFrom(options_, settings_));
   host_.SetStrict(settings_.strict);
+  host_.SetColorScheme(settings_.look.theme);
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
+  window_.SetAppearance(settings_.look);
 }
 
 void Application::OnPageShown() {

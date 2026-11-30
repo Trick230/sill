@@ -1,6 +1,7 @@
 #include "engine/tab_host.h"
 
 #include <algorithm>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -249,6 +250,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
     return;
   }
   it->second.view = std::move(view);
+  ApplyScheme(it->second.view->core());
   blocker_.OnViewCreated();
   ready(*it->second.view);
   ShowIfActive(id);
@@ -269,6 +271,7 @@ void TabHost::ShowIfActive(TabId id) {
   const Tab* tab = model_.Find(id);
   if (!tab || tab->IsBlank()) return;  // warmed, nothing to show yet
   view->Show(bounds_);
+  if (corners_ > 0) ApplyCorners();
   const HWND focus = GetFocus();
   if (GetForegroundWindow() == parent_ && (focus == parent_ || !focus)) view->Focus();
 }
@@ -276,6 +279,54 @@ void TabHost::ShowIfActive(TabId id) {
 void TabHost::SetBounds(const RECT& bounds) {
   bounds_ = bounds;
   if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(bounds);
+  if (corners_ > 0) ApplyCorners();
+}
+
+void TabHost::SetColorScheme(ThemeChoice choice) {
+  if (scheme_ == choice) return;
+  scheme_ = choice;
+  for (const auto& [id, page] : pages_) {
+    if (page.view) {
+      ApplyScheme(page.view->core());  // it is of the profile, so one is enough
+      return;
+    }
+  }
+}
+
+void TabHost::ApplyScheme(ICoreWebView2* view) const {
+  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
+  ComPtr<ICoreWebView2Profile> profile;
+  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
+  profile->put_PreferredColorScheme(
+      scheme_ == ThemeChoice::kLight  ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT
+      : scheme_ == ThemeChoice::kDark ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
+                                      : COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO);
+}
+
+void TabHost::SetCorners(int radius) {
+  if (corners_ == radius) return;
+  corners_ = radius;
+  ApplyCorners();
+}
+
+void TabHost::ApplyCorners() const {
+  // The engine has no corners of its own: its windows are cut. Each is a child of the main window.
+  if (!parent_) return;
+  for (HWND child = GetWindow(parent_, GW_CHILD); child; child = GetWindow(child, GW_HWNDNEXT)) {
+    wchar_t name[64];
+    if (GetClassNameW(child, name, 64) == 0 ||
+        !std::wstring_view(name).starts_with(L"Chrome_WidgetWin")) {
+      continue;
+    }
+    HRGN region = nullptr;
+    if (corners_ > 0) {
+      if (!IsWindowVisible(child)) continue;  // when its tab is shown
+      const int width = static_cast<int>(bounds_.right - bounds_.left);
+      const int height = static_cast<int>(bounds_.bottom - bounds_.top);
+      region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * corners_, 2 * corners_);
+    }
+    SetWindowRgn(child, region, TRUE);  // owns the region from here on
+  }
 }
 
 void TabHost::SetWindowVisible(bool visible) {

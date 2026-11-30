@@ -36,18 +36,34 @@ enum Action {
   kAsk,
   kHistoryDays,
   kClearData,
+  kTheme,
+  kPageCard,
+  kColumnSide,
+  kColumnWidth,
+  kScale,
+  kGlass,
+  kMotion,
   kCategory,  // and on, one for each
 };
 
-enum Category { kGeneral, kBlockingCategory, kMemory, kDownloadsCategory, kPrivacy, kAbout };
+enum Category {
+  kGeneral,
+  kAppearance,
+  kBlockingCategory,
+  kMemory,
+  kDownloadsCategory,
+  kPrivacy,
+  kAbout
+};
 
 struct CategoryLook {
   const wchar_t* glyph;
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"},   {L"\uEA18", L"Blocking"}, {L"\uE950", L"Memory"},
-    {L"\uE896", L"Downloads"}, {L"\uE72E", L"Privacy"},  {L"\uE946", L"About"},
+    {L"\uE713", L"General"}, {L"\uE790", L"Appearance"}, {L"\uEA18", L"Blocking"},
+    {L"\uE950", L"Memory"},  {L"\uE896", L"Downloads"},  {L"\uE72E", L"Privacy"},
+    {L"\uE946", L"About"},
 };
 
 constexpr size_t kMaxRows = 3'000;
@@ -57,6 +73,8 @@ constexpr uint64_t kConfirmMs = 700;
 constexpr int64_t kBudgets[] = {400, 600, 900, 1'500, 3'000};
 constexpr int64_t kMinutesToSuspend[] = {1, 2, 5, 15};
 constexpr int64_t kMinutesToDiscard[] = {2, 5, 15, 30, 60, 240};
+constexpr int kColumnWidths[] = {200, 232, 280};
+constexpr int kScales[] = {100, 108, 120};
 constexpr int kDaysOfHistory[] = {0, 7, 30, 90, 365, Settings::kForever};
 
 PanelRow Section(std::wstring text) {
@@ -111,6 +129,10 @@ std::wstring Minutes(int64_t minutes) {
     return std::to_wstring(minutes / 60) + L" h";
   }
   return std::to_wstring(minutes) + L" min";
+}
+
+std::wstring Percent(int scale) {
+  return scale == 100 ? L"Small" : scale == 108 ? L"Normal" : L"Large";
 }
 
 std::wstring Megabytes(int64_t mb) {
@@ -448,6 +470,40 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   add(kGeneral, Switch(kRestore, L"\uE777", L"Open the tabs of the last time",
                        L"Off, Sill starts with a blank tab", s.restore_session));
 
+  // Choices that are shown as they look.
+  const auto pictures = [&add](int action, const wchar_t* glyph, std::wstring text,
+                               std::wstring detail, std::vector<PanelButton> buttons) {
+    PanelRow row = Card(glyph, std::move(text), std::move(detail));
+    row.choices = true;
+    for (size_t i = 0; i < buttons.size(); ++i) {
+      buttons[i].action = action + kChoice * static_cast<int>(i + 1);
+    }
+    row.buttons = std::move(buttons);
+    add(kAppearance, std::move(row));
+  };
+  const Appearance& look = s.look;
+  pictures(kTheme, L"\uE793", L"Theme", L"Of Sill, and of the pages that have both",
+           {{0, L"System", look.theme == ThemeChoice::kSystem, Picture::kThemeSystem},
+            {0, L"Light", look.theme == ThemeChoice::kLight, Picture::kThemeLight},
+            {0, L"Dark", look.theme == ThemeChoice::kDark, Picture::kThemeDark}});
+  pictures(kPageCard, L"\uE7F4", L"The page as a card",
+           L"A little room around the page, with round corners",
+           {{0, L"As a card", look.card, Picture::kCard},
+            {0, L"Edge to edge", !look.card, Picture::kEdgeToEdge}});
+  pictures(kColumnSide, L"\uE89F", L"Column", L"Where the tabs are",
+           {{0, L"Left", !look.column_right, Picture::kColumnLeft},
+            {0, L"Right", look.column_right, Picture::kColumnRight}});
+  pictures(kColumnWidth, L"\uE8A0", L"Width of the column", L"",
+           {{0, L"Narrow", look.column_width == kColumnWidths[0], Picture::kNarrow},
+            {0, L"Normal", look.column_width == kColumnWidths[1], Picture::kNormal},
+            {0, L"Wide", look.column_width == kColumnWidths[2], Picture::kWide}});
+  add(kAppearance, Choices(kScale, L"\uE8E9", L"Size", L"Of the interface, not of the pages",
+                           kScales, look.scale, Percent));
+  add(kAppearance, Switch(kGlass, L"\uE81E", L"Glass",
+                          L"What is behind the window shows through the column", look.glass));
+  add(kAppearance,
+      Switch(kMotion, L"\uE7C5", L"Animations", L"Off when Windows has them off", look.motion));
+
   add(kBlockingCategory, Switch(kBlocking, L"\uEA18", L"Block ads and trackers",
                                 L"Changes at the next start", s.blocking));
   add(kBlockingCategory,
@@ -607,6 +663,27 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kHistoryDays:
       if (choice < std::size(kDaysOfHistory)) s.history_days = kDaysOfHistory[choice];
+      break;
+    case kTheme:
+      if (choice <= 2) s.look.theme = static_cast<ThemeChoice>(choice);
+      break;
+    case kPageCard:
+      s.look.card = choice == 0;
+      break;
+    case kColumnSide:
+      s.look.column_right = choice == 1;
+      break;
+    case kColumnWidth:
+      if (choice < std::size(kColumnWidths)) s.look.column_width = kColumnWidths[choice];
+      break;
+    case kScale:
+      if (choice < std::size(kScales)) s.look.scale = kScales[choice];
+      break;
+    case kGlass:
+      s.look.glass = !s.look.glass;
+      break;
+    case kMotion:
+      s.look.motion = !s.look.motion;
       break;
     case kClearHistory:
       if (Confirm(action)) {

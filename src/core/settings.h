@@ -18,6 +18,20 @@ struct SearchEngine {
 
 std::span<const SearchEngine> SearchEngines();
 
+enum class ThemeChoice { kSystem, kLight, kDark };
+
+struct Appearance {
+  ThemeChoice theme = ThemeChoice::kSystem;
+  bool card = false;  // room around the page, and round corners
+  bool column_right = false;
+  int column_width = 232;  // device-independent pixels
+  int scale = 108;         // per cent
+  bool glass = true;       // what is behind the window shows through
+  bool motion = true;
+
+  bool operator==(const Appearance&) const = default;
+};
+
 struct Settings {
   static constexpr int kForever = -1;  // of history_days; 0 keeps none
 
@@ -31,6 +45,7 @@ struct Settings {
   std::wstring download_dir;  // empty for the folder of Windows
   bool ask_where = false;
   int history_days = 90;
+  Appearance look;
 
   // Lines of names this version does not know, to be written back.
   std::vector<std::string> unknown;

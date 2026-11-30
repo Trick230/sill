@@ -33,7 +33,7 @@ add_library(sill_engine STATIC
   engine/environment_options.cpp
   engine/tab_host.cpp
   engine/tab_view.cpp)
-target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2)
+target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 PRIVATE gdi32 user32)
 
 add_library(sill_ui STATIC
   ui/address_field.cpp
