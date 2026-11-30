@@ -1,20 +1,35 @@
 cmake_minimum_required(VERSION 4.0)
-project(sill LANGUAGES CXX)
+project(sill VERSION 0.1.0 LANGUAGES CXX)
+
+option(SILL_SANITIZE "Build with AddressSanitizer and UBSan" OFF)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-set(WEBVIEW2 "${CMAKE_SOURCE_DIR}/deps/webview2-1.0.4370.26/build/native")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(WEBVIEW2_DIR "${CMAKE_SOURCE_DIR}/deps/webview2-1.0.4370.26/build/native")
 
+add_library(sill_options INTERFACE)
+target_compile_definitions(sill_options INTERFACE
+  UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0A00)
 # x86-64-v2 is the Windows 11 24H2 baseline, so one binary runs on every PC.
-add_compile_options(-O3 -flto -march=x86-64-v2 -mtune=generic -fno-rtti -fno-exceptions
-                    -ffunction-sections -fdata-sections -Wall -Wextra)
-add_link_options(-flto -fuse-ld=lld -static -municode -mwindows -Wl,--gc-sections -s)
+target_compile_options(sill_options INTERFACE
+  -march=x86-64-v2 -mtune=generic -fno-rtti -fno-exceptions
+  -Wall -Wextra -Wconversion -Wshadow -Werror=return-type)
+if(SILL_SANITIZE)
+  target_compile_options(sill_options INTERFACE -O1 -g -fsanitize=address,undefined)
+  target_link_options(sill_options INTERFACE -fuse-ld=lld -fsanitize=address,undefined)
+else()
+  target_compile_options(sill_options INTERFACE -O3 -flto -ffunction-sections -fdata-sections)
+  target_link_options(sill_options INTERFACE -flto -fuse-ld=lld -static -Wl,--gc-sections -s)
+endif()
 
-add_executable(smoke tools/smoke/smoke.cpp)
-target_compile_definitions(smoke PRIVATE UNICODE _UNICODE)
-target_include_directories(smoke SYSTEM PRIVATE "${WEBVIEW2}/include")
-target_link_libraries(smoke PRIVATE "${WEBVIEW2}/x64/WebView2Loader.dll.lib" ole32)
-add_custom_command(TARGET smoke POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
-  "${WEBVIEW2}/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:smoke>")
+add_library(sill_webview2 INTERFACE)
+target_include_directories(sill_webview2 SYSTEM INTERFACE "${WEBVIEW2_DIR}/include")
+target_link_libraries(sill_webview2 INTERFACE
+  "${WEBVIEW2_DIR}/x64/WebView2Loader.dll.lib" ole32 uuid)
+
+add_subdirectory(src)
+add_subdirectory(tests)
+add_subdirectory(tools/smoke)

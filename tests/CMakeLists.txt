@@ -1,0 +1,8 @@
+add_executable(unit_tests
+  unit/main.cpp
+  unit/discard_policy_test.cpp
+  unit/session_codec_test.cpp
+  unit/tab_model_test.cpp
+  unit/url_input_test.cpp)
+target_include_directories(unit_tests PRIVATE unit)
+target_link_libraries(unit_tests PRIVATE sill_core)
