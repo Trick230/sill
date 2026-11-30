@@ -42,6 +42,7 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   Subscribe();
   SubscribePage();
   SubscribeDownloads();
+  SubscribeFrames();
 }
 
 TabView::~TabView() { controller_->Close(); }
@@ -205,6 +206,52 @@ void TabView::SubscribeDownloads() {
       &token);
 }
 
+void TabView::TrackFrame(const std::shared_ptr<FrameList>& frames, ICoreWebView2Frame* frame) {
+  const auto shared = ComPtr<ICoreWebView2Frame>::Share(frame);
+  const auto frame2 = SILL_AS(shared, ICoreWebView2Frame2);
+  if (!frame2) return;
+  frames->push_back(frame2);
+  // Weak: the list holds the frames, so a frame must not keep the list alive.
+  const std::weak_ptr<FrameList> weak = frames;
+  EventRegistrationToken token;
+  frame2->add_Destroyed(
+      SILL_CALLBACK(FrameDestroyedEventHandler,
+                    [weak, key = frame2.get()](ICoreWebView2Frame*, IUnknown*) {
+                      if (const auto list = weak.lock()) {
+                        std::erase_if(*list, [key](const auto& f) { return f.get() == key; });
+                      }
+                    })
+          .get(),
+      &token);
+  if (const auto frame7 = SILL_AS(shared, ICoreWebView2Frame7)) {
+    frame7->add_FrameCreated(
+        SILL_CALLBACK(FrameChildFrameCreatedEventHandler,
+                      [weak](ICoreWebView2Frame*, ICoreWebView2FrameCreatedEventArgs* args) {
+                        const auto list = weak.lock();
+                        ComPtr<ICoreWebView2Frame> child;
+                        if (list && SUCCEEDED(args->get_Frame(child.Out()))) {
+                          TrackFrame(list, child.get());
+                        }
+                      })
+            .get(),
+        &token);
+  }
+}
+
+void TabView::SubscribeFrames() {
+  const auto view4 = SILL_AS(view_, ICoreWebView2_4);
+  if (!view4) return;
+  EventRegistrationToken token;
+  view4->add_FrameCreated(
+      SILL_CALLBACK(FrameCreatedEventHandler,
+                    [frames = frames_](ICoreWebView2*, ICoreWebView2FrameCreatedEventArgs* args) {
+                      ComPtr<ICoreWebView2Frame> frame;
+                      if (SUCCEEDED(args->get_Frame(frame.Out()))) TrackFrame(frames, frame.get());
+                    })
+          .get(),
+      &token);
+}
+
 void TabView::Navigate(const std::wstring& url) {
   Resume();
   if (view_->Navigate(url.c_str()) == E_INVALIDARG) view_->Navigate(L"about:blank");
@@ -265,15 +312,41 @@ bool TabView::IsBusy() const {
 
 void TabView::Probe(std::function<void(ProbeResult)> callback) {
   Resume();
-  const std::weak_ptr<int> alive = alive_;
-  view_->ExecuteScript(
-      kProbeScript,
-      SILL_CALLBACK(ExecuteScriptCompletedHandler,
-                    [alive, callback = std::move(callback)](HRESULT status, LPCWSTR json) {
-                      if (alive.expired()) return;
-                      callback(SUCCEEDED(status) && json ? ParseProbe(json) : ProbeResult{});
-                    })
-          .get());
+  struct Pending {
+    size_t answers_left = 0;
+    ProbeResult result{.safe = true, .scroll_y = 0};
+    std::function<void(ProbeResult)> callback;
+  };
+  const auto pending = std::make_shared<Pending>();
+  const FrameList frames = *frames_;
+  pending->answers_left = frames.size() + 1;
+  pending->callback = std::move(callback);
+  const auto finish_one = [alive = std::weak_ptr<int>(alive_), pending] {
+    if (--pending->answers_left == 0 && !alive.expired()) pending->callback(pending->result);
+  };
+  view_->ExecuteScript(kProbeScript,
+                       SILL_CALLBACK(ExecuteScriptCompletedHandler,
+                                     [pending, finish_one](HRESULT status, LPCWSTR json) {
+                                       ProbeResult page;
+                                       if (SUCCEEDED(status) && json) page = ParseProbe(json);
+                                       pending->result.safe &= page.safe;
+                                       pending->result.scroll_y = page.scroll_y;
+                                       finish_one();
+                                     })
+                           .get());
+  for (const auto& frame : frames) {
+    const HRESULT started = frame->ExecuteScript(
+        kProbeScript, SILL_CALLBACK(ExecuteScriptCompletedHandler,
+                                    [pending, finish_one](HRESULT status, LPCWSTR json) {
+                                      // A frame that is gone has nothing left to lose.
+                                      if (SUCCEEDED(status) && json) {
+                                        pending->result.safe &= ParseProbe(json).safe;
+                                      }
+                                      finish_one();
+                                    })
+                          .get());
+    if (FAILED(started)) finish_one();
+  }
 }
 
 }  // namespace sill

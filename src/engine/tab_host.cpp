@@ -7,7 +7,7 @@
 namespace sill {
 namespace {
 
-// A page that has not answered the probe by now is hung; another one is tried instead.
+// A page that has not answered the probe by now is hung; it counts as a refusal.
 constexpr uint64_t kProbeTimeoutMs = 10'000;
 
 }  // namespace
@@ -247,12 +247,13 @@ void TabHost::Maintain(bool low_memory) {
   if (live_count() < 2 && !low_memory) return;
   const uint64_t now = clock_();
   std::vector<PageState> states;
-  for (const auto& [id, page] : pages_) {
+  for (auto& [id, page] : pages_) {
     const Tab* tab = model_.Find(id);
     if (!page.view || !tab) continue;
     if (page.probe_started_ms != 0) {
       if (now - page.probe_started_ms < kProbeTimeoutMs) return;  // one at a time
-      continue;
+      page.probe_started_ms = 0;
+      page.refused_last_used_ms = tab->last_used_ms;
     }
     PageState state;
     state.id = id;

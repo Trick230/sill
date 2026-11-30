@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "core/tab_model.h"
 #include "engine/com.h"
@@ -59,7 +60,8 @@ class TabView {
   // Closing this page now would lose something the user is doing.
   bool IsBusy() const;
 
-  // Asks the page whether it can be discarded. Never called back if the view is destroyed.
+  // Asks the page and its frames whether it can be discarded.
+  // Never called back if the view is destroyed.
   void Probe(std::function<void(ProbeResult)> callback);
 
  private:
@@ -69,6 +71,11 @@ class TabView {
   void Subscribe();
   void SubscribePage();
   void SubscribeDownloads();
+  void SubscribeFrames();
+
+  // Every frame of the page, nested ones included.
+  using FrameList = std::vector<ComPtr<ICoreWebView2Frame2>>;
+  static void TrackFrame(const std::shared_ptr<FrameList>& frames, ICoreWebView2Frame* frame);
 
   TabId id_;
   ComPtr<ICoreWebView2Controller> controller_;
@@ -77,6 +84,7 @@ class TabView {
   // Expires with the view, so late asynchronous results can be ignored.
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   std::shared_ptr<int> downloads_ = std::make_shared<int>(0);
+  std::shared_ptr<FrameList> frames_ = std::make_shared<FrameList>();
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;
   bool suspended_ = false;

@@ -20,6 +20,7 @@ public static class Native {
 }
 '@
 [void][Native]::SetProcessDPIAware()
+. "$PSScriptRoot\web.ps1"
 
 $Exe = (Resolve-Path $Exe).Path
 $work = Join-Path $env:TEMP ("sill-e2e-" + [guid]::NewGuid().ToString('N'))
@@ -176,6 +177,54 @@ try {
   Send-Command $cmd.Reload
   Test-That 'page comes back' (Wait-For { (Get-State Status) -eq 2 })
 
+  'pages that must not be lost'
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  $server = Start-WebServer @{
+    '/form'  = '<title>form</title><form method=post action=/answer><input name=a value=1></form>'
+    '/answer' = '<title>answer {METHOD}</title>answer'
+    '/sound' = '<title>sound</title>sound'
+    '/open'  = '<title>open</title><script>onmessage = (e) => document.title = "got " + e.data</script>'
+    '/popup' = '<title>popup</title><script>if (opener) opener.postMessage("login", "*")</script>'
+    '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
+    '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
+    '/plain' = '<title>plain</title>plain'
+  }
+  $url = $server.Url
+  $port = Get-Random -Minimum 20000 -Maximum 40000
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
+  Set-Session @("1`t0`t$url/form`tform", "0`t0`t$url/sound`tsound", "0`t0`t$url/frame`tframe", "0`t0`t$url/open`topen", "0`t0`t$url/plain`tplain")
+  Start-Sill
+  $title = { param($index) ([IO.File]::ReadAllLines("$data\session.txt")[$index + 1] -split "`t")[3] }
+  [void](Wait-For { (Get-State Status) -eq 2 }); Start-Sleep -Seconds 2
+  [void](Invoke-Page $port "$url/form" 'document.forms[0].submit()' $true)
+  Start-Sleep -Seconds 1
+  Test-That 'form answered by POST' ((Invoke-Page $port "$url/answer" 'document.title') -eq 'answer POST')
+  Send-Command ($cmd.SelectTab + 1); [void](Wait-For { (Get-State Live) -eq 2 }); Start-Sleep -Seconds 2
+  [void](Invoke-Page $port "$url/sound" 'c = new AudioContext(); o = c.createOscillator(); g = c.createGain(); g.gain.value = 0.01; o.connect(g).connect(c.destination); o.start()' $true)
+  Start-Sleep -Seconds 2
+  Send-Command ($cmd.SelectTab + 2); [void](Wait-For { (Get-State Live) -eq 3 }); Start-Sleep -Seconds 2
+  Send-Command ($cmd.SelectTab + 4); [void](Wait-For { (Get-State Live) -eq 4 }); Start-Sleep -Seconds 2
+  Send-Command ($cmd.SelectTab + 3); [void](Wait-For { (Get-State Live) -eq 5 }); Start-Sleep -Seconds 2
+  foreach ($i in 1..6) { Send-LowMemory; Start-Sleep -Milliseconds 1200 }
+  $left = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' } | ForEach-Object { ([Uri]$_.url).AbsolutePath })
+  Test-That 'answer to a form is kept' ($left -contains '/answer')
+  Test-That 'playing sound is kept' ($left -contains '/sound')
+  Test-That 'text typed in a nested cross-origin frame is kept' ($left -contains '/frame')
+  Test-That 'ordinary page is discarded' (-not ($left -contains '/plain'))
+
+  'popups'
+  $before = Get-State Tabs
+  [void](Invoke-Page $port "$url/open" 'void setTimeout(() => window.open("/popup"), 0)' $false)
+  Start-Sleep -Seconds 2
+  Test-That 'unrequested popup is blocked' ((Get-State Tabs) -eq $before) "($before -> $(Get-State Tabs))"
+  [void](Invoke-Page $port "$url/open" 'void window.open("/popup", "_blank", "width=400,height=300")' $true)
+  Test-That 'requested popup opens in front' (Wait-For { (Get-State Tabs) -eq $before + 1 -and (Get-State Active) -eq 4 })
+  Test-That 'popup talks to its opener' (Wait-For { (Invoke-Page $port "$url/open" 'document.title') -eq 'got login' })
+  [void](Invoke-Page $port "$url/popup" 'window.close()' $true)
+  Test-That 'popup closes itself' (Wait-For { (Get-State Tabs) -eq $before })
+  Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+
   'many tabs'
   Test-That 'clean exit' (Stop-Sill)
   Test-That 'no engine process left' (Wait-For { (Get-Engine).Count -eq 0 })
@@ -192,6 +241,7 @@ try {
   "  FAIL  $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
   $script:failures++
 } finally {
+  if ($server) { Stop-WebServer $server }
   if ($process -and -not $process.HasExited) { Stop-Process -Id $process.Id -Force }
   [void](Wait-For { (Get-Engine).Count -eq 0 })
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
