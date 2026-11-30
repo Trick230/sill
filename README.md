@@ -35,8 +35,8 @@ there is no second copy of Chromium to download, patch or keep in memory.
 | Blank window | 6.1 to 6.4 MB | No process |
 | 400 tabs, one simple page open | 7.4 to 7.7 MB | 144 to 148 MB |
 
-Range of seven runs of `tests/e2e/run.ps1` on Windows 11 build 26300 with WebView2 158. The same script fails if
-the Sill process passes its memory limits.
+Range of six runs of `tests/e2e/run.ps1` on Windows 11 build 26300 with WebView2 158. The script fails
+when the Sill process exceeds its memory limits.
 
 ## Installation
 
