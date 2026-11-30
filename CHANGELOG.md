@@ -10,4 +10,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Suspending and discarding of background pages, with checks for unsent text, sound, capture, downloads
   and form answers.
 - Recovery after the engine or a page stops.
+- Content blocking with EasyList and EasyPrivacy, matched by the engine, with a switch per site.
 - Portable build, unit tests and end-to-end tests with memory limits.

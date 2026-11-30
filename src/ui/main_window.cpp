@@ -76,6 +76,9 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
     if (field_.over_page()) HideField();
   };
   if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
+  sidebar_.SetAddressNote([this](const Tab& tab) {
+    return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
+  });
   host_.Attach(hwnd_, this);
   OnThemeChanged();
   SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
@@ -192,6 +195,8 @@ bool MainWindow::HandleKey(UINT key) {
     command = shift ? Command::kReopenTab : Command::kNewTab;
   } else if (control && key == VK_TAB) {
     command = shift ? Command::kPreviousTab : Command::kNextTab;
+  } else if (control && shift && key == 'B') {
+    command = Command::kToggleBlocking;
   } else if (control && !shift && (key == 'W' || key == VK_F4)) {
     command = Command::kCloseTab;
   } else if (control && !shift && key == 'L') {

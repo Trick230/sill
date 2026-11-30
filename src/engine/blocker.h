@@ -1,0 +1,66 @@
+// Content blocking. The engine does the matching: Sill only writes the rules of a small extension,
+// so no request passes through Sill and no extension process runs.
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "engine/com.h"
+#include "platform/ui_thread.h"
+
+namespace sill {
+
+class Blocker {
+ public:
+  struct Config {
+    std::wstring dir;                 // rules, rebuilt when missing
+    std::wstring marker_path;         // inside the engine profile, so both are lost together
+    std::vector<std::wstring> lists;  // addresses of filter lists; none turns blocking off
+  };
+  // A live page, or null when there is none.
+  using ViewProvider = std::function<ICoreWebView2*()>;
+
+  Blocker(UiThread& ui_thread, Config config, ViewProvider any_view);
+  Blocker(const Blocker&) = delete;
+  Blocker& operator=(const Blocker&) = delete;
+
+  bool enabled() const { return !config_.lists.empty(); }
+  bool rules_installed() const { return !installed_.empty(); }
+
+  // The engine runs: installs rules it does not have yet, and refreshes old lists.
+  void OnViewCreated();
+  void OnEngineGone() { installing_ = false; }
+
+  bool IsSiteAllowed(std::wstring_view host) const;
+
+  // Turns blocking off, or on again, for a site. `done` runs once the engine uses the new rules.
+  void ToggleSite(std::wstring_view host, std::function<void()> done);
+
+ private:
+  // The allowed entry that covers the host, which may be a parent domain.
+  std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
+  bool ListsAreOld() const;
+  void StartUpdate();
+  void Install();
+  void FinishInstall(const std::string& generation, bool ok);
+  std::string Generation() const;  // of the rules on disk, empty when there are none
+
+  UiThread& ui_thread_;
+  Config config_;
+  ViewProvider any_view_;
+  std::wstring extension_dir_;
+  std::set<std::string, std::less<>> allowed_sites_;
+  std::vector<std::function<void()>> waiting_;
+  std::string installed_;  // generation the engine has
+  uint64_t last_attempt_ms_ = 0;
+  bool updating_ = false;
+  bool installing_ = false;
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);
+};
+
+}  // namespace sill

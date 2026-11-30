@@ -4,14 +4,17 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 namespace sill {
 
 struct Options {
-  std::wstring data_dir;              // --data-dir=PATH
-  std::optional<uint64_t> budget_mb;  // --budget-mb=N
-  bool test_hooks = false;            // --test-hooks
-  std::wstring url;                   // first argument that is not an option
+  std::wstring data_dir;                   // --data-dir=PATH
+  std::optional<uint64_t> budget_mb;       // --budget-mb=N
+  bool blocking = true;                    // --no-blocking
+  std::vector<std::wstring> filter_lists;  // --filter-list=URL, instead of the built-in ones
+  bool test_hooks = false;                 // --test-hooks
+  std::wstring url;                        // first argument that is not an option
 };
 
 Options ParseCommandLine();

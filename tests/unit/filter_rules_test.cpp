@@ -1,0 +1,105 @@
+#include "core/filter_rules.h"
+
+#include "test.h"
+
+using namespace sill;
+
+namespace {
+
+std::string Convert(std::string_view list) {
+  FilterRules rules;
+  rules.AddList(list);
+  return rules.ToJson();
+}
+
+bool Has(const std::string& json, std::string_view part) {
+  return json.find(part) != std::string::npos;
+}
+
+}  // namespace
+
+TEST(FilterDomainsShareOneRule) {
+  FilterRules rules;
+  rules.AddList("||ads.example^\n||track.example^\r\n||third.example^$third-party\n");
+  CHECK(rules.rule_count() == 2);
+  CHECK(rules.domain_count() == 3);
+  CHECK(Has(rules.ToJson(), "\"requestDomains\":[\"ads.example\",\"track.example\"]"));
+  CHECK(Has(rules.ToJson(), "\"domainType\":\"thirdParty\""));
+}
+
+TEST(FilterPatternsAndTypes) {
+  const std::string json = Convert("/banner/*$image,script\n");
+  CHECK(Has(json, "\"urlFilter\":\"/banner/\""));
+  CHECK(Has(json, "\"resourceTypes\":[\"image\",\"script\"]"));
+  CHECK(Has(json, "\"type\":\"block\""));
+}
+
+TEST(FilterNegatedTypesNeverReachPages) {
+  const std::string json = Convert("/banner.$~script\n");
+  CHECK(Has(json, "\"excludedResourceTypes\":[\"main_frame\",\"script\"]"));
+}
+
+TEST(FilterExceptionsWin) {
+  CHECK(Has(Convert("@@||ads.example/ok^\n"), "\"priority\":2,\"action\":{\"type\":\"allow\"}"));
+  CHECK(Has(Convert("||ads.example/x$important\n"), "\"priority\":3"));
+  CHECK(Has(Convert("@@||site.example^$document\n"), "\"type\":\"allowAllRequests\""));
+}
+
+TEST(FilterInitiators) {
+  const std::string json = Convert("/ad.js$domain=a.example|~b.a.example\n");
+  CHECK(Has(json, "\"initiatorDomains\":[\"a.example\"]"));
+  CHECK(Has(json, "\"excludedInitiatorDomains\":[\"b.a.example\"]"));
+}
+
+TEST(FilterSkipsWhatItCannotExpress) {
+  FilterRules rules;
+  rules.AddList(
+      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp=x\n||a.example^$redirect=noop.js\n"
+      "||a.example^$document\n/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
+      "||\xC3\xA9.example^\n");
+  CHECK(rules.rule_count() == 0);
+  CHECK(rules.skipped() == 9);
+}
+
+TEST(FilterIgnoresCommentsAndCosmetics) {
+  FilterRules rules;
+  rules.AddList(
+      "[Adblock Plus 2.0]\n! comment\n##.ad\na.example##.ad\na.example#@#.ad\n"
+      "a.example#?#.ad\n\n");
+  CHECK(rules.rule_count() == 0);
+  CHECK(rules.skipped() == 0);
+}
+
+TEST(FilterDollarInsideAddress) {
+  CHECK(Has(Convert("/path$/ad.gif\n"), "\"urlFilter\":\"/path$/ad.gif\""));
+}
+
+TEST(FilterEscapesJson) {
+  CHECK(Has(Convert("/a\"b\\c/\n/a\"b\\cd\n"), "\"urlFilter\":\"/a\\\"b\\\\cd\""));
+}
+
+TEST(FilterRuleLimit) {
+  std::string list;
+  for (size_t i = 0; i < FilterRules::kMaxRules + 10; ++i) {
+    list += "/ad" + std::to_string(i) + ".js\n";
+  }
+  list += "||ads.example^\n";
+  FilterRules rules;
+  rules.AddList(list);
+  CHECK(rules.rule_count() == FilterRules::kMaxRules);
+  CHECK(Has(rules.ToJson(), "ads.example"));
+  CHECK(!Has(rules.ToJson(), "\"id\":30001,"));
+}
+
+TEST(AllowedSites) {
+  CHECK(AllowedSitesJson({}) == "[]");
+  CHECK(Has(AllowedSitesJson({"a.example"}), "\"requestDomains\":[\"a.example\"]"));
+}
+
+TEST(RuleHosts) {
+  CHECK(IsRuleHost("a-b.example"));
+  CHECK(!IsRuleHost(""));
+  CHECK(!IsRuleHost("a..b"));
+  CHECK(!IsRuleHost("a\"b"));
+  CHECK(!IsRuleHost("A.example"));
+}

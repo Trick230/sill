@@ -21,6 +21,9 @@ class UiThread {
   // Safe to call from inside an engine callback. Tasks still queued at destruction are dropped.
   void Post(std::function<void()> task);
 
+  // Posts from any thread, and outlives this object.
+  std::function<void(std::function<void()>)> Poster() const;
+
   // `callback` runs when Windows reports low memory. Call ArmLowMemory again to be told once more.
   void SetLowMemoryCallback(std::function<void()> callback);
   void ArmLowMemory();

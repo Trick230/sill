@@ -12,6 +12,13 @@ constexpr UINT kLowMemory = WM_APP + 2;
 
 using Task = std::function<void()>;
 
+void PostTo(HWND hwnd, Task task) {
+  auto owned = std::make_unique<Task>(std::move(task));
+  if (PostMessageW(hwnd, kRunTask, 0, reinterpret_cast<LPARAM>(owned.get()))) {
+    static_cast<void>(owned.release());
+  }
+}
+
 }  // namespace
 
 UiThread::~UiThread() {
@@ -37,11 +44,10 @@ bool UiThread::Create(HINSTANCE instance) {
   return true;
 }
 
-void UiThread::Post(std::function<void()> task) {
-  auto owned = std::make_unique<Task>(std::move(task));
-  if (PostMessageW(hwnd_, kRunTask, 0, reinterpret_cast<LPARAM>(owned.get()))) {
-    static_cast<void>(owned.release());
-  }
+void UiThread::Post(std::function<void()> task) { PostTo(hwnd_, std::move(task)); }
+
+std::function<void(std::function<void()>)> UiThread::Poster() const {
+  return [hwnd = hwnd_](std::function<void()> task) { PostTo(hwnd, std::move(task)); };
 }
 
 void UiThread::SetLowMemoryCallback(std::function<void()> callback) {

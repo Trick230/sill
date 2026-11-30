@@ -4,6 +4,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/url_input.h"
+
 namespace sill {
 namespace {
 
@@ -12,13 +14,22 @@ constexpr uint64_t kProbeTimeoutMs = 10'000;
 
 }  // namespace
 
-TabHost::TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir,
-                 DiscardLimits limits, std::function<uint64_t()> clock)
+TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
     : model_(model),
       ui_thread_(ui_thread),
-      limits_(limits),
-      clock_(std::move(clock)),
-      environment_(std::move(user_data_dir)) {}
+      limits_(config.limits),
+      clock_(std::move(config.clock)),
+      environment_(config.user_data_dir, !config.filter_lists.empty()),
+      blocker_(ui_thread,
+               {.dir = std::move(config.blocker_dir),
+                .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
+                .lists = std::move(config.filter_lists)},
+               [this]() -> ICoreWebView2* {
+                 for (const auto& [id, page] : pages_) {
+                   if (page.view) return page.view->core();
+                 }
+                 return nullptr;
+               }) {}
 
 TabHost::~TabHost() = default;
 
@@ -46,6 +57,20 @@ void TabHost::ReloadStopped() {
 void TabHost::CloseAll() {
   delegate_ = nullptr;
   pages_.clear();
+}
+
+void TabHost::ToggleBlocking() {
+  const TabId id = model_.active_id();
+  const Tab* tab = model_.Find(id);
+  if (!tab || !ViewOf(id)) return;
+  blocker_.ToggleSite(DisplayHost(tab->url), [this, id] {
+    if (TabView* view = ViewOf(id)) view->Reload();
+    if (delegate_) delegate_->OnHostPageChanged();
+  });
+}
+
+bool TabHost::IsBlockingOff(std::wstring_view url) const {
+  return blocker_.IsSiteAllowed(DisplayHost(url));
 }
 
 void TabHost::EnsureLive(TabId id) {
@@ -107,6 +132,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
     return;
   }
   it->second.view = std::move(view);
+  blocker_.OnViewCreated();
   ready(*it->second.view);
   ShowIfActive(id);
   if (delegate_) delegate_->OnHostPageChanged();
@@ -224,6 +250,7 @@ void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
     if (whole_browser) {
       pages_.clear();
       environment_.Reset();
+      blocker_.OnEngineGone();
       pages_[active].stopped = true;
     } else if (pages_.erase(id) > 0 && id == active) {
       pages_[active].stopped = true;

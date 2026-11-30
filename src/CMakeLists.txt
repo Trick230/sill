@@ -1,6 +1,7 @@
 # Layers, each depending only on the ones above it: core, platform, engine, ui, app.
 add_library(sill_core STATIC
   core/discard_policy.cpp
+  core/filter_rules.cpp
   core/session_codec.cpp
   core/tab_model.cpp
   core/url_input.cpp
@@ -10,12 +11,15 @@ target_link_libraries(sill_core PUBLIC sill_options)
 
 add_library(sill_platform STATIC
   platform/file.cpp
+  platform/http.cpp
   platform/ui_thread.cpp)
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uuid)
+target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uuid winhttp)
 
 add_library(sill_engine STATIC
+  engine/blocker.cpp
   engine/environment.cpp
+  engine/environment_options.cpp
   engine/tab_host.cpp
   engine/tab_view.cpp)
 target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2)

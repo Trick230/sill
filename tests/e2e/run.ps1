@@ -31,8 +31,8 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; SelectTab = 8 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; SelectTab = 9 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -47,7 +47,7 @@ function Get-State([string]$what) { [int64][Native]::SendMessageW($hwnd, $WM_TES
 function Send-Command([int]$id) { [void][Native]::SendMessageW($hwnd, 0x111, [IntPtr]$id, [IntPtr]::Zero) }
 function Send-LowMemory { [void][Native]::SendMessageW($hwnd, $WM_LOWMEM, [IntPtr]::Zero, [IntPtr]::Zero) }
 function Get-Engine { @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($data) }) }
-function Start-Sill([string[]]$extra = @()) {
+function Start-Sill([string[]]$extra = @('--no-blocking')) {
   $script:process = Start-Process $Exe -ArgumentList (@("--data-dir=$data", '--test-hooks') + $extra) -PassThru
   $script:hwnd = [IntPtr]::Zero
   $found = Wait-For {
@@ -189,6 +189,14 @@ try {
     '/frame' = '<title>frame</title><iframe src=/inner></iframe>'
     '/inner' = '<iframe src="data:text/html,<input id=i><script>i.value=1</script>"></iframe>'
     '/plain' = '<title>plain</title>plain'
+    '/list' = "[Adblock Plus 2.0]`n/banner/*`n@@/banner/ok`n||ads.test^`n"
+    '/banner/x' = 'x'
+    '/banner/ok' = 'x'
+    '/ads' = '<title>ads</title><script>
+      const get = (u) => fetch(u, { mode: "no-cors", cache: "no-store" }).then(() => 1, () => 0);
+      (async () => document.title = "banner " + await get("/banner/x") + " exception " + await get("/banner/ok") +
+        " domain " + await get("http://ads.test:" + location.port + "/x") + " plain " + await get("/plain"))();
+      </script>'
   }
   $url = $server.Url
   $port = Get-Random -Minimum 20000 -Maximum 40000
@@ -223,6 +231,30 @@ try {
   Test-That 'popup talks to its opener' (Wait-For { (Invoke-Page $port "$url/open" 'document.title') -eq 'got login' })
   [void](Invoke-Page $port "$url/popup" 'window.close()' $true)
   Test-That 'popup closes itself' (Wait-For { (Get-State Tabs) -eq $before })
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+
+  'content blocking'
+  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS += ' --host-resolver-rules="MAP ads.test 127.0.0.1"'
+  $list = "--filter-list=$url/list"
+  Set-Session @("1`t0`t$url/ads`tads")
+  Start-Sill @($list)
+  $ads = { Invoke-Page $port "$url/ads" 'document.title' }
+  [void](Wait-For { (Get-State Status) -eq 2 })
+  Test-That 'rules are installed' (Wait-For { (Get-State Rules) -eq 1 })
+  [void](Invoke-Page $port "$url/ads" 'location.reload()')
+  Test-That 'pattern and domain blocked, exception and rest pass' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
+  Send-Command $cmd.ToggleBlocking
+  Test-That 'blocking turns off for the site' (Wait-For { (& $ads) -eq 'banner 1 exception 1 domain 1 plain 1' } 10) "($(& $ads))"
+  Save-Shot 'ads-allowed'
+  Send-Command $cmd.ToggleBlocking
+  Test-That 'and on again' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
+  $workers = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.url -match '^chrome-extension' })
+  Test-That 'no extension process' ($workers.Count -eq 0)
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+  Start-Sill @($list)
+  Test-That 'blocks from the first page after a restart' (Wait-For { try { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } catch { $false } } 10)
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 
   'many tabs'

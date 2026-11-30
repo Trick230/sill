@@ -4,8 +4,8 @@ Layers, each depending only on the ones before it:
 
 | Folder | Holds | May use |
 |---|---|---|
-| `src/core` | Tab model, session format, address input, discard policy. Pure logic, unit tested | Standard library |
-| `src/platform` | Files, handles, work posted to the UI thread, low-memory notice | Win32 |
+| `src/core` | Tab model, session format, address input, discard policy, filter rules. Pure logic, unit tested | Standard library |
+| `src/platform` | Files, downloads, handles, work posted to the UI thread, low-memory notice | Win32 |
 | `src/engine` | WebView2: environment, one live page (`TabView`), all live pages (`TabHost`) | core, platform |
 | `src/ui` | Window, column, field, drawing, theme | core, engine |
 | `src/app` | Start-up, single instance, commands, session saving | everything |
@@ -14,7 +14,8 @@ Layers, each depending only on the ones before it:
 
 ## Rules
 - A tab is data. It owns a `TabView` only while it is live; discarding destroys the view.
-- Everything runs on the UI thread. Engine callbacks must not destroy the view that called them:
+- Everything runs on the UI thread, except the worker that downloads and converts filter lists. It
+  shares no state: it gets copies, writes files and posts its result. Engine callbacks must not destroy the view that called them:
   post the work with `UiThread::Post`.
 - Asynchronous results hold a tab id or a weak reference, never a bare view pointer.
 - The engine starts with the first page, never with the window.
@@ -28,6 +29,16 @@ idle for 30 minutes, or Windows reports low memory. One page at a time. Kept: th
 microphone or camera, downloads, pages that answered a form, and pages with unsent text.
 
 Limits: back and forward history is lost on a discard, and unsent text inside shadow DOM is not seen.
+
+## Content blocking
+`FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
+grouped, so tens of thousands of them fit in a few rules. `Blocker` writes them as an extension with no
+script and installs it in the engine profile, which keeps it across restarts. Matching in the engine was
+faster than answering `WebResourceRequested` in Sill (103 against 131 to 133 ms for a page with 400
+scripts, 100 of them blocked; 150 ms with no blocking) and also covers frames.
+
+With the real lists: 13 048 rules, about 0.5 s to download and convert, and no measurable memory in the
+sessions after that (7.1 to 7.2 MB against 6.9 to 7.1 MB without).
 
 ## Checks
 - `tools\setup.ps1`, then `tools\build.ps1` (`-Sanitize` for AddressSanitizer and UBSan)

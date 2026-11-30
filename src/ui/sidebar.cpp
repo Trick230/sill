@@ -173,8 +173,10 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   const bool blank = !tab || tab->IsBlank();
   RECT text = address;
   InflateRect(&text, -Scale(10, dpi_), 0);
-  painter.Text(blank ? std::wstring(L"Search or type an address") : DisplayHost(tab->url), text,
-               TextStyle::kBody, blank ? theme.text_muted : theme.text, TextAlign::kLeft);
+  std::wstring label_text = L"Search or type an address";
+  if (!blank) label_text = DisplayHost(tab->url) + (note_ ? note_(*tab) : std::wstring());
+  painter.Text(label_text, text, TextStyle::kBody, blank ? theme.text_muted : theme.text,
+               TextAlign::kLeft);
 
   const RECT add = NewTabRect();
   if (hover_.kind == Kind::kNewTab) painter.FillRound(add, radius, theme.hover);

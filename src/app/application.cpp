@@ -27,7 +27,8 @@ enum TestQuery : WPARAM {
   kActiveIndex,
   kCommitMb,
   kFieldVisible,
-  kStatus
+  kStatus,
+  kRulesInstalled
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -36,6 +37,21 @@ DiscardLimits LimitsFrom(const Options& options) {
   DiscardLimits limits;
   if (options.budget_mb) limits.budget_mb = *options.budget_mb;
   return limits;
+}
+
+TabHost::Config HostConfigFrom(const Options& options) {
+  TabHost::Config config;
+  config.user_data_dir = options.data_dir + L"\\WebView2";
+  config.blocker_dir = options.data_dir + L"\\Blocker";
+  config.limits = LimitsFrom(options);
+  config.clock = Now;
+  if (!options.filter_lists.empty()) {
+    config.filter_lists = options.filter_lists;
+  } else if (options.blocking) {
+    config.filter_lists = {L"https://easylist.to/easylist/easylist.txt",
+                           L"https://easylist.to/easylist/easyprivacy.txt"};
+  }
+  return config;
 }
 
 std::optional<Session> LoadSession(const std::wstring& path) {
@@ -50,7 +66,7 @@ Application::Application(Options options)
       session_path_(options_.data_dir + L"\\session.txt"),
       instance_(options_.data_dir),
       model_(Now),
-      host_(model_, ui_thread_, options_.data_dir + L"\\WebView2", LimitsFrom(options_), Now),
+      host_(model_, ui_thread_, HostConfigFrom(options_)),
       window_(model_, host_) {}
 
 int Application::Run(HINSTANCE instance, int show_command) {
@@ -154,6 +170,9 @@ void Application::OnCommand(Command command) {
     case Command::kFocusField:
       window_.ShowField();
       break;
+    case Command::kToggleBlocking:
+      host_.ToggleBlocking();
+      break;
     case Command::kReload:
       host_.ReloadStopped();
       break;
@@ -236,6 +255,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kCommitMb:
       *result = static_cast<LRESULT>(host_.CommitMb());
+      break;
+    case kRulesInstalled:
+      *result = host_.rules_installed();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

@@ -2,6 +2,7 @@
 
 #include <psapi.h>
 
+#include "engine/environment_options.h"
 #include "platform/handle.h"
 
 namespace sill {
@@ -17,8 +18,9 @@ void Environment::Get(ReadyCallback callback) {
                                [this](HRESULT result, ICoreWebView2Environment* environment) {
                                  Finish(SUCCEEDED(result) ? environment : nullptr);
                                });
+  const auto options = MakeEnvironmentOptions(extensions_);
   const HRESULT result = CreateCoreWebView2EnvironmentWithOptions(nullptr, user_data_dir_.c_str(),
-                                                                  nullptr, handler.get());
+                                                                  options.get(), handler.get());
   if (FAILED(result)) Finish(nullptr);
 }
 

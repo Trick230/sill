@@ -26,6 +26,7 @@ enum class Command {
   kFocusField,
   kReload,
   kSelectLastTab,
+  kToggleBlocking,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 

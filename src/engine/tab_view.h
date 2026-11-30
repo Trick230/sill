@@ -47,6 +47,7 @@ class TabView {
   ICoreWebView2* core() const { return view_.get(); }
 
   void Navigate(const std::wstring& url);
+  void Reload();
   void ScrollTo(double y);
   void Show(const RECT& bounds);
   void Hide();

@@ -3,6 +3,9 @@
 
 #include <windows.h>
 
+#include <functional>
+#include <string>
+
 #include "core/tab_model.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -31,6 +34,8 @@ class Sidebar {
  public:
   explicit Sidebar(const TabModel& model) : model_(model) {}
 
+  // Text shown after the address, such as a note that blocking is off.
+  void SetAddressNote(std::function<std::wstring(const Tab&)> note) { note_ = std::move(note); }
   void SetLayout(int height, UINT dpi);
   int width() const { return Scale(metrics::kSidebarWidth, dpi_); }
 
@@ -54,6 +59,7 @@ class Sidebar {
   void PaintRow(Painter& painter, const Theme& theme, size_t index) const;
 
   const TabModel& model_;
+  std::function<std::wstring(const Tab&)> note_;
   UINT dpi_ = 96;
   int height_ = 0;
   int scroll_ = 0;

@@ -16,6 +16,7 @@
 | Ctrl+W, Ctrl+F4 | Close tab |
 | Ctrl+Shift+T | Reopen the last closed tab, up to 50 |
 | Ctrl+L | Address field |
+| Ctrl+Shift+B | Turn content blocking off or on for the site of the page |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | Ctrl+1 to Ctrl+8, Ctrl+9 | Tab by position, last tab |
 | F5, Ctrl+R | Reload, also after a page stopped working |
@@ -29,15 +30,25 @@ Other page shortcuts, such as find, zoom, print and DevTools, are WebView2's own
 | `URL` | Opens it. Handed to the running window when there is one |
 | `--data-dir=PATH` | Profile folder. Each folder has its own window |
 | `--budget-mb=N` | Engine memory that triggers discarding, 1000 by default |
+| `--no-blocking` | No content blocking and no list downloads |
+| `--filter-list=URL` | Uses this list instead of the built-in ones. Can be repeated. https only, except localhost |
 | `--test-hooks` | Messages for the end-to-end tests |
 
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
-`%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, and `WebView2`
-with cookies and site data. A session that cannot be read is kept as `session.txt.unreadable`.
+`%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, `Blocker`
+with the filter rules and the sites where blocking is off, and `WebView2` with cookies and site data. A session that cannot be read is kept as `session.txt.unreadable`.
 
 Sign-ins may not survive moving the profile to another PC, because the engine encrypts cookies for the
 Windows account.
+
+## Content blocking
+On by default. The first page starts the download of EasyList and EasyPrivacy; the rules apply as soon
+as they are ready and are refreshed when older than four days. A failed download keeps the rules in use
+and is tried again after an hour at the earliest.
+
+Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
+covers the subdomains too. Cosmetic filters and filters the engine cannot express exactly are skipped.
 
 ## Discarding
 Background pages are suspended after a minute, which stops their scripts. The least recently used one

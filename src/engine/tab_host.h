@@ -5,9 +5,12 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "core/discard_policy.h"
 #include "core/tab_model.h"
+#include "engine/blocker.h"
 #include "engine/environment.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
@@ -29,8 +32,15 @@ enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing };
 
 class TabHost : public TabModelObserver, public TabViewDelegate {
  public:
-  TabHost(TabModel& model, UiThread& ui_thread, std::wstring user_data_dir, DiscardLimits limits,
-          std::function<uint64_t()> clock);
+  struct Config {
+    std::wstring user_data_dir;
+    std::wstring blocker_dir;
+    std::vector<std::wstring> filter_lists;
+    DiscardLimits limits;
+    std::function<uint64_t()> clock;
+  };
+
+  TabHost(TabModel& model, UiThread& ui_thread, Config config);
   ~TabHost();
   TabHost(const TabHost&) = delete;
   TabHost& operator=(const TabHost&) = delete;
@@ -41,8 +51,11 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   }
 
   void Navigate(TabId id, std::wstring url);
-  void ReloadStopped();  // brings back the active page after it stopped
-  void CloseAll();       // before the parent window is destroyed
+  void ReloadStopped();   // brings back the active page after it stopped
+  void CloseAll();        // before the parent window is destroyed
+  void ToggleBlocking();  // on the site of the active page, which is loaded again
+  bool IsBlockingOff(std::wstring_view url) const;
+  bool rules_installed() const { return blocker_.rules_installed(); }
   void SetBounds(const RECT& bounds);
   void SetBackground(COLORREF color) { background_ = color; }
   void SetWindowVisible(bool visible);
@@ -107,6 +120,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   // Declared before the pages, so the views are closed first.
   Environment environment_;
+  Blocker blocker_;
   std::map<TabId, Page> pages_;
 };
 

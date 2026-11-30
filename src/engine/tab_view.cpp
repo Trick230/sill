@@ -257,6 +257,11 @@ void TabView::Navigate(const std::wstring& url) {
   if (view_->Navigate(url.c_str()) == E_INVALIDARG) view_->Navigate(L"about:blank");
 }
 
+void TabView::Reload() {
+  Resume();
+  view_->Reload();
+}
+
 void TabView::ScrollTo(double y) {
   const std::wstring script =
       L"window.scrollTo(0," + std::to_wstring(static_cast<long long>(y)) + L")";

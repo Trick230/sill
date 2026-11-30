@@ -16,8 +16,8 @@ window is native C++ and the pages run on WebView2, the engine Windows already s
 there is no second copy of Chromium to download, patch or keep in memory.
 
 > [!IMPORTANT]
-> Sill is in early development. There are no releases yet, and it has no content blocker, history
-> page or password manager.
+> Sill is in early development. There are no releases yet, and it has no history page or password
+> manager.
 
 ## Highlights
 
@@ -27,6 +27,8 @@ there is no second copy of Chromium to download, patch or keep in memory.
   pressure, one page at a time, and restores the scroll position.
 - **Nothing you are doing is thrown away.** Pages with sound, calls, downloads, unsent text or the
   answer to a form stay alive.
+- **Ads and trackers are blocked inside the engine.** EasyList and EasyPrivacy become rules the engine
+  matches itself: no request passes through Sill and no extension process runs.
 - **Self-contained build.** Every tool and library is pinned by hash inside the project folder.
 
 ## Benchmarks
@@ -62,6 +64,7 @@ build\bin\sill.exe https://example.com    # opens an address, in the running win
 | --- | --- |
 | Ctrl+T / Ctrl+W / Ctrl+Shift+T | New tab / close tab / reopen tab |
 | Ctrl+L | Address field |
+| Ctrl+Shift+B | Turn blocking off or on for the site |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next tab / previous tab |
 | Ctrl+1 to Ctrl+8 / Ctrl+9 | Tab by position / last tab |
 | Middle click on a tab | Close it |
@@ -80,7 +83,8 @@ The layers and their rules are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 ## Data and privacy
 
-- Sill has no telemetry, account or server, and makes no network request of its own.
+- Sill has no telemetry, account or server. Its only network request is the download of the filter
+  lists from easylist.to, about every four days while in use. `--no-blocking` turns it off.
 - What you type leaves the machine only when you press Enter: to the address, or to Google as a search.
 - The session is a local text file. Cookies and site data stay in the local WebView2 profile.
 - WebView2 is a Microsoft component with its own network activity, such as SmartScreen checks.
@@ -95,7 +99,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Sanitize
 
 | Path | Contents |
 | --- | --- |
-| `src/core` | Tab model, session format, address input, discard policy |
+| `src/core` | Tab model, session format, address input, discard policy, filter rules |
 | `src/platform` | Files, handles, UI thread |
 | `src/engine` | WebView2 pages and their lifetime |
 | `src/ui` | Window, tab column, field, drawing |
@@ -107,12 +111,15 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 ## Limitations
 
 - Windows 11 x64 only.
+- Blocking covers requests. Empty ad frames are not hidden yet, and filters the engine cannot express
+  exactly are skipped.
 - A discarded page loses its back and forward history.
 - Push notifications and the Web Payment API are not available in WebView2.
 - The tab column is not exposed to screen readers yet.
 
 ## Acknowledgements
 
+- [EasyList and EasyPrivacy](https://easylist.to), downloaded at run time under their own license
 - [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), the engine
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [CMake](https://cmake.org) and
   [Ninja](https://ninja-build.org), the build tools
