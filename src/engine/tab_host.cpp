@@ -21,6 +21,7 @@ constexpr uint64_t kProbeTimeoutMs = 10'000;
 constexpr UINT kWarmMs = 30'000;       // an engine warmed for nothing goes away after this
 constexpr UINT kVisitDelayMs = 1'000;  // a page has its title by then, or was only passed through
 constexpr uint64_t kTimerSlackMs = 500;
+constexpr int kToolsGap = 8;  // pixels
 
 // A window that a page asked for. The page waits until it is told, so it is told in every case:
 // also when the tab is closed before its page exists.
@@ -157,8 +158,166 @@ void TabHost::OnViewFound(TabId id, int index, int count) {
   if (delegate_ && id == find_tab_) delegate_->OnHostFound(index, count);
 }
 
-void TabHost::OpenDevTools() {
-  if (TabView* view = ViewOf(model_.active_id())) view->OpenDevTools();
+void TabHost::ToggleDevTools() {
+  const TabId id = model_.active_id();
+  if (ActiveStatus() != PageStatus::kLive) return;
+  if (tools_tab_ == id) {
+    CloseDevTools();
+    FocusPage();
+  } else {
+    OpenDevTools(id, std::nullopt);
+  }
+}
+
+void TabHost::OnViewInspect(TabId id, POINT point) {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, point] {
+    if (alive.expired() || id != model_.active_id()) return;
+    if (tools_tab_ == id && tools_) {
+      tools_->Inspect(point);
+      tools_->Focus();
+    } else {
+      OpenDevTools(id, point);
+    }
+  });
+}
+
+void TabHost::OpenDevTools(TabId id, std::optional<POINT> inspect) {
+  if (!ViewOf(id) || !parent_) return;
+  CloseDevTools();
+  tools_window_ = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0,
+                                  parent_, nullptr, nullptr, nullptr);
+  if (!tools_window_) return;
+  tools_tab_ = id;
+  tools_inspect_ = inspect;
+  tools_turn_ = std::make_shared<int>(0);
+  LayoutTools();
+  environment_.Get([this, alive = std::weak_ptr<int>(alive_),
+                    turn = std::weak_ptr<int>(tools_turn_)](ICoreWebView2Environment* environment) {
+    if (alive.expired() || turn.expired()) return;
+    if (!environment) {
+      CloseDevTools();
+      return;
+    }
+    const HRESULT result = environment->CreateCoreWebView2Controller(
+        tools_window_,
+        SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                      [this, alive, turn, focus_at_start = GetFocus()](
+                          HRESULT status, ICoreWebView2Controller* controller) {
+                        if (alive.expired() || turn.expired()) {
+                          if (controller) controller->Close();
+                          return;
+                        }
+                        TabView* view = ViewOf(tools_tab_);
+                        if (FAILED(status) || !controller || !view) {
+                          if (controller) controller->Close();
+                          // Not inside the engine's own call.
+                          ui_thread_.Post([this, alive, turn] {
+                            if (!alive.expired() && !turn.expired()) CloseDevTools();
+                          });
+                          return;
+                        }
+                        DevTools::Callbacks callbacks;
+                        callbacks.on_key = [this](UINT key, bool repeated) {
+                          // The rest are keys of the tools.
+                          const bool ours =
+                              key == VK_F12 || key == VK_F11 ||
+                              (GetKeyState(VK_CONTROL) < 0 &&
+                               (key == 'T' || key == 'W' || key == VK_TAB ||
+                                (GetKeyState(VK_SHIFT) < 0 && (key == 'I' || key == 'J'))));
+                          return ours && OnViewKey(key, repeated);
+                        };
+                        callbacks.on_open = [this, alive](const std::wstring& url) {
+                          ui_thread_.Post([this, alive, url] {
+                            if (!alive.expired() && IsWebUrl(url)) model_.Add(url, true);
+                          });
+                        };
+                        tools_ = std::make_unique<DevTools>(
+                            ComPtr<ICoreWebView2Controller>::Share(controller),
+                            ComPtr<ICoreWebView2>::Share(view->core()), std::move(callbacks));
+                        if (tools_inspect_)
+                          tools_->Inspect(*std::exchange(tools_inspect_, std::nullopt));
+                        LayoutTools();
+                        // Not when the user went elsewhere meanwhile.
+                        if (tools_shown_ && focus_at_start == GetFocus() &&
+                            GetForegroundWindow() == parent_) {
+                          tools_->Focus();
+                        }
+                      })
+            .get());
+    if (FAILED(result)) CloseDevTools();
+  });
+}
+
+void TabHost::CloseDevTools() {
+  if (tools_tab_ == kNoTab) return;
+  tools_tab_ = kNoTab;
+  tools_turn_.reset();
+  // Out of here before they go: closing them moves the focus, which calls back.
+  std::unique_ptr<DevTools> closing = std::move(tools_);
+  const HWND window = std::exchange(tools_window_, nullptr);
+  LayoutTools();
+  closing.reset();  // before the window they are in
+  if (window) DestroyWindow(window);
+}
+
+void TabHost::LayoutTools() {
+  const TabView* page = ViewOf(tools_tab_);
+  const bool show = tools_window_ && page && tools_tab_ == model_.active_id() && tools_allowed_;
+  const bool changed = show != tools_shown_;
+  tools_shown_ = show;
+  if (tools_window_) {
+    const RECT r = ToolsBounds();
+    const int width = static_cast<int>(r.right - r.left);
+    const int height = static_cast<int>(r.bottom - r.top);
+    if (show) {
+      SetWindowPos(tools_window_, nullptr, r.left, r.top, width, height,
+                   SWP_NOZORDER | SWP_NOACTIVATE);
+      SetWindowRgn(tools_window_,
+                   corners_ > 0
+                       ? CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * corners_, 2 * corners_)
+                       : nullptr,
+                   TRUE);
+      if (tools_) tools_->SetSize(width, height);
+    }
+    if (tools_ && changed) tools_->SetVisible(show);
+    ShowWindow(tools_window_, show ? SW_SHOWNA : SW_HIDE);
+  }
+  if (!changed) return;
+  SetBounds(bounds_);
+  if (delegate_) delegate_->OnHostPageChanged();
+}
+
+RECT TabHost::ToolsBounds() const {
+  const int room = static_cast<int>(bounds_.right - bounds_.left);
+  const int wanted = tools_width_ > 0 ? tools_width_ : room * 2 / 5;
+  RECT r = bounds_;
+  r.left = r.right - std::clamp(wanted, room / 5, std::max(room * 4 / 5, room / 5));
+  return r;
+}
+
+RECT TabHost::PageBounds() const {
+  if (!tools_shown_) return bounds_;
+  RECT r = bounds_;
+  r.right = std::max(r.left, ToolsBounds().left - kToolsGap);
+  return r;
+}
+
+RECT TabHost::ToolsGap() const {
+  if (!tools_shown_) return {};
+  const RECT page = PageBounds();
+  return {page.right, page.top, page.right + kToolsGap, page.bottom};
+}
+
+void TabHost::SetToolsWidth(int pixels) {
+  tools_width_ = std::max(pixels, 1);
+  LayoutTools();
+  SetBounds(bounds_);
+}
+
+void TabHost::SetToolsAllowed(bool allowed) {
+  if (tools_allowed_ == allowed) return;
+  tools_allowed_ = allowed;
+  LayoutTools();
 }
 
 void TabHost::GoBack() {
@@ -289,7 +448,7 @@ void TabHost::ShowIfActive(TabId id) {
   if (!view || id != model_.active_id() || !window_visible_) return;
   const Tab* tab = model_.Find(id);
   if (!tab || tab->IsBlank()) return;  // warmed, nothing to show yet
-  view->Show(bounds_);
+  view->Show(PageBounds());
   if (corners_ > 0) ApplyCorners();
   const HWND focus = GetFocus();
   if (GetForegroundWindow() == parent_ && (focus == parent_ || !focus)) view->Focus();
@@ -297,7 +456,8 @@ void TabHost::ShowIfActive(TabId id) {
 
 void TabHost::SetBounds(const RECT& bounds) {
   bounds_ = bounds;
-  if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(bounds);
+  if (tools_shown_) LayoutTools();
+  if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(PageBounds());
   if (corners_ > 0) ApplyCorners();
 }
 
@@ -339,8 +499,9 @@ void TabHost::ApplyCorners() const {
     }
     HRGN region = nullptr;
     if (corners_ > 0) {
-      const int width = static_cast<int>(bounds_.right - bounds_.left);
-      const int height = static_cast<int>(bounds_.bottom - bounds_.top);
+      const RECT page = PageBounds();
+      const int width = static_cast<int>(page.right - page.left);
+      const int height = static_cast<int>(page.bottom - page.top);
       region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * corners_, 2 * corners_);
     }
     SetWindowRgn(child, region, TRUE);  // owns the region from here on
@@ -367,7 +528,7 @@ void TabHost::SuspendWhileHidden(bool was_idle) {
                            if (alive.expired() || turn != hidden_turn_) return;
                            TabView* view = ViewOf(model_.active_id());
                            if (!view || view->suspended()) return;
-                           const bool idle = !view->IsBusy();
+                           const bool idle = !view->IsBusy() && tools_tab_ != model_.active_id();
                            if (idle && was_idle) view->Suspend();
                            SuspendWhileHidden(idle);  // the engine may refuse
                          });
@@ -380,11 +541,13 @@ void TabHost::FocusPage() {
 
 void TabHost::NotifyMoved() {
   if (TabView* view = ViewOf(model_.active_id())) view->NotifyMoved();
+  if (tools_) tools_->NotifyMoved();
 }
 
 void TabHost::OnActiveTabChanged(TabId previous, TabId current) {
   // Show the new page before hiding the old one, so the window never flashes.
   EnsureLive(current);
+  LayoutTools();
   ShowIfActive(current);
   if (previous != current) {
     if (TabView* view = ViewOf(previous)) view->Hide();
@@ -593,7 +756,7 @@ void TabHost::Maintain(bool low_memory) {
     state.visible = id == model_.active_id();
     state.suspended = page.view->suspended();
     const bool refused = page.refused_last_used_ms == tab->last_used_ms;
-    state.busy = !state.visible && (refused || page.view->IsBusy());
+    state.busy = !state.visible && (refused || id == tools_tab_ || page.view->IsBusy());
     states.push_back(state);
   }
   const DiscardDecision decision =
@@ -620,7 +783,7 @@ void TabHost::FinishDiscard(TabId id, ProbeResult result) {
   if (it == pages_.end() || !it->second.view) return;
   it->second.probe_started_ms = 0;
   // The user may have come back, or the page may have become busy, while it was asked.
-  if (id == model_.active_id() || it->second.view->IsBusy()) return;
+  if (id == model_.active_id() || id == tools_tab_ || it->second.view->IsBusy()) return;
   if (!result.safe) {
     // Not asked again until the user has been back, so it cannot starve the other pages.
     const Tab* tab = model_.Find(id);
@@ -658,8 +821,14 @@ TabView* TabHost::ViewOf(TabId id) const {
   return it == pages_.end() ? nullptr : it->second.view.get();
 }
 
-bool TabHost::RemovePage(TabId id) { return !pages_.extract(id).empty(); }
+bool TabHost::RemovePage(TabId id) {
+  if (id == tools_tab_) CloseDevTools();
+  return !pages_.extract(id).empty();
+}
 
-void TabHost::RemoveAllPages() { const std::map<TabId, Page> closing = std::exchange(pages_, {}); }
+void TabHost::RemoveAllPages() {
+  CloseDevTools();
+  const std::map<TabId, Page> closing = std::exchange(pages_, {});
+}
 
 }  // namespace sill

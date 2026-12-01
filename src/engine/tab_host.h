@@ -12,6 +12,7 @@
 #include "core/settings.h"
 #include "core/tab_model.h"
 #include "engine/blocker.h"
+#include "engine/dev_tools.h"
 #include "engine/environment.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
@@ -64,7 +65,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void Reload();         // the active page, stopped or not
   void Find(const std::wstring& text, bool forward);  // in the active page
   void StopFind();                                    // wherever it was
-  void OpenDevTools();
+  // The developer tools of the active page, beside it. Closes them when they are there.
+  void ToggleDevTools();
+  bool tools_visible() const { return tools_shown_; }
+  RECT ToolsGap() const;  // between the page and them, where they are resized
+  void SetToolsWidth(int pixels);
+  void SetToolsAllowed(bool allowed);  // not over a page that fills the screen
   void GoBack();
   void GoForward();
   bool CanGoBack() const;
@@ -120,6 +126,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
+  void OnViewInspect(TabId id, POINT point) override;
   void OnViewFound(TabId id, int index, int count) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;
 
@@ -144,6 +151,11 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void NoteVisit(TabId id);
   void ApplyScheme(ICoreWebView2* view) const;
   void ApplyCorners() const;
+  void OpenDevTools(TabId id, std::optional<POINT> inspect);
+  void CloseDevTools();
+  void LayoutTools();
+  RECT PageBounds() const;  // without the room of the tools
+  RECT ToolsBounds() const;
   void ShowIfActive(TabId id);
   void LabelSound(int attempts);
   void SuspendWhileHidden(bool was_idle);
@@ -171,6 +183,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   int corners_ = 0;
   bool link_last_ = false;
   TabId find_tab_ = kNoTab;
+  TabId tools_tab_ = kNoTab;
+  HWND tools_window_ = nullptr;  // holds them, so that they are not taken for a page
+  int tools_width_ = 0;          // 0 for the usual part of the room
+  bool tools_allowed_ = true;
+  bool tools_shown_ = false;
+  std::optional<POINT> tools_inspect_;
   bool window_visible_ = true;
   uint64_t warm_until_ms_ = 0;
   uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize
@@ -180,6 +198,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   Environment environment_;
   Blocker blocker_;
   std::map<TabId, Page> pages_;
+  std::unique_ptr<DevTools> tools_;
+  std::shared_ptr<int> tools_turn_;  // expires when they are closed before they came
 };
 
 }  // namespace sill

@@ -26,7 +26,7 @@
 | Ctrl+Tab, Ctrl+Shift+Tab | Next, previous tab |
 | Ctrl+1 to Ctrl+8, Ctrl+9 | Tab by position, last tab |
 | Ctrl+F; F3, Shift+F3 | Find in the page; next place, the one before |
-| F12, Ctrl+Shift+I | Developer tools, in a window of the engine |
+| F12, Ctrl+Shift+I | Developer tools, beside the page |
 | F5, Ctrl+R | Reload, also after a page stopped working |
 
 Other page shortcuts, such as zoom and print, are WebView2's own.

@@ -174,6 +174,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   FindBar find_{painter_};
   int found_ = 0;  // how many times the text is in the page
   bool fullscreen_ = false;
+  bool sizing_tools_ = false;
   bool dispatching_ = false;
   bool tracking_mouse_ = false;
   bool on_suggestion_ = false;  // the last press was, and the list is gone

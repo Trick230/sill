@@ -33,6 +33,7 @@ class TabViewDelegate {
   virtual void OnViewCloseRequested(TabId id) = 0;
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
+  virtual void OnViewInspect(TabId id, POINT point) = 0;         // in pixels of the page
   virtual void OnViewFound(TabId id, int index, int count) = 0;  // the index is from 1
   // True when the key is a Sill shortcut and the page must not see it.
   virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
@@ -81,7 +82,6 @@ class TabView {
   // Looks for the text, or for the next place of the same one. No bar of the engine is shown.
   void Find(const std::wstring& text, bool forward);
   void StopFind();
-  void OpenDevTools() { view_->OpenDevToolsWindow(); }
 
   // Asks the page and its frames whether it can be discarded.
   // Never called back if the view is destroyed.
@@ -97,6 +97,8 @@ class TabView {
   void SubscribeDownloads();
   void SubscribeFrames();
   ComPtr<ICoreWebView2Find> Finder();
+  void SubscribeMenu();
+  POINT InPage(POINT point) const;
   void SubscribeIcon();
   // Asks the page, as the engine only gives the icon at the size of its own tabs.
   void AskForIcon(const std::wstring& uri, const std::wstring& host);

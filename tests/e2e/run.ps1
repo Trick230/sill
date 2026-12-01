@@ -37,7 +37,7 @@ $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
 $cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; SelectTab = 23 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -417,6 +417,13 @@ try {
   [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int][char]'z', [IntPtr]::Zero)
   Test-That 'and not when it is not there' (Wait-For { (Get-State Found) -eq 0 } 5)
   [void][Native]::PostMessageW($bar, 0x100, [IntPtr]27, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+  Send-Command $cmd.DevTools
+  Test-That 'the developer tools are beside the page' (Wait-For { (Get-State Tools) -eq 1 } 3)
+  $tree = { try { Invoke-Page $port 'devtools://' '(function has(n) { return (n.textContent || "").includes("plain") || [...(n.querySelectorAll ? n.querySelectorAll("*") : [])].some((e) => e.shadowRoot && has(e.shadowRoot)) })(document.body)' } catch { $false } }
+  Test-That 'and show its elements' (Wait-For { (& $tree) -eq $true } 15)
+  Save-Shot 'tools'
+  Send-Command $cmd.DevTools
+  Test-That 'and close' (Wait-For { (Get-State Tools) -eq 0 } 3)
   $marks = { if (Test-Path "$data\bookmarks.txt") { [IO.File]::ReadAllText("$data\bookmarks.txt") } else { '' } }
   Send-Command $cmd.ToggleBookmark
   Test-That 'a page is kept as a bookmark' ((& $marks).Contains("$url/plain`tplain"))

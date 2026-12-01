@@ -1,12 +1,14 @@
 #include "engine/tab_view.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <string_view>
 #include <utility>
 
 #include "core/base64.h"
+#include "core/json_text.h"
 #include "core/url_input.h"
 
 namespace sill {
@@ -69,23 +71,6 @@ constexpr wchar_t kIconScript[] =
   return '';
 }))js";
 
-std::wstring JsonString(std::wstring_view text) {
-  std::wstring out = L"\"";
-  for (const wchar_t c : text) {
-    if (c == L'"' || c == L'\\') {
-      out += L'\\';
-      out += c;
-    } else if (c < 0x20 || c == 0x2028 || c == 0x2029) {
-      constexpr wchar_t kDigits[] = L"0123456789abcdef";
-      out += L"\\u";
-      for (int shift = 12; shift >= 0; shift -= 4) out += kDigits[(c >> shift) & 0xF];
-    } else {
-      out += c;
-    }
-  }
-  return out + L'"';
-}
-
 // The picture in what the script answered.
 std::string PngIn(std::wstring_view json) {
   constexpr std::wstring_view kStart = L"\"data:image/png;base64,";
@@ -125,6 +110,7 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   SubscribePage();
   SubscribeDownloads();
   SubscribeFrames();
+  SubscribeMenu();
   SubscribeIcon();
   SubscribeSound();
 }
@@ -171,6 +157,7 @@ void TabView::ConfigureSettings() {
   if (FAILED(view_->get_Settings(settings.Out()))) return;
   settings->put_AreHostObjectsAllowed(FALSE);
   settings->put_IsWebMessageEnabled(FALSE);
+  settings->put_AreDevToolsEnabled(FALSE);  // Sill has them beside the page
 }
 
 void TabView::Subscribe() {
@@ -410,6 +397,56 @@ void TabView::SubscribeSound() {
       &token);
 }
 
+void TabView::SubscribeMenu() {
+  const auto view11 = SILL_AS(view_, ICoreWebView2_11);
+  if (!view11) return;
+  EventRegistrationToken token;
+  view11->add_ContextMenuRequested(
+      SILL_CALLBACK(
+          ContextMenuRequestedEventHandler,
+          [this](ICoreWebView2* sender, ICoreWebView2ContextMenuRequestedEventArgs* args) {
+            ComPtr<ICoreWebView2Environment> environment;
+            ComPtr<ICoreWebView2ContextMenuItemCollection> items;
+            ComPtr<ICoreWebView2ContextMenuItem> item;
+            const auto view2 = SILL_AS(ComPtr<ICoreWebView2>::Share(sender), ICoreWebView2_2);
+            if (!view2 || FAILED(view2->get_Environment(environment.Out()))) return;
+            const auto environment9 = SILL_AS(environment, ICoreWebView2Environment9);
+            POINT point{};
+            UINT32 count = 0;
+            if (!environment9 || FAILED(args->get_MenuItems(items.Out())) ||
+                FAILED(args->get_Location(&point)) || FAILED(items->get_Count(&count)) ||
+                FAILED(environment9->CreateContextMenuItem(
+                    L"Inspect", nullptr, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                    item.Out()))) {
+              return;
+            }
+            EventRegistrationToken selected;
+            item->add_CustomItemSelected(
+                SILL_CALLBACK(CustomItemSelectedEventHandler,
+                              [this, alive = std::weak_ptr<int>(alive_), point](
+                                  ICoreWebView2ContextMenuItem*, IUnknown*) {
+                                if (!alive.expired()) delegate_->OnViewInspect(id_, InPage(point));
+                              })
+                    .get(),
+                &selected);
+            items->InsertValueAtIndex(count, item.get());
+          })
+          .get(),
+      &token);
+}
+
+POINT TabView::InPage(POINT point) const {
+  // From the pixels of the window to those of the page.
+  double zoom = 1;
+  double scale = 1;
+  controller_->get_ZoomFactor(&zoom);
+  if (const auto controller3 = SILL_AS(controller_, ICoreWebView2Controller3)) {
+    controller3->get_RasterizationScale(&scale);
+  }
+  const double factor = zoom * scale > 0 ? zoom * scale : 1;
+  return {std::lround(point.x / factor), std::lround(point.y / factor)};
+}
+
 void TabView::SubscribeIcon() {
   const auto view15 = SILL_AS(view_, ICoreWebView2_15);
   if (!view15) return;
@@ -444,7 +481,7 @@ std::wstring TabView::SourceHost() const {
 
 void TabView::AskForIcon(const std::wstring& uri, const std::wstring& host) {
   const std::wstring parameters = L"{\"expression\":" +
-                                  JsonString(kIconScript + (L"(" + JsonString(uri) + L")")) +
+                                  ToJsonString(kIconScript + (L"(" + ToJsonString(uri) + L")")) +
                                   L",\"awaitPromise\":true,\"returnByValue\":true}";
   const HRESULT result = view_->CallDevToolsProtocolMethod(
       L"Runtime.evaluate", parameters.c_str(),

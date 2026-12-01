@@ -26,7 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Suggestions from the history in the field, and buttons for the pages of Sill.
 - Bookmarks, as icons over the tabs, with a page of their own and suggestions in the field.
 - Cards with the latest history, downloads and bookmarks, in place of the engine's list of downloads.
-- A find bar drawn by Sill, and F12 for the developer tools.
+- A find bar drawn by Sill, and the developer tools beside the page (F12).
 - Settings for the tabs, and a category for the shortcuts.
 - Appearance settings, and animations on the pages of Sill.
 - Address bar edited in place, with its own selection and caret.

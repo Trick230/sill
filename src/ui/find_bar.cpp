@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <utility>
 
@@ -25,10 +26,21 @@ constexpr int kLead = 14;
 constexpr int kButton = 30;
 constexpr int kInset = 7;
 constexpr int kCount = 74;
+constexpr int kTravel = 10;
+
+constexpr UINT_PTR kMotionTimer = 1;
+constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
+constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphUp[] = L"\uE70E";
 constexpr wchar_t kGlyphDown[] = L"\uE70D";
 constexpr wchar_t kGlyphClose[] = L"\uE8BB";
+
+LONGLONG Ticks() {
+  LARGE_INTEGER now;
+  QueryPerformanceCounter(&now);
+  return now.QuadPart;
+}
 
 }  // namespace
 
@@ -46,23 +58,29 @@ bool FindBar::Create(HWND owner, HINSTANCE instance, Callbacks callbacks) {
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
   if (!RegisterClassExW(&wc)) return false;
-  if (!CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"", WS_POPUP, 0, 0, 0, 0, owner, nullptr,
-                       instance, this)) {
+  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, L"", WS_POPUP, 0, 0, 0, 0, owner,
+                       nullptr, instance, this)) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
   return true;
 }
 
-void FindBar::Show(POINT corner, UINT dpi, const Theme& theme) {
+void FindBar::Show(POINT corner, UINT dpi, const Theme& theme, bool motion) {
   if (!hwnd_) return;
   theme_ = theme;
   selected_ = !text_.empty();
   hover_ = pressed_ = Part::kNone;
   if (!visible_) index_ = count_ = 0;
   visible_ = true;
+  motion_ = motion;
+  if (!motion) shown_ = 1;
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   MoveTo(corner, dpi);
+  if (shown_ < 1) {
+    last_frame_ = Ticks();
+    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+  }
   ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
   SetActiveWindow(hwnd_);
   SetFocus(hwnd_);
@@ -71,10 +89,35 @@ void FindBar::Show(POINT corner, UINT dpi, const Theme& theme) {
 void FindBar::MoveTo(POINT corner, UINT dpi) {
   if (!visible_) return;
   dpi_ = dpi;
-  const int width = S(kWidth);
-  SetWindowPos(hwnd_, nullptr, static_cast<int>(corner.x) - width, static_cast<int>(corner.y),
-               width, S(kHeight), SWP_NOACTIVATE | SWP_NOZORDER);
+  corner_ = corner;
+  Arrange();
   InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void FindBar::Arrange() {
+  // Comes down from a little above as it appears.
+  const float left = 1 - shown_;
+  const float eased = 1 - left * left * left;
+  const int width = S(kWidth);
+  const int above = static_cast<int>(std::lround(static_cast<float>(S(kTravel)) * (1 - eased)));
+  SetWindowPos(hwnd_, nullptr, static_cast<int>(corner_.x) - width,
+               static_cast<int>(corner_.y) - above, width, S(kHeight),
+               SWP_NOACTIVATE | SWP_NOZORDER);
+  SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(std::lround(eased * 255)), LWA_ALPHA);
+}
+
+void FindBar::OnFrame() {
+  LARGE_INTEGER frequency;
+  QueryPerformanceFrequency(&frequency);
+  const LONGLONG now = Ticks();
+  const float step = static_cast<float>(now - last_frame_) /
+                     static_cast<float>(frequency.QuadPart) / kMotionSeconds;
+  last_frame_ = now;
+  shown_ = std::clamp(shown_ + (visible_ ? step : -step), 0.0f, 1.0f);
+  Arrange();
+  if (shown_ > 0 && shown_ < 1) return;
+  KillTimer(hwnd_, kMotionTimer);
+  if (!visible_) ShowWindow(hwnd_, SW_HIDE);
 }
 
 void FindBar::Hide() {
@@ -82,8 +125,14 @@ void FindBar::Hide() {
   visible_ = false;
   // Otherwise Windows may give the focus to another program.
   if (GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
-  ShowWindow(hwnd_, SW_HIDE);
   tracking_ = false;
+  if (motion_) {
+    last_frame_ = Ticks();
+    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+  } else {
+    shown_ = 0;
+    ShowWindow(hwnd_, SW_HIDE);
+  }
 }
 
 void FindBar::SetFound(int index, int count) {
@@ -290,6 +339,12 @@ LRESULT FindBar::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_PAINT:
       Paint();
       return 0;
+    case WM_TIMER:
+      OnFrame();
+      return 0;
+    case WM_MOUSEACTIVATE:
+      if (!visible_) return MA_NOACTIVATEANDEAT;  // on its way out
+      break;
     case WM_ERASEBKGND:
       return 1;
     case WM_SETFOCUS:

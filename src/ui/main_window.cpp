@@ -244,6 +244,7 @@ void MainWindow::Layout() {
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
   host_.SetBounds(page);
+  host_.SetToolsAllowed(!fullscreen_);
   find_.MoveTo(FindCorner(), dpi_);
   field_.Layout(FieldArea(), dpi_);
   LayoutSuggestions();
@@ -341,7 +342,9 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
 POINT MainWindow::FindCorner() const {
   const RECT page = PageRect();
   const int gap = Scale(metrics::kGap, dpi_);
-  POINT corner{page.right - 2 * gap, page.top + gap};
+  const RECT tools = host_.ToolsGap();
+  const LONG right = tools.right > tools.left ? tools.left : page.right;
+  POINT corner{right - 2 * gap, page.top + gap};
   ClientToScreen(hwnd_, &corner);
   return corner;
 }
@@ -349,7 +352,7 @@ POINT MainWindow::FindCorner() const {
 void MainWindow::ShowFind() {
   if (host_.ActiveStatus() != PageStatus::kLive) return;
   const bool again = find_.visible();
-  find_.Show(FindCorner(), dpi_, theme_);
+  find_.Show(FindCorner(), dpi_, theme_, HasMotion());
   HideField();  // once it has not the focus, which it would give to the page
   if (!again && !find_.text().empty()) host_.Find(find_.text(), true);
 }
@@ -438,6 +441,7 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
 
 void MainWindow::OnHostPageChanged() {
   if (host_.ActiveStatus() != PageStatus::kLive) HideFind();
+  find_.MoveTo(FindCorner(), dpi_);
   if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -599,6 +603,11 @@ void MainWindow::OnMouseMove(POINT point) {
     field_.OnMouseDrag(point);
     return;
   }
+  if (sizing_tools_) {
+    host_.SetToolsWidth(static_cast<int>(PageRect().right - point.x));
+    InvalidateRect(hwnd_, nullptr, FALSE);
+    return;
+  }
   if (tile_press_.on) {
     const int x = std::abs(static_cast<int>(point.x - tile_press_.start.x));
     const int y = std::abs(static_cast<int>(point.y - tile_press_.start.y));
@@ -626,6 +635,12 @@ void MainWindow::OnMouseMove(POINT point) {
 
 void MainWindow::OnClick(POINT point, bool middle) {
   popover_.Hide();
+  const RECT gap = host_.ToolsGap();
+  if (!middle && PtInRect(&gap, point)) {
+    sizing_tools_ = true;
+    SetCapture(hwnd_);
+    return;
+  }
   if (field_.visible() && suggestions_.Contains(point)) {
     const auto chosen = suggestions_.At(point);
     on_suggestion_ = true;
@@ -766,7 +781,7 @@ void MainWindow::Paint() {
   const bool live = host_.ActiveStatus() == PageStatus::kLive;
   RECT area = ps.rcPaint;
   // Under a live page only the column is drawn, and what is around the page.
-  if (live && !IsCard()) {
+  if (live && !IsCard() && !host_.tools_visible()) {
     const RECT column = fullscreen_ ? RECT{} : sidebar_.Bounds();
     IntersectRect(&area, &area, &column);
   }
@@ -952,6 +967,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       POINT point;
       GetCursorPos(&point);
       ScreenToClient(hwnd_, &point);
+      if (const RECT gap = host_.ToolsGap(); LOWORD(lparam) == HTCLIENT && PtInRect(&gap, point)) {
+        SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
+        return TRUE;
+      }
       if (LOWORD(lparam) == HTCLIENT && field_.Contains(point)) {
         SetCursor(LoadCursorW(nullptr, IDC_IBEAM));
         return TRUE;
@@ -964,6 +983,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         field_.OnMouseUp();
         if (message == WM_LBUTTONUP) ReleaseCapture();
       }
+      if (std::exchange(sizing_tools_, false) && message == WM_LBUTTONUP) ReleaseCapture();
       EndTilePress(message == WM_LBUTTONUP);
       EndDrag();
       return 0;

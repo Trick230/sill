@@ -30,7 +30,8 @@ enum TestQuery : WPARAM {
   kStatus,
   kRulesInstalled,
   kPopoverVisible,
-  kFound
+  kFound,
+  kTools
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -375,7 +376,7 @@ void Application::OnCommand(Command command) {
       window_.StepFind(false);
       break;
     case Command::kDevTools:
-      host_.OpenDevTools();
+      host_.ToggleDevTools();
       break;
     case Command::kToggleBookmark:
       if (const Tab* active = model_.Find(model_.active_id())) {
@@ -478,6 +479,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kFound:
       *result = window_.found();
+      break;
+    case kTools:
+      *result = host_.tools_visible();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

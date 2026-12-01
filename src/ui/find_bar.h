@@ -28,7 +28,7 @@ class FindBar {
   bool Create(HWND owner, HINSTANCE instance, Callbacks callbacks);
   // At the top right `corner` of the page, on the screen. What was looked for before is there,
   // selected.
-  void Show(POINT corner, UINT dpi, const Theme& theme);
+  void Show(POINT corner, UINT dpi, const Theme& theme, bool motion);
   void MoveTo(POINT corner, UINT dpi);
   void Hide();
   void SetFound(int index, int count);  // from 1; 0 for none
@@ -48,6 +48,8 @@ class FindBar {
   void SetText(std::wstring text);
   void Click(Part part);
   void SetHover(Part part);
+  void Arrange();
+  void OnFrame();
   void Paint();
   void PaintButton(Part part, const wchar_t* glyph);
   RECT ButtonRect(Part part) const;
@@ -66,7 +68,11 @@ class FindBar {
   int count_ = 0;
   Part hover_ = Part::kNone;
   Part pressed_ = Part::kNone;
+  POINT corner_{};
   bool visible_ = false;
+  bool motion_ = false;
+  float shown_ = 0;  // from 0 to 1, as it comes and goes
+  LONGLONG last_frame_ = 0;
   bool tracking_ = false;
 };
 

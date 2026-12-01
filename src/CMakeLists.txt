@@ -7,6 +7,7 @@ add_library(sill_core STATIC
   core/download_list.cpp
   core/filter_rules.cpp
   core/history.cpp
+  core/json_text.cpp
   core/motion.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
@@ -31,6 +32,7 @@ target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uu
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
+  engine/dev_tools.cpp
   engine/downloads.cpp
   engine/environment.cpp
   engine/environment_options.cpp

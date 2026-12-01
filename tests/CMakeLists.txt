@@ -6,6 +6,7 @@ add_executable(unit_tests
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp
   unit/filter_rules_test.cpp
+  unit/json_text_test.cpp
   unit/motion_test.cpp
   unit/scriptlets_test.cpp
   unit/session_codec_test.cpp
