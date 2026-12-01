@@ -4,10 +4,12 @@
 
 #include <windows.h>
 
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "core/question.h"
+#include "ui/accessible.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -57,6 +59,7 @@ class Dialog {
   void StepFocus(int step);
   std::vector<Spot> Stops() const;  // in the order of Tab
   void Click(Spot spot);
+  std::vector<AccessibleItem> AccessibleItems() const;
   void Finish(std::optional<Answer> answer);
   Spot HitTest(POINT point) const;
   int ButtonWidth(size_t index) const;
@@ -84,6 +87,7 @@ class Dialog {
   QuestionDone done_;
   TextLine text_;
   std::vector<HWND> fields_;
+  std::vector<HWND> labels_;  // of the fields, for screen readers
   HFONT font_ = nullptr;
   HBRUSH brush_ = nullptr;
   Theme theme_;
@@ -96,6 +100,7 @@ class Dialog {
   size_t choice_ = 0;
   bool checked_ = false;
   int scroll_ = 0;
+  std::unique_ptr<Accessible> accessible_;
   bool visible_ = false;
   bool tracking_ = false;
   float shown_ = 0;  // from 0 to 1, as it comes

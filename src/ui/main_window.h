@@ -6,6 +6,7 @@
 #include <deque>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 
 #include "core/internal_pages.h"
@@ -140,6 +141,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void SetPageButton(std::wstring text);
   bool page_button_visible() const { return page_button_.visible(); }
   void ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done);
+  std::vector<AccessibleItem> AccessibleItems() const;
+  void InvokeAccessible(const AccessibleItem& item);
+  std::optional<AccessibleItem> AccessibleFocus() const;
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
   void HideMenu() { menu_.Hide(); }
@@ -249,6 +253,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Sidebar sidebar_;
   AddressField field_;
   Panel panel_{painter_, icons_};
+  std::unique_ptr<Accessible> accessible_;  // after the window, before it goes
   SuggestionList suggestions_{icons_};
   Popover popover_{painter_, icons_};
   FindBar find_{painter_};

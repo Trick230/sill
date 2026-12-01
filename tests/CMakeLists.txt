@@ -25,3 +25,8 @@ add_executable(unit_tests
   unit/url_skip_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core)
+
+# Used by the e2e checks of screen readers.
+add_executable(uia_field e2e/uia_field.cpp)
+target_link_libraries(uia_field PRIVATE sill_options ole32 oleaut32 uiautomationcore uuid)
+target_link_options(uia_field PRIVATE -municode)

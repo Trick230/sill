@@ -7,7 +7,7 @@ Layers, each depending only on the ones before it:
 | `src/core` | Tabs, spaces, session, history, bookmarks, settings, address input, discard policy, filter rules. Pure logic, unit tested | Standard library |
 | `src/platform` | Files, downloads, handles, work posted to the UI thread, low-memory notice | Win32 |
 | `src/engine` | WebView2: environment, one live page (`TabView`), all live pages (`TabHost`), `Blocker`, `Downloads`, `DevTools` | core, platform |
-| `src/ui` | Window, column, field, pages of Sill, menus, cards, find bar, drawing, theme | core, engine |
+| `src/ui` | Window, column, field, pages of Sill, menus, cards, find bar, drawing, theme, what screen readers see | core, engine |
 | `src/app` | Start-up, single instance, commands, session saving, what the pages of Sill show | everything |
 
 `resources/` has the manifest and version, `tests/unit` and `tests/e2e` the tests, `tools/` the scripts.

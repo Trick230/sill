@@ -738,7 +738,8 @@ PopoverPage Pages::MakePopover(InternalPage which) {
       add({.text = mark.title.empty() ? host : mark.title,
            .detail = host,
            .icon_url = mark.url,
-           .side = kGlyphCross},
+           .side = kGlyphCross,
+           .side_name = L"Remove bookmark"},
           {.url = mark.url, .action = kOpen, .side = kRemove});
     }
   } else if (which == InternalPage::kDownloads) {
@@ -755,16 +756,20 @@ PopoverPage Pages::MakePopover(InternalPage which) {
         item.progress = static_cast<float>(std::max(d.Progress(), 0.0));
         item.side = kGlyphCross;
         target.side = kCancel;
+        item.side_name = L"Cancel";
       } else if (exists) {
         item.side = kGlyphFolder;
+        item.side_name = L"Show in folder";
         target.action = kOpenFile;
         target.side = kShowFile;
       } else if (IsWebUrl(d.url)) {
         item.side = kGlyphAgain;
+        item.side_name = L"Download again";
         target.side = kRetry;
       } else {
         item.side = kGlyphCross;
         target.side = kRemove;
+        item.side_name = L"Remove from the list";
       }
       add(std::move(item), std::move(target));
     }

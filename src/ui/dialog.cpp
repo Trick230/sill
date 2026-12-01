@@ -65,6 +65,7 @@ std::wstring TextOf(HWND edit) {
 }  // namespace
 
 Dialog::~Dialog() {
+  accessible_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
   if (font_) DeleteObject(font_);
   if (brush_) DeleteObject(brush_);
@@ -85,7 +86,77 @@ bool Dialog::Create(HWND owner, HINSTANCE instance) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, 0,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke =
+                             [this](const AccessibleItem& item) {
+                               if (visible_)
+                                 Click({static_cast<Part>(item.kind),
+                                        static_cast<size_t>(item.which)});
+                             },
+                         .focus = [this]() -> std::optional<AccessibleItem> {
+                           if (!visible_ || GetFocus() != hwnd_ || focus_.part == Part::kField ||
+                               focus_.part == Part::kNone) {
+                             return std::nullopt;
+                           }
+                           AccessibleItem item;
+                           item.kind = static_cast<int>(focus_.part);
+                           item.which = static_cast<int>(focus_.index);
+                           return item;
+                         }});
   return true;
+}
+
+std::vector<AccessibleItem> Dialog::AccessibleItems() const {
+  using Role = AccessibleRole;
+  std::vector<AccessibleItem> out;
+  if (!visible_) return out;
+  // Their kinds are those of Part, and the title and the text are of kNone.
+  const int width = S(kWidth);
+  out.push_back({.kind = 0,
+                 .which = 0,
+                 .role = Role::kHeading,
+                 .name = question_.title,
+                 .rect = {S(kPad), S(kPad), width - S(kPad), S(kPad + kTitle)}});
+  if (!question_.text.empty()) {
+    out.push_back({.kind = 0,
+                   .which = 1,
+                   .role = Role::kText,
+                   .name = question_.text,
+                   .rect = {S(kPad), S(kPad + kTitle), width - S(kPad), FieldsTop()}});
+  }
+  for (size_t i = 0; i < question_.choices.size(); ++i) {
+    out.push_back({.kind = static_cast<int>(Part::kChoice),
+                   .which = static_cast<int>(i),
+                   .role = Role::kTabItem,
+                   .name = question_.choices[i],
+                   .rect = ChoiceRect(i),
+                   .selected = i == choice_});
+  }
+  if (!question_.check.empty()) {
+    out.push_back({.kind = static_cast<int>(Part::kCheck),
+                   .which = 0,
+                   .role = Role::kSwitch,
+                   .name = question_.check,
+                   .rect = CheckRect(),
+                   .on = checked_});
+  }
+  for (size_t i = 0; i < question_.buttons.size(); ++i) {
+    out.push_back({.kind = static_cast<int>(Part::kButton),
+                   .which = static_cast<int>(i),
+                   .role = Role::kButton,
+                   .name = question_.buttons[i],
+                   .rect = ButtonRect(i)});
+  }
+  if (!question_.urgent) {
+    out.push_back({.kind = static_cast<int>(Part::kClose),
+                   .which = 0,
+                   .role = Role::kButton,
+                   .name = L"Close",
+                   .rect = CloseRect()});
+  }
+  return out;
 }
 
 void Dialog::Show(Question question, const RECT& page, UINT dpi, const Theme& theme, bool motion,
@@ -117,6 +188,7 @@ void Dialog::Show(Question question, const RECT& page, UINT dpi, const Theme& th
     SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
   }
   ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
+  if (accessible_) accessible_->Changed();
   focus_ = fields_.empty() ? Spot{Part::kButton, 0} : Spot{Part::kField, 0};
   if (focus) Focus();
 }
@@ -182,6 +254,12 @@ void Dialog::MakeFields() {
     for (const QuestionField& field : question_.fields) {
       const DWORD style =
           WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL | (field.secret ? ES_PASSWORD : 0u);
+      // Right before the field and of no size: screen readers take its name from there.
+      if (const HWND label =
+              CreateWindowExW(0, L"STATIC", field.label.c_str(), WS_CHILD | WS_VISIBLE, 0, 0, 0, 0,
+                              hwnd_, nullptr, instance_, nullptr)) {
+        labels_.push_back(label);
+      }
       const HWND edit = CreateWindowExW(0, L"EDIT", field.text.c_str(), style, 0, 0, 0, 0, hwnd_,
                                         nullptr, instance_, nullptr);
       if (!edit) continue;
@@ -213,6 +291,7 @@ void Dialog::DropFields() {
     SetWindowTextW(edit, blank.c_str());
     DestroyWindow(edit);
   }
+  for (const HWND label : std::exchange(labels_, {})) DestroyWindow(label);
 }
 
 void Dialog::Hide() {
@@ -329,6 +408,7 @@ void Dialog::SetFocusSpot(Spot spot) {
     SendMessageW(fields_[spot.index], EM_SETSEL, 0, -1);
   } else {
     SetFocus(hwnd_);
+    if (accessible_) accessible_->FocusChanged();
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -551,6 +631,9 @@ void Dialog::Paint() {
 }
 
 LRESULT Dialog::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (LRESULT result = 0; accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
   switch (message) {
     case WM_PAINT:
@@ -623,9 +706,11 @@ LRESULT CALLBACK Dialog::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM 
   }
   auto* self = reinterpret_cast<Dialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    self->accessible_.reset();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     self->visible_ = false;
     self->fields_.clear();
+    self->labels_.clear();
     self->hwnd_ = nullptr;
     return DefWindowProcW(hwnd, message, wparam, lparam);
   }

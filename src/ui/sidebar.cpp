@@ -387,6 +387,97 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   }
   return {!tab.pinned && Contains(RowCloseRect(row), point) ? Kind::kTabClose : Kind::kTab, tab.id};
 }
+
+std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
+  using Role = AccessibleRole;
+  std::vector<AccessibleItem> out;
+  const auto add = [&out](Kind kind, int which, Role role, std::wstring name, const RECT& rect,
+                          std::wstring help = {}) {
+    out.push_back({.kind = static_cast<int>(kind),
+                   .which = which,
+                   .role = role,
+                   .name = std::move(name),
+                   .help = std::move(help),
+                   .rect = rect});
+    return &out.back();
+  };
+  const Navigation navigation = navigation_ ? navigation_() : Navigation{};
+  if (navigation.back) add(Kind::kBack, 0, Role::kButton, L"Back", NavigationRect(0), L"Alt+Left");
+  if (navigation.forward) {
+    add(Kind::kForward, 0, Role::kButton, L"Forward", NavigationRect(1), L"Alt+Right");
+  }
+  if (navigation.reload) add(Kind::kReload, 0, Role::kButton, L"Reload", NavigationRect(2), L"F5");
+  add(Kind::kMinimize, 0, Role::kButton, L"Minimize", CaptionButtonRect(2));
+  add(Kind::kMaximize, 0, Role::kButton, L"Maximize", CaptionButtonRect(1));
+  add(Kind::kClose, 0, Role::kButton, L"Close", CaptionButtonRect(0));
+  if (!ActiveIsBlank()) {
+    const Tab& tab = *model_.Find(model_.active_id());
+    add(Kind::kAddress, 0, Role::kButton, L"Address " + DisplayHost(tab.url), AddressRect(),
+        tab.url + L", Ctrl+L");
+    if (HasStar()) {
+      add(Kind::kStar, 0, Role::kButton,
+          Marks().Contains(tab.url) ? L"Remove bookmark" : L"Bookmark this page", StarRect(),
+          L"Ctrl+D");
+    }
+  }
+  for (size_t i = 0; i < TileCount(); ++i) {
+    const int which = static_cast<int>(i);
+    if (const std::wstring* folder = TileFolder(i)) {
+      add(Kind::kTile, which, Role::kButton, *folder, TileRect(i), L"Folder of bookmarks");
+    } else {
+      const Visit& mark = Marks().items()[TileBookmark(i)];
+      add(Kind::kTile, which, Role::kButton,
+          mark.title.empty() ? DisplayHost(mark.url) : mark.title, TileRect(i),
+          L"Bookmark, " + DisplayHost(mark.url));
+    }
+  }
+  const RECT list = ListRect();
+  const auto& tabs = model_.tabs();
+  for (size_t i = 0; i <= tabs.size(); ++i) {
+    const RECT row = RowRect(i);
+    const bool hidden = row.bottom <= list.top || row.top >= list.bottom;
+    if (i == tabs.size()) {
+      add(Kind::kNewTab, 0, Role::kButton, L"New tab", row, L"Ctrl+T")->offscreen = hidden;
+      break;
+    }
+    const Tab& tab = tabs[i];
+    const int which = static_cast<int>(tab.id & 0x7FFFFFFF);
+    std::wstring help = tab.pinned ? L"Pinned" : L"";
+    if (tab.muted || tab.sounding) {
+      help += std::wstring(help.empty() ? L"" : L", ") + (tab.muted ? L"Muted" : L"Playing sound");
+    }
+    const std::wstring name = !tab.title.empty() ? tab.title
+                              : tab.IsBlank()    ? L"New tab"
+                                                 : DisplayHost(tab.url);
+    AccessibleItem* item = add(Kind::kTab, which, Role::kTabItem, name, row, help);
+    item->selected = tab.id == model_.active_id();
+    item->offscreen = hidden;
+    if (tab.sounding || tab.muted) {
+      add(Kind::kTabSound, which, Role::kButton, tab.muted ? L"Unmute tab" : L"Mute tab",
+          RowSoundRect(row), name)
+          ->offscreen = hidden;
+    }
+    if (!tab.pinned) {
+      add(Kind::kTabClose, which, Role::kButton, L"Close tab", RowCloseRect(row), name)->offscreen =
+          hidden;
+    }
+  }
+  for (size_t i = 0; i < spaces_.tiles.size(); ++i) {
+    const SpaceTile& tile = spaces_.tiles[i];
+    AccessibleItem* item = add(Kind::kSpace, static_cast<int>(i), Role::kTabItem,
+                               tile.name.empty() ? L"Space " + std::to_wstring(i + 1) : tile.name,
+                               SpaceRect(i), L"Space");
+    item->selected = tile.active;
+  }
+  add(Kind::kHistory, 0, Role::kButton, L"History", FooterRect(0), L"Ctrl+H");
+  add(Kind::kDownloads, 0, Role::kButton, L"Downloads", FooterRect(1), L"Ctrl+J");
+  add(Kind::kBookmarks, 0, Role::kButton, L"Bookmarks", FooterRect(2), L"Ctrl+Shift+O");
+  add(Kind::kExtensions, 0, Role::kButton, L"Extensions", FooterRect(3));
+  add(Kind::kSettings, 0, Role::kButton, L"Settings", FooterRect(4), L"Ctrl+,");
+  add(Kind::kProfile, 0, Role::kButton, L"Profiles and spaces", ProfileRect());
+  return out;
+}
+
 bool Sidebar::SetHover(SidebarHit hit) {
   if (hover_ == hit) return false;
   hover_ = hit;

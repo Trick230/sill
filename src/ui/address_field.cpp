@@ -51,6 +51,9 @@ bool AddressField::Create(HWND parent, HINSTANCE instance, Painter& painter, Cal
   parent_ = parent;
   painter_ = &painter;
   callbacks_ = std::move(callbacks);
+  // Right before the field, out of sight too: screen readers take its name from there.
+  CreateWindowExW(0, L"STATIC", L"Address", WS_CHILD | WS_VISIBLE, kAway, 0, 100, 30, parent,
+                  nullptr, instance, nullptr);
   edit_ = CreateWindowExW(0, L"EDIT", nullptr, WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL, kAway, 0,
                           1000, 30, parent, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kEditId)),
                           instance, nullptr);

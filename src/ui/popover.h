@@ -5,9 +5,11 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "ui/accessible.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -19,6 +21,7 @@ struct PopoverItem {
   std::wstring detail;    // under the text
   std::wstring icon_url;  // of the site whose icon stands before it
   std::wstring side{};    // the glyph of the button at the right, or nothing for none
+  std::wstring side_name{};  // what a screen reader calls that button
   float progress = -1;    // from 0 to 1, negative for none
 };
 
@@ -81,6 +84,8 @@ class Popover {
   Hit HitTest(POINT point) const;
   void SetHover(Hit hit);
   void Click(Hit hit);
+  std::vector<AccessibleItem> AccessibleItems() const;
+  void InvokeAccessible(const AccessibleItem& item);
   int S(int size) const { return Scale(size, place_.dpi); }
 
   Painter& painter_;
@@ -99,6 +104,7 @@ class Popover {
   int alpha_ = 255;
   uint64_t hidden_at_ = 0;
   uint64_t side_at_ = 0;  // of the last click on a button of an item
+  std::unique_ptr<Accessible> accessible_;
 };
 
 }  // namespace sill

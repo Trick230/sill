@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/menu_item.h"
+#include "ui/accessible.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -72,6 +73,7 @@ class Menu {
   RECT RowRect(size_t index) const;
   size_t RowAt(POINT point) const;
   bool IsChoice(size_t index) const;
+  std::vector<AccessibleItem> AccessibleItems() const;
   int S(int size) const { return Scale(size, dpi_); }
 
   Painter& painter_;
@@ -98,6 +100,7 @@ class Menu {
   bool tracking_ = false;
   bool pressed_ = false;  // in here: the button that opened it may still be down
   int alpha_ = 255;
+  std::unique_ptr<Accessible> accessible_;
 };
 
 }  // namespace sill

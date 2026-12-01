@@ -517,10 +517,12 @@ void Application::ShowSpaces() {
       tile.glyph = kSpaceIcons[space->icon].glyph;
       tile.tint = SpaceTint(space->colour);
       tile.active = !is_private && id == active.id;
+      tile.name = space->name;
     } else {
       tile.glyph = kGlyphPrivate;
       tile.tint = SpaceTint(Spaces::kColours - 1);
       tile.active = is_private;
+      tile.name = L"Private tabs";
     }
     strip.tiles.push_back(tile);
   }

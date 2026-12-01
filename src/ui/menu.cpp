@@ -42,6 +42,7 @@ constexpr wchar_t kGlyphMore[] = L"\uE76C";
 
 Menu::~Menu() {
   child_.reset();
+  accessible_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -61,7 +62,44 @@ bool Menu::CreateAs(HWND owner, HINSTANCE instance, Menu* parent) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, kAccessibleMenu,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke =
+                             [this](const AccessibleItem& item) {
+                               if (visible_) Choose(static_cast<size_t>(item.which));
+                             },
+                         .focus = [this]() -> std::optional<AccessibleItem> {
+                           if (!visible_ || hover_ == kNone) return std::nullopt;
+                           AccessibleItem item;
+                           item.which = static_cast<int>(hover_);
+                           return item;
+                         }});
   return true;
+}
+
+std::vector<AccessibleItem> Menu::AccessibleItems() const {
+  std::vector<AccessibleItem> out;
+  if (!visible_) return out;
+  for (size_t i = 0; i < items_.size(); ++i) {
+    const MenuItem& item = items_[i];
+    if (item.id == 0) continue;
+    const RECT row = RowRect(i);
+    std::wstring help = item.keys;
+    if (item.checked) help = help.empty() ? L"Checked" : L"Checked, " + help;
+    if (!item.children.empty()) help = help.empty() ? L"Has a submenu" : help + L", has a submenu";
+    out.push_back({.kind = 0,
+                   .which = static_cast<int>(i),
+                   .role = AccessibleRole::kMenuItem,
+                   .name = item.text,
+                   .help = std::move(help),
+                   .rect = row,
+                   .selected = i == hover_,
+                   .on = item.checked,
+                   .offscreen = row.bottom <= 0 || row.top >= Height(),
+                   .enabled = item.enabled});
+  }
+  return out;
 }
 
 void Menu::ShowList(std::vector<MenuItem> items, const RECT& control, UINT dpi, const Theme& theme,
@@ -258,6 +296,7 @@ void Menu::ShowAt(int left, int top, int height) {
   visible_ = true;
   SetWindowPos(hwnd_, HWND_TOP, left, top, width_, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (accessible_) accessible_->Opened();
 }
 
 void Menu::Close() {
@@ -348,6 +387,7 @@ void Menu::SetHover(size_t index) {
   if (hover_ == index) return;
   hover_ = index;
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (accessible_ && index != kNone) accessible_->FocusChanged();
 }
 
 void Menu::OpenChild(size_t index, bool by_key) {
@@ -526,6 +566,9 @@ void Menu::Paint() {
 }
 
 LRESULT Menu::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (LRESULT result = 0; accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
   switch (message) {
     case WM_PAINT:
@@ -610,6 +653,7 @@ LRESULT CALLBACK Menu::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
   }
   auto* self = reinterpret_cast<Menu*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    self->accessible_.reset();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     self->visible_ = false;
     self->hwnd_ = nullptr;

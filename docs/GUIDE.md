@@ -138,6 +138,12 @@ Windows. `sill.exe --install` and `sill.exe --uninstall` do the same. The data s
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
 
+## Screen readers
+Narrator and other tools of UI Automation read what Sill draws itself: the buttons, tabs, bookmarks and
+spaces of the column, the pages of Sill with their headings, switches and choices, menus, cards and
+dialogs, and the names of fields. They can press, choose and turn those parts too. Pages are read by the
+engine. Nothing of this runs until such a tool asks.
+
 ## Task Manager
 Windows groups processes by executable or by package identity, and the engine runs as another
 executable. `tools\identity.ps1 -Register` gives the Sill in `build\bin` an identity for the current

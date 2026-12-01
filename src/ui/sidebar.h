@@ -13,6 +13,7 @@
 #include "core/bookmarks.h"
 #include "core/motion.h"
 #include "core/tab_model.h"
+#include "ui/accessible.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -56,6 +57,7 @@ struct SpaceTile {
   const wchar_t* glyph = L"";
   Color tint;  // with no strength for none
   bool active = false;
+  std::wstring name;  // for screen readers
 };
 
 struct SpaceStrip {
@@ -93,6 +95,9 @@ class Sidebar {
   }
   void EndTileDrag() { tile_from_ = tile_to_ = 0; }
   size_t NearestTile(POINT point) const;  // of those of a bookmark
+  // What a screen reader sees: every part that a click does something on, in the order of the
+  // column. Their kind is a Kind, and for tabs which is the low bits of the tab id.
+  std::vector<AccessibleItem> AccessibleItems() const;
   // What a tile of the grid shows: a bookmark, as an index into its items(), or a folder.
   static constexpr size_t kNoBookmark = static_cast<size_t>(-1);
   size_t TileBookmark(size_t tile) const;

@@ -23,17 +23,16 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
 ## Order
-1. Screen readers
-2. What was never tried: protected video, SmartScreen, passkeys, client certificates
-3. More than one window
-4. Blocking: frames, procedural hiding and stand-ins
-5. Measurements, then a profile-guided build
-6. Updates
+1. What was never tried: protected video, SmartScreen, passkeys, client certificates
+2. More than one window
+3. Blocking: frames, procedural hiding and stand-ins
+4. Measurements, then a profile-guided build
+5. Updates
 
 ## Interface
 Working: window, tabs (pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, pages of Sill, menus, find bar,
 developer tools beside the page, dialogs and permissions, sign-in and certificates, pages for errors, notifications,
-lists, calendars and colours of forms, the address of links, the zoom. Pages are printed with the dialog of Windows.
+lists, calendars and colours of forms, the address of links, the zoom, screen readers. Pages are printed with the dialog of Windows.
 
 | Priority | Left |
 | --- | --- |
@@ -75,6 +74,6 @@ other browsers; installing and being the default browser.
 | Essential | Protected video, and downloads that SmartScreen refuses (neither tested) |
 | Important | Extensions: their shortcuts, side panels and clicks without a popup; opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |
-| Important | Screen readers: nothing is exposed yet |
+| Important | Screen readers: the find bar, notices, suggestions under the field, the lists of forms and the popups of extensions are not read yet; tabs are a flat list, not grouped |
 | Later | Folders of bookmarks imported from other browsers: they come in without them |
 | Later | Reading mode, floating video, split view, translation, synchronisation |

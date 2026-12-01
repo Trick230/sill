@@ -36,6 +36,7 @@ constexpr uint64_t kJustMs = 250;
 }  // namespace
 
 Popover::~Popover() {
+  accessible_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -53,7 +54,71 @@ bool Popover::Create(HWND owner, HINSTANCE instance) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, kAccessibleList,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke = [this](const AccessibleItem& item) { InvokeAccessible(item); },
+                         .focus = [this]() -> std::optional<AccessibleItem> {
+                           if (!visible_ || GetFocus() != hwnd_ || hover_.part == Part::kNone)
+                             return std::nullopt;
+                           AccessibleItem item;
+                           item.kind = static_cast<int>(hover_.part);
+                           item.which = static_cast<int>(hover_.index);
+                           return item;
+                         }});
   return true;
+}
+
+std::vector<AccessibleItem> Popover::AccessibleItems() const {
+  using Role = AccessibleRole;
+  std::vector<AccessibleItem> out;
+  if (!visible_) return out;
+  RECT client{};
+  GetClientRect(hwnd_, &client);
+  // Its parts are of the kinds of Part.
+  out.push_back({.kind = 0,
+                 .which = 0,
+                 .role = Role::kHeading,
+                 .name = page_.title,
+                 .rect = {client.left, client.top, client.right, ItemRect(0).top}});
+  if (page_.items.empty()) {
+    out.push_back(
+        {.kind = 0, .which = 1, .role = Role::kText, .name = page_.empty, .rect = ItemRect(0)});
+  }
+  for (size_t i = 0; i < ItemCount(); ++i) {
+    const PopoverItem& item = page_.items[i];
+    const int which = static_cast<int>(i);
+    out.push_back({.kind = static_cast<int>(Part::kItem),
+                   .which = which,
+                   .role = Role::kListItem,
+                   .name = item.text,
+                   .help = item.detail,
+                   .rect = ItemRect(i),
+                   .selected = hover_ == Hit{Part::kItem, i}});
+    if (!item.side.empty()) {
+      out.push_back({.kind = static_cast<int>(Part::kSide),
+                     .which = which,
+                     .role = Role::kButton,
+                     .name = item.side_name,
+                     .help = item.text,
+                     .rect = SideRect(i)});
+    }
+  }
+  if (!page_.all.empty()) {
+    out.push_back({.kind = static_cast<int>(Part::kAll),
+                   .which = 0,
+                   .role = Role::kButton,
+                   .name = page_.all,
+                   .rect = AllRect()});
+  }
+  return out;
+}
+
+void Popover::InvokeAccessible(const AccessibleItem& item) {
+  const auto part = static_cast<Part>(item.kind);
+  if (!visible_ || part == Part::kNone) return;
+  if (part != Part::kAll && static_cast<size_t>(item.which) >= ItemCount()) return;
+  Click({part, static_cast<size_t>(item.which)});
 }
 
 void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, bool brief,
@@ -75,6 +140,7 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
   }
   visible_ = true;
   Arrange(SWP_SHOWWINDOW);
+  if (accessible_) accessible_->Changed();
   if (!brief) {
     SetActiveWindow(hwnd_);
     SetFocus(hwnd_);
@@ -85,6 +151,7 @@ void Popover::Update(PopoverPage page) {
   if (!visible_) return;
   page_ = std::move(page);
   if (hover_.index >= ItemCount()) hover_ = {};
+  if (accessible_) accessible_->Changed();
   Arrange(0);
 }
 
@@ -155,6 +222,7 @@ void Popover::SetHover(Hit hit) {
   if (hover_ == hit) return;
   hover_ = hit;
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (accessible_ && hit.part != Part::kNone) accessible_->FocusChanged();
 }
 
 void Popover::Click(Hit hit) {
@@ -290,6 +358,9 @@ void Popover::Paint() {
 }
 
 LRESULT Popover::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (LRESULT result = 0; accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   switch (message) {
     case WM_PAINT:
       Paint();
@@ -345,6 +416,7 @@ LRESULT CALLBACK Popover::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
   }
   auto* self = reinterpret_cast<Popover*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    self->accessible_.reset();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     self->visible_ = false;
     self->hwnd_ = nullptr;

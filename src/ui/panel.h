@@ -6,10 +6,12 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/motion.h"
+#include "ui/accessible.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -82,6 +84,7 @@ class Panel {
     std::function<void(size_t row, int action)> on_action;
     std::function<void(const std::wstring& query)> on_query;
     std::function<void()> on_changed;  // to be drawn again
+    std::function<void()> on_focus;    // the keys are on another row or button
   };
 
   Panel(Painter& painter, IconCache& icons) : painter_(painter), icons_(icons) {}
@@ -108,6 +111,11 @@ class Panel {
 
   bool Contains(POINT point) const { return PtInRect(&area_, point) != FALSE; }
   bool IsOverButton(POINT point) const { return HitTest(point).action != 0; }
+
+  // What a screen reader sees, what it asks to be done, and where the keys are.
+  std::vector<AccessibleItem> AccessibleItems() const;
+  void Invoke(const AccessibleItem& item);
+  std::optional<AccessibleItem> FocusedItem() const;
 
  private:
   struct Hit {

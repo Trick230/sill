@@ -434,6 +434,7 @@ void Panel::Select(size_t row) {
   if (tops_[row] < scroll_) SetScroll(tops_[row]);
   if (tops_[row + 1] > scroll_ + view) SetScroll(tops_[row + 1] - view);
   Changed();
+  if (callbacks_.on_focus) callbacks_.on_focus();
 }
 
 void Panel::MoveSelection(int step) {
@@ -470,6 +471,7 @@ void Panel::MoveButton(int step) {
   const int next = std::clamp(now + step, first, std::max(first, last));
   selected_button_ = next < 0 ? kNone : static_cast<size_t>(next);
   Changed();
+  if (callbacks_.on_focus) callbacks_.on_focus();
 }
 
 void Panel::Activate() {
@@ -478,6 +480,98 @@ void Panel::Activate() {
   const int action =
       selected_button_ < row.buttons.size() ? row.buttons[selected_button_].action : row.action;
   if (action != 0) callbacks_.on_action(selected_, action);
+}
+
+namespace {
+
+// Kinds of the parts a screen reader sees; a button of a row is kButton plus its place.
+enum AccessibleKind { kTitlePart = 100, kNavPart, kRowPart, kButtonPart = 200 };
+
+}  // namespace
+
+std::vector<AccessibleItem> Panel::AccessibleItems() const {
+  using Role = AccessibleRole;
+  std::vector<AccessibleItem> out;
+  if (rows_.empty() && title_.empty()) return out;
+  out.push_back({.kind = kTitlePart,
+                 .which = 0,
+                 .role = Role::kHeading,
+                 .name = title_,
+                 .help = {},
+                 .rect = {area_.left + NavWidth(), area_.top, area_.right, ViewTop()}});
+  for (size_t i = 0; i < nav_.size(); ++i) {
+    out.push_back({.kind = kNavPart,
+                   .which = static_cast<int>(i),
+                   .role = Role::kTabItem,
+                   .name = nav_[i].text,
+                   .help = {},
+                   .rect = NavRect(i),
+                   .selected = nav_[i].on});
+  }
+  for (size_t i = 0; i < rows_.size(); ++i) {
+    const PanelRow& row = rows_[i];
+    const RECT rect = RowRect(i);
+    const bool hidden = rect.bottom <= ViewTop() || rect.top >= area_.bottom;
+    AccessibleItem item{.kind = kRowPart,
+                        .which = static_cast<int>(i),
+                        .role = Role::kText,
+                        .name = row.text,
+                        .help = row.detail,
+                        .rect = rect,
+                        .on = row.on,
+                        .offscreen = hidden};
+    if (row.kind == PanelRow::Kind::kSection) {
+      item.role = Role::kHeading;
+    } else if (row.kind == PanelRow::Kind::kItem && row.has_switch) {
+      item.role = Role::kSwitch;
+    } else if (row.kind == PanelRow::Kind::kItem && row.action != 0) {
+      item.role = Role::kListItem;
+    }
+    out.push_back(std::move(item));
+    for (size_t b = 0; b < row.buttons.size(); ++b) {
+      const PanelButton& button = row.buttons[b];
+      out.push_back({.kind = kButtonPart + static_cast<int>(b),
+                     .which = static_cast<int>(i),
+                     .role = row.choices ? Role::kTabItem : Role::kButton,
+                     .name = button.text,
+                     .help = row.text,
+                     .rect = ButtonRect(i, b),
+                     .selected = button.on,
+                     .offscreen = hidden});
+    }
+  }
+  return out;
+}
+
+void Panel::Invoke(const AccessibleItem& item) {
+  if (!callbacks_.on_action) return;
+  const auto which = static_cast<size_t>(item.which);
+  if (item.kind == kNavPart && which < nav_.size()) {
+    callbacks_.on_action(kNoRow, nav_[which].action);
+    return;
+  }
+  if (which >= rows_.size()) return;
+  const PanelRow& row = rows_[which];
+  const auto button = static_cast<size_t>(item.kind - kButtonPart);
+  const int action = item.kind == kRowPart ? row.action
+                     : item.kind >= kButtonPart && button < row.buttons.size()
+                         ? row.buttons[button].action
+                         : 0;
+  if (action == 0) return;
+  selected_ = IsSelectable(which) ? which : kNone;
+  selected_button_ = item.kind == kRowPart ? kNone : button;
+  Changed();  // the keys are on it now
+  callbacks_.on_action(which, action);
+}
+
+std::optional<AccessibleItem> Panel::FocusedItem() const {
+  if (selected_ >= rows_.size()) return std::nullopt;
+  AccessibleItem item;
+  item.which = static_cast<int>(selected_);
+  item.kind = selected_button_ < rows_[selected_].buttons.size()
+                  ? kButtonPart + static_cast<int>(selected_button_)
+                  : kRowPart;
+  return item;
 }
 
 bool Panel::OnKey(UINT key) {

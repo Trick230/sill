@@ -54,6 +54,7 @@ add_library(sill_engine STATIC
 target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 PRIVATE advapi32 gdi32 user32)
 
 add_library(sill_ui STATIC
+  ui/accessible.cpp
   ui/address_field.cpp
   ui/dialog.cpp
   ui/extension_popup.cpp
@@ -73,7 +74,8 @@ add_library(sill_ui STATIC
   ui/tip.cpp
   ui/value_picker.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
-  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 shell32 user32 uuid windowscodecs)
+  PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 oleaut32 shell32 uiautomationcore user32 uuid
+  windowscodecs)
 
 add_executable(sill
   app/application.cpp

@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <iterator>
 #include <utility>
 
 #include "core/url_input.h"
@@ -18,6 +19,34 @@ namespace sill {
 namespace {
 
 using Kind = SidebarHit::Kind;
+
+// What a button of the column does, for those that only give a command.
+std::optional<Command> CommandOf(Kind kind) {
+  switch (kind) {
+    case Kind::kBack:
+      return Command::kBack;
+    case Kind::kForward:
+      return Command::kForward;
+    case Kind::kReload:
+      return Command::kReload;
+    case Kind::kNewTab:
+      return Command::kNewTab;
+    case Kind::kHistory:
+      return Command::kShowHistory;
+    case Kind::kDownloads:
+      return Command::kShowDownloads;
+    case Kind::kBookmarks:
+      return Command::kShowBookmarks;
+    case Kind::kExtensions:
+      return Command::kShowExtensions;
+    case Kind::kSettings:
+      return Command::kSettings;
+    case Kind::kStar:
+      return Command::kToggleBookmark;
+    default:
+      return std::nullopt;
+  }
+}
 
 constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 constexpr int kDefaultWidth = 1280;
@@ -108,6 +137,7 @@ void CopyText(HWND owner, const std::wstring& text) {
 }  // namespace
 
 MainWindow::~MainWindow() {
+  accessible_.reset();
   if (hwnd_) {
     SetWindowLongPtrW(hwnd_, GWLP_USERDATA, 0);
     SetTaskbarId(hwnd_, nullptr);
@@ -168,6 +198,9 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   if (!field_.Create(hwnd_, instance, painter_, std::move(field))) return false;
   Panel::Callbacks panel = callbacks_.panel;
   panel.on_changed = [this] { AnimatePanel(); };
+  panel.on_focus = [this] {
+    if (accessible_) accessible_->FocusChanged();
+  };
   panel_.SetCallbacks(std::move(panel));
   sidebar_.SetAddressNote([this](const Tab& tab) {
     if (host_.IsCertificateIgnored(tab.url)) return std::wstring(L" (not safe)");
@@ -197,6 +230,11 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
                                .forward = host_.CanGoForward(),
                                .reload = host_.ActiveStatus() != PageStatus::kBlank};
   });
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, 0,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke = [this](const AccessibleItem& item) { InvokeAccessible(item); },
+                         .focus = [this] { return AccessibleFocus(); }});
   host_.Attach(hwnd_, this);
   OnThemeChanged();
   SetWindowPos(hwnd_, nullptr, 0, 0, 0, 0,
@@ -718,6 +756,7 @@ void MainWindow::InvalidateSuggestions() {
 void MainWindow::ShowPanel(PanelPage page, bool fresh) {
   panel_.SetLayout(PageRect(), dpi_);
   panel_.Set(std::move(page), fresh);
+  if (accessible_) accessible_->Changed();
 }
 
 void MainWindow::HideField() {
@@ -736,6 +775,7 @@ void MainWindow::HideField() {
 }
 
 void MainWindow::OnTabsChanged() {
+  if (accessible_) accessible_->Changed();
   const Tab* tab = model_.Find(model_.active_id());
   const bool blank = !tab || tab->IsBlank();
   std::wstring title = blank ? L"Sill" : (tab->title.empty() ? DisplayHost(tab->url) : tab->title);
@@ -924,6 +964,81 @@ void MainWindow::EndTilePress(bool released) {
     callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks().items()[from].url), false);
   }
   Animate();
+}
+
+std::vector<AccessibleItem> MainWindow::AccessibleItems() const {
+  std::vector<AccessibleItem> items;
+  if (!fullscreen_) items = sidebar_.AccessibleItems();
+  if (panel_visible()) std::ranges::move(panel_.AccessibleItems(), std::back_inserter(items));
+  return items;
+}
+
+void MainWindow::InvokeAccessible(const AccessibleItem& item) {
+  if (item.kind >= 100) {  // of the panel
+    if (panel_visible()) panel_.Invoke(item);
+    return;
+  }
+  // As a click on the column does first.
+  popover_.Hide();
+  const auto kind = static_cast<Kind>(item.kind);
+  if (field_.visible() && field_.in_column() && kind != Kind::kAddress) HideField();
+  const auto tab = std::ranges::find_if(model_.tabs(), [&item](const Tab& t) {
+    return static_cast<int>(t.id & 0x7FFFFFFF) == item.which;
+  });
+  const bool has_tab = tab != model_.tabs().end();
+  switch (kind) {
+    case Kind::kMinimize:
+      PostMessageW(hwnd_, WM_SYSCOMMAND, SC_MINIMIZE, 0);
+      break;
+    case Kind::kMaximize:
+      PostMessageW(hwnd_, WM_SYSCOMMAND, IsZoomed(hwnd_) ? SC_RESTORE : SC_MAXIMIZE, 0);
+      break;
+    case Kind::kClose:
+      PostMessageW(hwnd_, WM_SYSCOMMAND, SC_CLOSE, 0);
+      break;
+    case Kind::kTab:
+      if (!has_tab) break;
+      model_.Select(tab->id);
+      host_.ReloadStopped();
+      break;
+    case Kind::kTabClose:
+      if (has_tab) host_.Close(tab->id);
+      break;
+    case Kind::kTabSound:
+      if (has_tab) host_.SetMuted(tab->id, !tab->muted);
+      break;
+    case Kind::kTile: {
+      // What a click does, without one: the part may be out of sight or under something.
+      const auto tile = static_cast<size_t>(item.which);
+      if (const size_t index = sidebar_.TileBookmark(tile); index != Sidebar::kNoBookmark) {
+        callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks().items()[index].url), false);
+      } else if (const std::wstring* folder = sidebar_.TileFolder(tile)) {
+        callbacks_.on_folder(*folder);
+      }
+      break;
+    }
+    case Kind::kSpace:
+      callbacks_.on_space(static_cast<size_t>(item.which));
+      break;
+    case Kind::kProfile: {
+      const RECT button = sidebar_.ProfileRect();
+      callbacks_.on_profile_menu({button.left, button.top});
+      break;
+    }
+    case Kind::kAddress:
+      ShowField();
+      break;
+    default:
+      if (const auto command = CommandOf(kind)) {
+        callbacks_.on_command(*command);
+      }
+      break;
+  }
+}
+
+std::optional<AccessibleItem> MainWindow::AccessibleFocus() const {
+  if (GetFocus() != hwnd_ || !panel_visible()) return std::nullopt;
+  return panel_.FocusedItem();
 }
 
 void MainWindow::ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) {
@@ -1444,6 +1559,7 @@ bool MainWindow::OnFrameMessage(UINT message, WPARAM wparam, LPARAM lparam, LRES
 LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
   LRESULT result = 0;
   if (OnFrameMessage(message, wparam, lparam, &result)) return result;
+  if (accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) return result;
   if (message == WM_TIMER && wparam == kCaretTimer) {
     if (!field_.Blink()) KillTimer(hwnd_, kCaretTimer);
     if (field_.in_column()) {
