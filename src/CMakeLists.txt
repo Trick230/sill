@@ -11,6 +11,7 @@ add_library(sill_core STATIC
   core/scriptlets.cpp
   core/session_codec.cpp
   core/settings.cpp
+  core/spaces.cpp
   core/suggestions.cpp
   core/tab_model.cpp
   core/url_input.cpp
@@ -39,6 +40,7 @@ target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 P
 
 add_library(sill_ui STATIC
   ui/address_field.cpp
+  ui/find_bar.cpp
   ui/fonts.cpp
   ui/icon_cache.cpp
   ui/main_window.cpp

@@ -67,7 +67,7 @@ void Sidebar::Sync(bool motion) {
   const auto pitch = static_cast<float>(RowPitch());
   // Rows whose tab is gone leave from where they are.
   for (auto it = rows_.begin(); it != rows_.end();) {
-    if (model_.Find(it->first)) {
+    if (model_.IsHere(it->first)) {
       ++it;
       continue;
     }

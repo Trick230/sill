@@ -152,6 +152,11 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   sidebar_.SetAddressNote([this](const Tab& tab) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
+  FindBar::Callbacks find;
+  find.on_text = [this](const std::wstring& text) { host_.Find(text, true); };
+  find.on_step = [this](bool forward) { StepFind(forward); };
+  find.on_close = [this] { HideFind(); };
+  if (!find_.Create(hwnd_, instance, std::move(find))) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
   popover_.SetClicked(callbacks_.on_popover);
   sidebar_.SetBookmarks(callbacks_.bookmarks);
@@ -239,6 +244,7 @@ void MainWindow::Layout() {
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
   host_.SetBounds(page);
+  find_.MoveTo(FindCorner(), dpi_);
   field_.Layout(FieldArea(), dpi_);
   LayoutSuggestions();
   panel_.SetLayout(page, dpi_);
@@ -332,6 +338,40 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
   popover_.Show(std::move(content), place, theme_, brief, HasMotion());
 }
 
+POINT MainWindow::FindCorner() const {
+  const RECT page = PageRect();
+  const int gap = Scale(metrics::kGap, dpi_);
+  POINT corner{page.right - 2 * gap, page.top + gap};
+  ClientToScreen(hwnd_, &corner);
+  return corner;
+}
+
+void MainWindow::ShowFind() {
+  if (host_.ActiveStatus() != PageStatus::kLive) return;
+  const bool again = find_.visible();
+  find_.Show(FindCorner(), dpi_, theme_);
+  HideField();  // once it has not the focus, which it would give to the page
+  if (!again && !find_.text().empty()) host_.Find(find_.text(), true);
+}
+
+void MainWindow::HideFind() {
+  if (!find_.visible()) return;
+  host_.StopFind();
+  found_ = 0;
+  find_.Hide();
+}
+
+void MainWindow::StepFind(bool forward) {
+  if (!find_.text().empty() && host_.ActiveStatus() == PageStatus::kLive) {
+    host_.Find(find_.text(), forward);
+  }
+}
+
+void MainWindow::OnHostFound(int index, int count) {
+  found_ = count;
+  find_.SetFound(index, count);
+}
+
 void MainWindow::LayoutSuggestions() {
   suggestions_.SetLayout(field_.box(), static_cast<int>(ClientRect(hwnd_).bottom), dpi_,
                          field_.in_column());
@@ -377,6 +417,7 @@ void MainWindow::OnTabsChanged() {
 
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
   if (!popover_.brief()) popover_.Hide();
+  HideFind();
   if (fullscreen_) OnHostFullscreen(false);
   const Tab* tab = model_.Find(current);
   if (!tab || tab->IsBlank()) {
@@ -396,6 +437,7 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
 }
 
 void MainWindow::OnHostPageChanged() {
+  if (host_.ActiveStatus() != PageStatus::kLive) HideFind();
   if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -447,6 +489,15 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   } else if (control && !shift && key == 'H') {
     if (repeated) return true;
     command = Command::kShowHistory;
+  } else if (control && !shift && key == 'F' && host_.ActiveStatus() == PageStatus::kLive) {
+    command = Command::kFind;
+  } else if (!control && key == VK_F3 && host_.ActiveStatus() == PageStatus::kLive) {
+    command = !find_.visible() ? Command::kFind
+              : shift          ? Command::kFindPrevious
+                               : Command::kFindNext;
+  } else if ((!control && key == VK_F12) || (control && shift && (key == 'I' || key == 'J'))) {
+    if (repeated) return true;
+    command = Command::kDevTools;
   } else if (control && !shift && key == 'D') {
     if (repeated) return true;  // held down: it would come and go
     command = Command::kToggleBookmark;
@@ -466,7 +517,7 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   } else if (control && !shift && key == '9') {
     command = Command::kSelectLastTab;
   } else if ((key == VK_F5 || (control && key == 'R')) &&
-             host_.ActiveStatus() != PageStatus::kLive) {
+             (host_.ActiveStatus() != PageStatus::kLive || find_.HasFocus())) {
     command = Command::kReload;  // a live page reloads itself
   } else {
     return false;
@@ -672,6 +723,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
 
 void MainWindow::OnThemeChanged() {
   popover_.Hide();
+  HideFind();
   theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
   DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
@@ -836,6 +888,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       OnSize(wparam);
       return 0;
     case WM_MOVE:
+      find_.MoveTo(FindCorner(), dpi_);
       popover_.Hide();
       host_.NotifyMoved();
       return 0;

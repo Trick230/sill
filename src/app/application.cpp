@@ -29,7 +29,8 @@ enum TestQuery : WPARAM {
   kFieldVisible,
   kStatus,
   kRulesInstalled,
-  kPopoverVisible
+  kPopoverVisible,
+  kFound
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -364,6 +365,18 @@ void Application::OnCommand(Command command) {
     case Command::kShowBookmarks:
       ShowPopover(InternalPage::kBookmarks);
       break;
+    case Command::kFind:
+      window_.ShowFind();
+      break;
+    case Command::kFindNext:
+      window_.StepFind(true);
+      break;
+    case Command::kFindPrevious:
+      window_.StepFind(false);
+      break;
+    case Command::kDevTools:
+      host_.OpenDevTools();
+      break;
     case Command::kToggleBookmark:
       if (const Tab* active = model_.Find(model_.active_id())) {
         pages_.ToggleBookmark(active->url, active->title);
@@ -462,6 +475,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kPopoverVisible:
       *result = window_.popover_visible();
+      break;
+    case kFound:
+      *result = window_.found();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

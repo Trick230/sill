@@ -21,6 +21,7 @@ namespace sill {
 class TabHostDelegate {
  public:
   virtual bool OnHostKey(UINT virtual_key, bool repeated) = 0;
+  virtual void OnHostFound(int index, int count) = 0;
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
@@ -61,6 +62,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void Warm();
   void ReloadStopped();  // brings back the active page after it stopped
   void Reload();         // the active page, stopped or not
+  void Find(const std::wstring& text, bool forward);  // in the active page
+  void StopFind();                                    // wherever it was
+  void OpenDevTools();
   void GoBack();
   void GoForward();
   bool CanGoBack() const;
@@ -116,6 +120,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
+  void OnViewFound(TabId id, int index, int count) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;
 
  private:
@@ -165,6 +170,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   ThemeChoice scheme_ = ThemeChoice::kSystem;
   int corners_ = 0;
   bool link_last_ = false;
+  TabId find_tab_ = kNoTab;
   bool window_visible_ = true;
   uint64_t warm_until_ms_ = 0;
   uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize

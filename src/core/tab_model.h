@@ -3,8 +3,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
+
+#include "core/spaces.h"
 
 namespace sill {
 
@@ -47,6 +50,16 @@ class TabModel {
   void SetCloseToLast(bool on) { close_to_last_ = on; }
 
   void Restore(std::vector<Tab> tabs, size_t active);
+  // The tabs of a space that is not in front.
+  void RestoreSpace(SpaceId space, std::vector<Tab> tabs, size_t active);
+  // Another set of tabs comes in front; a space that has none yet gets a blank one.
+  void SwitchSpace(SpaceId space);
+  void RemoveSpace(SpaceId space);  // with its tabs, unless it is in front
+  SpaceId space() const { return space_; }
+  SpaceId SpaceOf(TabId id) const;  // 0 when there is no such tab
+  bool IsHere(TabId id) const { return IndexOf(id) != tabs_.size(); }
+  const std::vector<Tab>* TabsOf(SpaceId space) const;  // null for a space with none yet
+  size_t ActiveIndexOf(SpaceId space) const;
   // Next to the active tab, or after all of them.
   TabId Add(std::wstring url, bool activate, bool at_end = false);
   void Close(TabId id);
@@ -63,9 +76,16 @@ class TabModel {
   const std::vector<Tab>& tabs() const { return tabs_; }
   size_t active_index() const { return active_; }
   TabId active_id() const { return tabs_.empty() ? kNoTab : tabs_[active_].id; }
-  const Tab* Find(TabId id) const;
+  const Tab* Find(TabId id) const;  // in any space
 
  private:
+  struct Away {  // a space that is not in front
+    std::vector<Tab> tabs;
+    size_t active = 0;
+    std::vector<std::wstring> closed;
+  };
+  void CloseAway(TabId id);
+  void Prepare(std::vector<Tab>& tabs);
   Tab* FindMutable(TabId id);
   size_t IndexOf(TabId id) const;  // tabs_.size() when missing
   void Activate(size_t index, TabId previous);
@@ -74,6 +94,8 @@ class TabModel {
   Clock clock_;
   std::vector<Tab> tabs_;
   std::vector<std::wstring> closed_;
+  std::map<SpaceId, Away> away_;
+  SpaceId space_ = kFirstSpace;
   std::vector<TabModelObserver*> observers_;
   size_t active_ = 0;
   uint64_t turn_ = 0;

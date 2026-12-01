@@ -802,6 +802,8 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"Ctrl+Tab, Ctrl+Shift+Tab", L"Next tab, the one before"},
       {L"Ctrl+1 to Ctrl+8, Ctrl+9", L"Tab by its place, last tab"},
       {L"F5, Ctrl+R", L"Reload"},
+      {L"Ctrl+F, F3", L"Find in the page, the next place"},
+      {L"F12, Ctrl+Shift+I", L"Developer tools"},
       {L"Ctrl+Shift+B", L"Blocking on this site"},
       {L"Ctrl+D", L"Bookmark the page, or no longer"},
       {L"Ctrl+Shift+O", L"Bookmarks"},

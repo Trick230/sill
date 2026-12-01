@@ -33,6 +33,7 @@ class TabViewDelegate {
   virtual void OnViewCloseRequested(TabId id) = 0;
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
+  virtual void OnViewFound(TabId id, int index, int count) = 0;  // the index is from 1
   // True when the key is a Sill shortcut and the page must not see it.
   virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
 
@@ -77,6 +78,11 @@ class TabView {
   // Closing this page now would lose something the user is doing.
   bool IsBusy() const;
 
+  // Looks for the text, or for the next place of the same one. No bar of the engine is shown.
+  void Find(const std::wstring& text, bool forward);
+  void StopFind();
+  void OpenDevTools() { view_->OpenDevToolsWindow(); }
+
   // Asks the page and its frames whether it can be discarded.
   // Never called back if the view is destroyed.
   void Probe(std::function<void(ProbeResult)> callback);
@@ -90,6 +96,7 @@ class TabView {
   void SubscribePage();
   void SubscribeDownloads();
   void SubscribeFrames();
+  ComPtr<ICoreWebView2Find> Finder();
   void SubscribeIcon();
   // Asks the page, as the engine only gives the icon at the size of its own tabs.
   void AskForIcon(const std::wstring& uri, const std::wstring& host);
@@ -112,7 +119,9 @@ class TabView {
   std::wstring page_script_;     // registered, or on its way
   std::wstring page_script_id_;  // once it is
   uint32_t page_script_turn_ = 0;
-  std::wstring icon_uri_;  // the last that was asked for, and whose it is
+  ComPtr<ICoreWebView2Find> find_;  // once it was used
+  std::wstring find_text_;          // what is being looked for, or nothing
+  std::wstring icon_uri_;           // the last that was asked for, and whose it is
   std::wstring icon_host_;
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;

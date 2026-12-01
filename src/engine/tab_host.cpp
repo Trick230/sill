@@ -142,6 +142,25 @@ void TabHost::Reload() {
   }
 }
 
+void TabHost::Find(const std::wstring& text, bool forward) {
+  if (TabView* view = ViewOf(model_.active_id())) {
+    find_tab_ = model_.active_id();
+    view->Find(text, forward);
+  }
+}
+
+void TabHost::StopFind() {
+  if (TabView* view = ViewOf(std::exchange(find_tab_, kNoTab))) view->StopFind();
+}
+
+void TabHost::OnViewFound(TabId id, int index, int count) {
+  if (delegate_ && id == find_tab_) delegate_->OnHostFound(index, count);
+}
+
+void TabHost::OpenDevTools() {
+  if (TabView* view = ViewOf(model_.active_id())) view->OpenDevTools();
+}
+
 void TabHost::GoBack() {
   if (TabView* view = ViewOf(model_.active_id())) view->GoBack();
 }
@@ -427,6 +446,11 @@ void TabHost::OnViewHistory(TabId id) {
 }
 
 void TabHost::OnViewContent(TabId id, std::wstring url) {
+  if (id == find_tab_) {
+    // What was found is gone with the page.
+    if (TabView* view = ViewOf(id)) view->StopFind();
+    if (delegate_) delegate_->OnHostFound(0, 0);
+  }
   TabView* view = ViewOf(id);
   if (!view || !url.starts_with(L"http")) return;
   const std::wstring script = blocker_.HideScript(Host(url));

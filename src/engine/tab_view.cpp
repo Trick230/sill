@@ -1,5 +1,6 @@
 #include "engine/tab_view.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <string_view>
@@ -478,6 +479,66 @@ void TabView::TakeSmallIcon() {
         const std::string png = ReadStream(stream, kMaxIconBytes);
         if (!png.empty()) delegate_->OnViewIcon(id_, png);
       }).get());
+}
+
+ComPtr<ICoreWebView2Find> TabView::Finder() {
+  if (find_) return find_;
+  const auto view28 = SILL_AS(view_, ICoreWebView2_28);
+  if (!view28 || FAILED(view28->get_Find(find_.Out()))) return {};
+  EventRegistrationToken token;
+  const auto tell = [this] {
+    INT32 index = 0;
+    INT32 count = 0;
+    find_->get_ActiveMatchIndex(&index);
+    find_->get_MatchCount(&count);
+    if (!find_text_.empty()) delegate_->OnViewFound(id_, std::max(index, 0), std::max(count, 0));
+  };
+  find_->add_MatchCountChanged(SILL_CALLBACK(FindMatchCountChangedEventHandler,
+                                             [tell](ICoreWebView2Find*, IUnknown*) { tell(); })
+                                   .get(),
+                               &token);
+  find_->add_ActiveMatchIndexChanged(
+      SILL_CALLBACK(FindActiveMatchIndexChangedEventHandler,
+                    [tell](ICoreWebView2Find*, IUnknown*) { tell(); })
+          .get(),
+      &token);
+  return find_;
+}
+
+void TabView::Find(const std::wstring& text, bool forward) {
+  const ComPtr<ICoreWebView2Find> find = Finder();
+  if (!find) return;
+  if (text.empty()) {
+    StopFind();
+    return;
+  }
+  if (text == find_text_) {
+    forward ? find->FindNext() : find->FindPrevious();
+    return;
+  }
+  const auto view2 = SILL_AS(view_, ICoreWebView2_2);
+  ComPtr<ICoreWebView2Environment> environment;
+  ComPtr<ICoreWebView2FindOptions> options;
+  if (!view2 || FAILED(view2->get_Environment(environment.Out()))) return;
+  const auto environment15 = SILL_AS(environment, ICoreWebView2Environment15);
+  if (!environment15 || FAILED(environment15->CreateFindOptions(options.Out()))) return;
+  options->put_FindTerm(text.c_str());
+  options->put_ShouldHighlightAllMatches(TRUE);
+  options->put_SuppressDefaultFindDialog(TRUE);
+  find_text_ = text;
+  find->Start(options.get(),
+              SILL_CALLBACK(FindStartCompletedHandler, [this, alive = std::weak_ptr<int>(alive_),
+                                                        text](HRESULT status) {
+                // So that the next try starts it.
+                if (!alive.expired() && FAILED(status) && find_text_ == text) {
+                  find_text_.clear();
+                }
+              }).get());
+}
+
+void TabView::StopFind() {
+  if (find_ && !find_text_.empty()) find_->Stop();
+  find_text_.clear();
 }
 
 void TabView::Navigate(const std::wstring& url) {

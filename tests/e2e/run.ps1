@@ -36,8 +36,8 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; SelectTab = 19 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; SelectTab = 23 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -409,6 +409,14 @@ try {
   Start-Sill
   [void](Wait-For { (Get-State Status) -eq 2 })
   Test-That 'a visit is written down' (Wait-For { (Test-Path "$data\history.txt") -and (Get-Content "$data\history.txt" -Raw).Contains("$url/plain`tplain") } 8)
+  Send-Command $cmd.Find
+  $bar = [Native]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'SillFindBar', [NullString]::Value)
+  foreach ($c in 'plain'.ToCharArray()) { [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int]$c, [IntPtr]::Zero) }
+  Test-That 'text is found in the page' (Wait-For { (Get-State Found) -gt 0 } 5) "($(Get-State Found))"
+  Save-Shot 'find' $bar
+  [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int][char]'z', [IntPtr]::Zero)
+  Test-That 'and not when it is not there' (Wait-For { (Get-State Found) -eq 0 } 5)
+  [void][Native]::PostMessageW($bar, 0x100, [IntPtr]27, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
   $marks = { if (Test-Path "$data\bookmarks.txt") { [IO.File]::ReadAllText("$data\bookmarks.txt") } else { '' } }
   Send-Command $cmd.ToggleBookmark
   Test-That 'a page is kept as a bookmark' ((& $marks).Contains("$url/plain`tplain"))

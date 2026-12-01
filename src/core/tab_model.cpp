@@ -12,12 +12,86 @@ constexpr size_t kMaxClosed = 50;
 
 void TabModel::Restore(std::vector<Tab> tabs, size_t active) {
   tabs_ = std::move(tabs);
-  if (tabs_.empty()) tabs_.emplace_back();
-  for (Tab& tab : tabs_) {
+  Prepare(tabs_);
+  Activate(std::min(active, tabs_.size() - 1), kNoTab);
+}
+
+void TabModel::Prepare(std::vector<Tab>& tabs) {
+  if (tabs.empty()) tabs.emplace_back();
+  for (Tab& tab : tabs) {
     tab.id = next_id_++;
     tab.last_used_ms = clock_();
   }
-  Activate(std::min(active, tabs_.size() - 1), kNoTab);
+}
+
+void TabModel::RestoreSpace(SpaceId space, std::vector<Tab> tabs, size_t active) {
+  if (space == space_) return;
+  Prepare(tabs);
+  active = std::min(active, tabs.size() - 1);
+  away_[space] = {.tabs = std::move(tabs), .active = active, .closed = {}};
+}
+
+void TabModel::SwitchSpace(SpaceId space) {
+  if (space == space_) return;
+  const TabId previous = active_id();
+  away_[space_] = {.tabs = std::move(tabs_), .active = active_, .closed = std::move(closed_)};
+  Away coming;
+  if (auto found = away_.extract(space); !found.empty()) coming = std::move(found.mapped());
+  if (coming.tabs.empty()) Prepare(coming.tabs);
+  tabs_ = std::move(coming.tabs);
+  closed_ = std::move(coming.closed);
+  space_ = space;
+  Activate(coming.active, previous);
+}
+
+void TabModel::RemoveSpace(SpaceId space) {
+  const auto it = away_.find(space);
+  if (it == away_.end()) return;
+  for (const Tab& tab : it->second.tabs) {
+    for (TabModelObserver* o : observers_) o->OnTabClosing(tab.id);
+  }
+  away_.erase(it);
+  NotifyChanged();
+}
+
+SpaceId TabModel::SpaceOf(TabId id) const {
+  if (IsHere(id)) return space_;
+  for (const auto& [space, away] : away_) {
+    if (std::ranges::find(away.tabs, id, &Tab::id) != away.tabs.end()) return space;
+  }
+  return 0;
+}
+
+const std::vector<Tab>* TabModel::TabsOf(SpaceId space) const {
+  if (space == space_) return &tabs_;
+  const auto it = away_.find(space);
+  return it == away_.end() ? nullptr : &it->second.tabs;
+}
+
+size_t TabModel::ActiveIndexOf(SpaceId space) const {
+  if (space == space_) return active_;
+  const auto it = away_.find(space);
+  return it == away_.end() ? 0 : it->second.active;
+}
+
+void TabModel::CloseAway(TabId id) {
+  for (auto& [space, away] : away_) {
+    const auto it = std::ranges::find(away.tabs, id, &Tab::id);
+    if (it == away.tabs.end()) continue;
+    for (TabModelObserver* o : observers_) o->OnTabClosing(id);
+    if (!it->IsBlank()) {
+      away.closed.push_back(std::move(it->url));
+      if (away.closed.size() > kMaxClosed) away.closed.erase(away.closed.begin());
+    }
+    const auto index = static_cast<size_t>(it - away.tabs.begin());
+    away.tabs.erase(it);
+    if (away.tabs.empty()) Prepare(away.tabs);
+    if (index < away.active || away.active == away.tabs.size()) {
+      away.active -= std::min<size_t>(away.active, 1);
+    }
+    NotifyChanged();
+    return;
+  }
 }
 
 TabId TabModel::Add(std::wstring url, bool activate, bool at_end) {
@@ -39,7 +113,10 @@ TabId TabModel::Add(std::wstring url, bool activate, bool at_end) {
 
 void TabModel::Close(TabId id) {
   const size_t index = IndexOf(id);
-  if (index == tabs_.size()) return;
+  if (index == tabs_.size()) {
+    CloseAway(id);
+    return;
+  }
   for (TabModelObserver* o : observers_) o->OnTabClosing(id);
   if (!tabs_[index].IsBlank()) {
     closed_.push_back(std::move(tabs_[index].url));
@@ -122,14 +199,15 @@ void TabModel::SetScroll(TabId id, double y) {
 }
 
 const Tab* TabModel::Find(TabId id) const {
-  const size_t index = IndexOf(id);
-  return index == tabs_.size() ? nullptr : &tabs_[index];
+  if (const size_t index = IndexOf(id); index != tabs_.size()) return &tabs_[index];
+  for (const auto& [space, away] : away_) {
+    const auto it = std::ranges::find(away.tabs, id, &Tab::id);
+    if (it != away.tabs.end()) return &*it;
+  }
+  return nullptr;
 }
 
-Tab* TabModel::FindMutable(TabId id) {
-  const size_t index = IndexOf(id);
-  return index == tabs_.size() ? nullptr : &tabs_[index];
-}
+Tab* TabModel::FindMutable(TabId id) { return const_cast<Tab*>(std::as_const(*this).Find(id)); }
 
 size_t TabModel::IndexOf(TabId id) const {
   const auto it = std::ranges::find(tabs_, id, &Tab::id);

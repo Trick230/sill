@@ -11,6 +11,7 @@
 #include "core/tab_model.h"
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
+#include "ui/find_bar.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/panel.h"
@@ -43,6 +44,10 @@ enum class Command {
   kShowHistory,  // in a card beside its button
   kShowDownloads,
   kShowBookmarks,
+  kFind,
+  kFindNext,
+  kFindPrevious,
+  kDevTools,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -87,6 +92,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void SetAppearance(const Appearance& look);
   void ShowPanel(PanelPage page, bool fresh);
   void HidePanel() { panel_.Clear(); }
+  void ShowFind();
+  void HideFind();
+  void StepFind(bool forward);
+  int found() const { return found_; }
   void OnBookmarksChanged();
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
@@ -106,6 +115,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool OnHostKey(UINT virtual_key, bool repeated) override {
     return HandleKey(virtual_key, repeated);
   }
+  void OnHostFound(int index, int count) override;
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
   void OnHostLoading(TabId id, bool loading) override;
@@ -143,6 +153,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void Animate();
   void OnMotionTimer();
   void InvalidateSidebar();
+  POINT FindCorner() const;
   void LayoutSuggestions();
   void InvalidateSuggestions();
 
@@ -160,6 +171,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Panel panel_{painter_, icons_};
   SuggestionList suggestions_{icons_};
   Popover popover_{painter_, icons_};
+  FindBar find_{painter_};
+  int found_ = 0;  // how many times the text is in the page
   bool fullscreen_ = false;
   bool dispatching_ = false;
   bool tracking_mouse_ = false;
