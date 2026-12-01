@@ -246,9 +246,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
     for (const size_t i : marks.In(folder)) OpenBookmark(marks.items()[i].url, true);
   };
   callbacks.on_folder_rename = [this](const std::wstring& folder) { AskRenameFolder(folder); };
-  callbacks.on_folder_removed = [this](const std::wstring& folder) {
-    pages_.RemoveFolder(folder);
-  };
+  callbacks.on_folder_removed = [this](const std::wstring& folder) { pages_.RemoveFolder(folder); };
   callbacks.on_bookmark = [this](const std::wstring& address, bool background) {
     OpenBookmark(address, background);
   };

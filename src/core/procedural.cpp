@@ -32,8 +32,8 @@ constexpr Operator kOperators[] = {
 
 const Operator* OperatorAt(std::string_view selector, size_t colon) {
   size_t end = colon + 1;
-  while (end < selector.size() && ((selector[end] >= 'a' && selector[end] <= 'z') ||
-                                   selector[end] == '-')) {
+  while (end < selector.size() &&
+         ((selector[end] >= 'a' && selector[end] <= 'z') || selector[end] == '-')) {
     ++end;
   }
   if (end >= selector.size() || selector[end] != '(') return nullptr;
@@ -193,9 +193,8 @@ bool ParseSteps(std::string_view selector, size_t at, Procedure& out,
       ended = true;
     } else {
       const std::string_view value = Trim(arg);
-      const bool digits = !value.empty() && std::ranges::all_of(value, [](char c) {
-        return c >= '0' && c <= '9';
-      });
+      const bool digits =
+          !value.empty() && std::ranges::all_of(value, [](char c) { return c >= '0' && c <= '9'; });
       const bool valid = step == "up"       ? (digits ? IsNumber(value, 255) : is_plain(value))
                          : step == "minlen" ? IsNumber(value, 100000)
                          : step.starts_with("css") ? value.find(':') != std::string_view::npos

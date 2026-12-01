@@ -592,9 +592,8 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
   for (size_t i = count; i < TileCount(); ++i) {
     const RECT rect = TileRect(i);
     painter.FillRound(rect, Radius(), theme.surface);
-    const float hover = hover_.kind == Kind::kTile && hover_.tile == i && !dragging
-                            ? HoverOf(Kind::kTile)
-                            : 0.0f;
+    const float hover =
+        hover_.kind == Kind::kTile && hover_.tile == i && !dragging ? HoverOf(Kind::kTile) : 0.0f;
     if (hover > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
     painter.Text(kGlyphFolder, rect, TextStyle::kIcon, hover > 0 ? theme.text : theme.text_muted,
                  TextAlign::kCenter);

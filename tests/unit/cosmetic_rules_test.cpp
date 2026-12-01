@@ -105,8 +105,9 @@ TEST(CosmeticSitesOfEveryEnding) {
 
 TEST(CosmeticProceduresAreKeptForTheirSites) {
   const std::string index =
-      Rules("a.example##div.ad:has-text(/sponsored/i):upward(2)\n##div:has-text(x)\n"
-            "b.example#?#div:-abp-contains(Ad)\n")
+      Rules(
+          "a.example##div.ad:has-text(/sponsored/i):upward(2)\n##div:has-text(x)\n"
+          "b.example#?#div:-abp-contains(Ad)\n")
           .SiteIndex();
   const std::vector<Procedure> found = SiteProcedures(index, "www.a.example");
   CHECK(found.size() == 1);

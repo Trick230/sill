@@ -92,7 +92,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     // At a point of the window.
     std::function<void(size_t index, POINT point)> on_space_menu;
     std::function<void(POINT point)> on_profile_menu;
-    std::function<void(TabId id)> on_show_tab;  // in whatever space
+    std::function<void(TabId id)> on_show_tab;                      // in whatever space
     std::function<void(size_t from, size_t to)> on_bookmark_moved;  // indexes into items()
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;

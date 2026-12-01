@@ -102,7 +102,8 @@ TEST(BookmarksAreEditedAndRefiled) {
 }
 
 TEST(BookmarksOfThreeFieldsAndOfFourAreRead) {
-  const Bookmarks marks = Bookmarks::Decode("1\thttps://a.test/\tA\tNews\r\n2\thttps://b.test/\tB\n");
+  const Bookmarks marks =
+      Bookmarks::Decode("1\thttps://a.test/\tA\tNews\r\n2\thttps://b.test/\tB\n");
   CHECK(marks.items().size() == 2);
   CHECK(marks.FolderOf(0) == L"News");
   CHECK(marks.items()[0].title == L"A");

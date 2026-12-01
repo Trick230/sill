@@ -1054,17 +1054,18 @@ void MainWindow::OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done
 void MainWindow::OnTileMenu(size_t tile, POINT point) {
   enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove, kOpenAll, kRename };
   if (const std::wstring* folder = sidebar_.TileFolder(tile)) {
-    ShowMenu({{.id = kOpen, .text = L"Show", .keys = {}, .children = {}},
-              {.id = kOpenAll, .text = L"Open all in new tabs", .keys = {}, .children = {}},
-              {.id = kRename, .text = L"Rename folder…", .keys = {}, .children = {}},
-              MenuLine(),
-              {.id = kRemove, .text = L"Remove folder, keep bookmarks", .keys = {}, .children = {}}},
-             point, [this, name = *folder](std::optional<int> chosen) {
-               if (chosen == kOpen) callbacks_.on_folder(name);
-               if (chosen == kOpenAll) callbacks_.on_folder_open_all(name);
-               if (chosen == kRename) callbacks_.on_folder_rename(name);
-               if (chosen == kRemove) callbacks_.on_folder_removed(name);
-             });
+    ShowMenu(
+        {{.id = kOpen, .text = L"Show", .keys = {}, .children = {}},
+         {.id = kOpenAll, .text = L"Open all in new tabs", .keys = {}, .children = {}},
+         {.id = kRename, .text = L"Rename folder…", .keys = {}, .children = {}},
+         MenuLine(),
+         {.id = kRemove, .text = L"Remove folder, keep bookmarks", .keys = {}, .children = {}}},
+        point, [this, name = *folder](std::optional<int> chosen) {
+          if (chosen == kOpen) callbacks_.on_folder(name);
+          if (chosen == kOpenAll) callbacks_.on_folder_open_all(name);
+          if (chosen == kRename) callbacks_.on_folder_rename(name);
+          if (chosen == kRemove) callbacks_.on_folder_removed(name);
+        });
     return;
   }
   const size_t index = sidebar_.TileBookmark(tile);

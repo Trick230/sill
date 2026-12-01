@@ -553,7 +553,8 @@ std::vector<PanelRow> Pages::BookmarkRows() {
     }
   } else {
     for (const Visit& page : SearchHistory(all, query_)) {
-      shown.push_back(static_cast<size_t>(std::ranges::find(all, page.url, &Visit::url) - all.begin()));
+      shown.push_back(
+          static_cast<size_t>(std::ranges::find(all, page.url, &Visit::url) - all.begin()));
     }
   }
   if (shown.empty()) {

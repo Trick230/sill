@@ -32,14 +32,14 @@ class Bookmarks {
   bool Add(Visit page, std::wstring_view folder = {});
   // False when it is not there or has that title already.
   bool Retitle(std::wstring_view url, std::wstring_view title);
-  // A title and a folder ("" for none). One that changes folder goes last in the new one. False when
-  // it is not there or nothing changes.
+  // A title and a folder ("" for none). One that changes folder goes last in the new one. False
+  // when it is not there or nothing changes.
   bool Edit(std::wstring_view url, std::wstring_view title, std::wstring_view folder);
   // Into the one of that name when there is one. False when nothing changes.
   bool RenameFolder(std::wstring_view from, std::wstring_view to);
   // Its bookmarks stay, outside folders. False when there is no such folder.
   bool RemoveFolder(std::wstring_view folder);
-  void Move(size_t from, size_t to);  // indexes into items(); it keeps its folder
+  void Move(size_t from, size_t to);   // indexes into items(); it keeps its folder
   bool Remove(std::wstring_view url);  // false when it is not there
 
  private:

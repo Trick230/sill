@@ -18,11 +18,11 @@ namespace sill {
 
 struct PopoverItem {
   std::wstring text;
-  std::wstring detail;    // under the text
-  std::wstring icon_url;  // of the site whose icon stands before it
-  std::wstring side{};    // the glyph of the button at the right, or nothing for none
+  std::wstring detail;       // under the text
+  std::wstring icon_url;     // of the site whose icon stands before it
+  std::wstring side{};       // the glyph of the button at the right, or nothing for none
   std::wstring side_name{};  // what a screen reader calls that button
-  float progress = -1;    // from 0 to 1, negative for none
+  float progress = -1;       // from 0 to 1, negative for none
 };
 
 struct PopoverPage {

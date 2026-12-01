@@ -130,7 +130,9 @@ bool Bookmarks::Refile(std::wstring_view from, std::wstring_view to) {
 
 void Bookmarks::Move(size_t from, size_t to) {
   if (from >= items_.size() || to >= items_.size()) return;
-  const auto at = [](auto& list, size_t i) { return list.begin() + static_cast<std::ptrdiff_t>(i); };
+  const auto at = [](auto& list, size_t i) {
+    return list.begin() + static_cast<std::ptrdiff_t>(i);
+  };
   Visit page = std::move(items_[from]);
   std::wstring folder = std::move(folders_[from]);
   items_.erase(at(items_, from));
