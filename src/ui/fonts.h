@@ -12,6 +12,9 @@ namespace sill {
 inline constexpr wchar_t kFontFamily[] = L"Nunito";
 inline constexpr wchar_t kFallbackFamily[] = L"Segoe UI Variable Text";
 
+// The same one for the controls of Windows.
+const wchar_t* GdiFontFamily(HINSTANCE instance);
+
 class Fonts {
  public:
   Fonts() = default;

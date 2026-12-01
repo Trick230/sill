@@ -173,6 +173,18 @@ TextLine Painter::Line(std::wstring_view text, TextStyle style, UINT dpi) {
   return line;
 }
 
+TextLine Painter::Block(std::wstring_view text, TextStyle style, UINT dpi, float width) {
+  TextLine block = Line(text, style, dpi);
+  if (!block.layout) return block;
+  block.layout->SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK);
+  block.layout->SetMaxWidth(width);
+  DWRITE_TEXT_METRICS metrics{};
+  block.layout->GetMetrics(&metrics);
+  block.width = metrics.width;
+  block.height = metrics.height;
+  return block;
+}
+
 void Painter::DrawLine(const TextLine& line, float x, float middle, Color color) {
   ID2D1SolidColorBrush* brush = Brush(color);
   if (!line.layout || !brush) return;

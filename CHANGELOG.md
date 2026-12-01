@@ -29,6 +29,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Site icons taken at 64 pixels, and icons of the interface larger and on whole pixels.
 - The thin scroll bar of Windows 11.
 - The engine in English like Sill, with sites still asked for the languages of Windows.
+- Dialogs, permissions, sign-in, certificates, notifications and the pages for errors drawn by Sill, with a list of
+  what sites were allowed in the settings.
+- The address of the link under the pointer, and the zoom, which is kept for each site.
+- Printing with the dialog of Windows.
+- Closing a tab asks when its page has something unsaved.
 - Menus drawn by Sill, also those of the pages, and one for the tabs.
 - A find bar drawn by Sill, and the developer tools beside the page (F12).
 - Settings for the tabs, and a category for the shortcuts.

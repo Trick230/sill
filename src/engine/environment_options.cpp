@@ -84,7 +84,8 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
 
   HRESULT STDMETHODCALLTYPE get_AdditionalBrowserArguments(LPWSTR* value) override {
     // The language below would also be the one that sites are asked for.
-    return CopyString((L"--accept-lang=" + UserLanguages()).c_str(), value);
+    // Pages are printed with the dialog of Windows.
+    return CopyString((L"--disable-print-preview --accept-lang=" + UserLanguages()).c_str(), value);
   }
   HRESULT STDMETHODCALLTYPE put_AdditionalBrowserArguments(LPCWSTR) override { return E_NOTIMPL; }
   HRESULT STDMETHODCALLTYPE get_Language(LPWSTR* value) override {

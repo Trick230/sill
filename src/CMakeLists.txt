@@ -9,9 +9,11 @@ add_library(sill_core STATIC
   core/history.cpp
   core/json_text.cpp
   core/motion.cpp
+  core/page_problem.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
   core/settings.cpp
+  core/site_zoom.cpp
   core/spaces.cpp
   core/suggestions.cpp
   core/tab_model.cpp
@@ -28,7 +30,7 @@ add_library(sill_platform STATIC
   platform/shell.cpp
   platform/ui_thread.cpp)
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 uuid winhttp)
+target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 shlwapi uuid winhttp)
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
@@ -36,15 +38,20 @@ add_library(sill_engine STATIC
   engine/downloads.cpp
   engine/environment.cpp
   engine/environment_options.cpp
+  engine/permissions.cpp
+  engine/prompts.cpp
   engine/tab_host.cpp
   engine/tab_view.cpp)
 target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 PRIVATE advapi32 gdi32 user32)
 
 add_library(sill_ui STATIC
   ui/address_field.cpp
+  ui/dialog.cpp
   ui/find_bar.cpp
   ui/fonts.cpp
   ui/icon_cache.cpp
+  ui/notices.cpp
+  ui/problem_view.cpp
   ui/main_window.cpp
   ui/painter.cpp
   ui/menu.cpp
@@ -52,7 +59,8 @@ add_library(sill_ui STATIC
   ui/popover.cpp
   ui/sidebar.cpp
   ui/suggestion_list.cpp
-  ui/theme.cpp)
+  ui/theme.cpp
+  ui/tip.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
   PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 shell32 user32 uuid windowscodecs)
 

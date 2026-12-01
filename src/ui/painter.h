@@ -46,7 +46,9 @@ class Painter {
   void StrokeRound(const RECT& rect, float radius, Color color, float line = 1.0f);
   void FillRoundF(float left, float top, float right, float bottom, float radius, Color color);
   // Can be asked for at any time. `middle` is the height of its centre.
-  TextLine Line(std::wstring_view text, TextStyle style, UINT dpi);
+  TextLine Line(std::wstring_view text, TextStyle style,
+                UINT dpi);  // Over as many lines as it needs. DrawLine draws it too.
+  TextLine Block(std::wstring_view text, TextStyle style, UINT dpi, float width);
   void DrawLine(const TextLine& line, float x, float middle, Color color);
   // Three quarters of a circle, as a sign that something is under way.
   void Ring(float x, float y, float radius, float line, float turn, Color color);

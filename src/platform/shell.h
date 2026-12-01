@@ -13,6 +13,10 @@ namespace sill {
 // Both only after the user asked for it.
 void OpenPath(HWND parent, const std::wstring& path);
 void ShowInFolder(const std::wstring& path);
+void OpenOutside(HWND parent, const std::wstring& uri);
+
+// The program that opens such links, or nothing.
+std::wstring ProgramFor(const std::wstring& scheme);
 
 bool FileExists(const std::wstring& path);
 std::wstring DownloadsFolder();

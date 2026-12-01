@@ -26,6 +26,7 @@ enum Action {
   kBlocking,
   kStrict,
   kBlockAgain,
+  kForgetPermission,
   kBudget,
   kSuspend,
   kDiscard,
@@ -200,6 +201,7 @@ Pages::Pages(Settings& settings, Downloads& downloads, std::wstring history_path
 }
 
 void Pages::Show(InternalPage page) {
+  if (page == InternalPage::kSettings) callbacks_.refresh_permissions();
   page_ = page;
   query_.clear();
   note_.clear();
@@ -789,6 +791,14 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   data.buttons.push_back(
       {.action = kClearData, .text = ask_data ? L"Clear now" : L"Clear", .on = false});
   add(kPrivacy, std::move(data));
+  for (const SitePermission& one : callbacks_.permissions()) {
+    PanelRow row = Card(L"\uE774", one.name + (one.allowed ? L" allowed" : L" blocked"),
+                        DisplayHost(one.origin));
+    row.buttons.push_back({.action = kForgetPermission, .text = L"Ask again", .on = false});
+    out.push_back({.category = kPrivacy,
+                   .row = std::move(row),
+                   .target = {.time = static_cast<int64_t>(one.kind), .url = one.origin}});
+  }
 
   add(kAbout, Card(L"\uE946", L"Sill 0.1.0", L"MIT license"));
   struct Shortcut {
@@ -804,6 +814,9 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"F5, Ctrl+R", L"Reload"},
       {L"Ctrl+F, F3", L"Find in the page, the next place"},
       {L"F12, Ctrl+Shift+I", L"Developer tools"},
+      {L"Ctrl++, Ctrl+-, Ctrl+0", L"Larger, smaller, usual size"},
+      {L"Ctrl+P", L"Print"},
+      {L"Ctrl+S", L"Save the page"},
       {L"Ctrl+Shift+B", L"Blocking on this site"},
       {L"Ctrl+D", L"Bookmark the page, or no longer"},
       {L"Ctrl+Shift+O", L"Bookmarks"},
@@ -821,6 +834,10 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   };
   for (const Shortcut& use : kMouse) add(kKeyboard, Card(L"\uE962", use.what, use.keys));
   return out;
+}
+
+void Pages::OnPermissionsChanged() {
+  if (page_ == InternalPage::kSettings) Refresh(false);
 }
 
 void Pages::ShowSettings(bool fresh) {
@@ -877,6 +894,13 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kBlockAgain:
       callbacks_.block_again(target.url);
+      break;
+    case kForgetPermission:
+      for (const SitePermission& one : callbacks_.permissions()) {
+        if (one.origin == target.url && static_cast<int64_t>(one.kind) == target.time) {
+          callbacks_.forget_permission(one);
+        }
+      }
       break;
     case kStrict:
       s.strict = !s.strict;

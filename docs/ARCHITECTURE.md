@@ -42,6 +42,11 @@ A page is a window of the engine and covers what the main one draws, so menus (`
 bar (`FindBar`) are windows of their own, owned by the main one. A menu of a page is built from the items of
 `ContextMenuRequested`, whose deferral is completed when it goes, whatever was chosen.
 
+What a page asks is a `Question`: `Prompts` makes it from an event of the engine, with a deferral, `TabHost` keeps those
+of each page in a queue, and `Dialog` shows the first of the active tab. Each is answered once, with nothing when its
+page goes. The menus take no focus: while one is open the raw input of the mouse tells of a click elsewhere, as the
+window of a page belongs to another process.
+
 `DevTools` is a second view that loads the interface the engine carries, at `devtools://`. A script that runs before it
 replaces its socket: what it asks goes through a binding to `CallDevToolsProtocolMethod` of the page, and answers and
 events come back the same way. The view may not go anywhere else, as another page there would reach the inspected one.

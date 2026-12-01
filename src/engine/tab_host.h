@@ -1,19 +1,24 @@
 // Connects the tab model to live pages: creates them on demand and discards them.
 #pragma once
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "core/discard_policy.h"
 #include "core/settings.h"
+#include "core/site_zoom.h"
 #include "core/tab_model.h"
 #include "engine/blocker.h"
 #include "engine/dev_tools.h"
 #include "engine/environment.h"
+#include "engine/permissions.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
 
@@ -26,6 +31,13 @@ class TabHostDelegate {
   virtual void OnHostMenu(std::vector<MenuItem> items, POINT point,
                           std::function<void(std::optional<int>)> done) = 0;
   virtual void OnHostFound(int index, int count) = 0;
+  virtual void OnHostQuestion() = 0;  // another one is in front, or none
+  virtual void OnHostStatus(const std::wstring& text) = 0;
+  virtual void OnHostZoom(double factor) = 0;
+  virtual void OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                            const std::wstring& origin) = 0;
+  virtual void OnHostOutside(const std::wstring& uri) = 0;
+  virtual void OnHostPermissions() = 0;  // the list changed
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
@@ -36,7 +48,7 @@ class TabHostDelegate {
   ~TabHostDelegate() = default;
 };
 
-enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing, kInternal };
+enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing, kInternal, kProblem };
 
 class TabHost : public TabModelObserver, public TabViewDelegate {
  public:
@@ -49,6 +61,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::function<void(const std::wstring& url, const std::wstring& title)> on_visit;
     std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download;
     std::function<void()> on_engine_gone;
+    SiteZoom zoom;
+    std::function<void(const SiteZoom&)> on_zoom;
   };
 
   TabHost(TabModel& model, UiThread& ui_thread, Config config);
@@ -73,7 +87,24 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool tools_visible() const { return tools_shown_; }
   RECT ToolsGap() const;  // between the page and them, where they are resized
   void SetToolsWidth(int pixels);
-  void SetToolsAllowed(bool allowed);  // not over a page that fills the screen
+  void SetToolsAllowed(bool allowed);  // not over a page that fills the screen// Closes the tab,
+                                       // unless its page asks not to be left and the user stays.
+  void Close(TabId id);
+  void ResetZoom();
+  // The first that waits in the active tab, or null.
+  struct Pending {
+    uint32_t serial = 0;
+    Question question;
+    QuestionDone done;
+  };
+  const Pending* FrontQuestion() const;
+  void AnswerQuestion(uint32_t serial, std::optional<Answer> answer);
+  const PageProblem* Problem() const;  // of the active page
+  void IgnoreProblem();                // the user takes the risk
+  // What sites were allowed and refused, as far as it is known.
+  const std::vector<SitePermission>& permissions() const { return permissions_; }
+  void RefreshPermissions();
+  void ForgetPermission(const SitePermission& permission);
   void GoBack();
   void GoForward();
   bool CanGoBack() const;
@@ -89,6 +120,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::vector<std::wstring> AllowedSites() const;
   void BlockAgain(const std::wstring& site);
   bool IsBlockingOff(std::wstring_view url) const;
+  bool IsCertificateIgnored(std::wstring_view url) const;
   bool rules_installed() const { return blocker_.rules_installed(); }
   void SetBounds(const RECT& bounds);
   // Of pages that have both.
@@ -118,7 +150,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool OnViewNavigating(TabId id, const std::wstring& url) override;
   std::wstring OnViewScript(const std::wstring& url) override;
   void OnViewLoading(TabId id) override;
-  void OnViewContent(TabId id, std::wstring url) override;
+  void OnViewContent(TabId id, std::wstring url, bool error) override;
   void OnViewLoaded(TabId id, bool ok) override;
   void OnViewMoved(TabId id) override;
   void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) override;
@@ -133,6 +165,15 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
                   std::function<void(std::optional<int>)> done) override;
   void OnViewInspect(TabId id, POINT point) override;
   void OnViewFound(TabId id, int index, int count) override;
+  void OnViewAsk(TabId id, Question question, QuestionDone done) override;
+  void OnViewPermission(TabId id) override;
+  void OnViewOutside(const std::wstring& uri) override;
+  void OnViewProblem(TabId id, std::optional<PageProblem> problem) override;
+  bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) override;
+  void OnViewStatus(TabId id, std::wstring text) override;
+  void OnViewZoom(TabId id, double factor) override;
+  void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                    std::wstring origin) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;
 
  private:
@@ -145,6 +186,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::wstring visited;                        // the address that was last told to on_visit
     bool stopped = false;
     bool failed = false;
+    std::deque<Pending> questions;
+    std::optional<PageProblem> problem;
+    uint32_t closing = 0;  // the turn of an ask to close that was not answered yet
   };
   using ViewReady = std::function<void(TabView&)>;
 
@@ -172,6 +216,11 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // the map before they are destroyed.
   bool RemovePage(TabId id);
   void RemoveAllPages();
+  void TakeBack(std::deque<Pending> questions);
+  void ShowProblem(TabId id);
+  ICoreWebView2* AnyView() const;
+  bool MayCapture(const Tab& tab) const;
+  bool IsBusy(TabId id) const;  // closing it now would lose something
 
   TabModel& model_;
   UiThread& ui_thread_;
@@ -180,6 +229,14 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::function<void(const std::wstring&, const std::wstring&)> on_visit_;
   std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download_;
   std::function<void()> on_engine_gone_;
+  SiteZoom zoom_;
+  bool zoom_saving_ = false;
+  std::function<void(const SiteZoom&)> on_zoom_;
+  std::vector<SitePermission> permissions_;
+  // Of hosts, that the user accepted until Sill closes.
+  std::set<std::pair<std::wstring, std::wstring>> certificates_;
+  uint32_t next_question_ = 1;
+  uint32_t next_closing_ = 1;
   HWND parent_ = nullptr;
   TabHostDelegate* delegate_ = nullptr;
   COLORREF background_ = RGB(255, 255, 255);

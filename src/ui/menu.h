@@ -31,6 +31,9 @@ class Menu {
   void Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme& theme, bool motion,
             Done done);
   void Hide() { Finish(std::nullopt); }
+  // The focus stays where it was: the keys come from there. True when the key was for the menu.
+  bool OnOwnerKey(UINT key);
+  void OnOwnerInactive(HWND next);
   bool visible() const { return visible_; }
 
  private:
@@ -43,6 +46,10 @@ class Menu {
   void Open(std::vector<MenuItem> items, const RECT& beside, bool is_child);
   void Close();  // this one and what it opened
   void Finish(std::optional<int> chosen, bool focus_owner = true);
+  // While it is open, a click elsewhere is noticed, also one in a page.
+  void WatchMouse(bool on) const;
+  void OnMouseElsewhere(HRAWINPUT input);
+  bool Contains(POINT point) const;  // of the screen; this one or what it opened
   void OpenChild(size_t index, bool by_key);
   bool OnKey(UINT key);
   void Step(int step);

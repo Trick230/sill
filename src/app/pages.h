@@ -12,6 +12,7 @@
 #include "core/settings.h"
 #include "core/suggestions.h"
 #include "engine/downloads.h"
+#include "engine/permissions.h"
 #include "ui/panel.h"
 #include "ui/popover.h"
 
@@ -28,6 +29,9 @@ class Pages {
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
+    std::function<std::vector<SitePermission>()> permissions;
+    std::function<void()> refresh_permissions;
+    std::function<void(const SitePermission& permission)> forget_permission;
     std::function<HWND()> window;
   };
 
@@ -41,6 +45,7 @@ class Pages {
   void OnAction(size_t row, int action);
   void OnQuery(const std::wstring& query);
   void OnDownloadsChanged();
+  void OnPermissionsChanged();
 
   // The card with the latest of a page, and what was clicked in it.
   PopoverPage MakePopover(InternalPage page);

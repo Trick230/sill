@@ -12,15 +12,19 @@
 #include "core/tab_model.h"
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
+#include "ui/dialog.h"
 #include "ui/find_bar.h"
 #include "ui/icon_cache.h"
 #include "ui/menu.h"
+#include "ui/notices.h"
 #include "ui/painter.h"
 #include "ui/panel.h"
 #include "ui/popover.h"
+#include "ui/problem_view.h"
 #include "ui/sidebar.h"
 #include "ui/suggestion_list.h"
 #include "ui/theme.h"
+#include "ui/tip.h"
 
 namespace sill {
 
@@ -50,6 +54,8 @@ enum class Command {
   kFindNext,
   kFindPrevious,
   kDevTools,
+  kZoomReset,
+  kIgnoreProblem,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -69,6 +75,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;
     std::function<void()> on_field_closed;
+    std::function<void(const std::wstring& uri)> on_outside;
+    std::function<void()> on_permissions;  // the list of the host changed
     // Extra messages, used by the end-to-end tests. True when handled.
     std::function<bool(UINT, WPARAM, LPARAM, LRESULT*)> on_message;
   };
@@ -102,6 +110,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
   void HideMenu() { menu_.Hide(); }
+  void HideDialog() { dialog_.Hide(); }
   void HidePopover() { popover_.Hide(); }
   bool menu_visible() const { return menu_.visible(); }
   bool popover_visible() const { return popover_.visible(); }
@@ -109,6 +118,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool popover_just_hidden() const { return popover_.JustHidden(); }
   void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
   bool field_visible() const { return field_.visible(); }
+  bool dialog_visible() const { return dialog_.visible(); }
+  bool link_visible() const { return link_.visible(); }
+  bool zoom_visible() const { return zoom_.visible(); }
+  size_t notice_count() const { return notices_.count(); }
+  void ClearNotices() { notices_.Clear(); }
+  void SetNoticesAlways(bool always) { notices_.SetAlways(always); }
 
   // TabModelObserver
   void OnTabsChanged() override;
@@ -121,6 +136,13 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   }
   void OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) override;
   void OnHostFound(int index, int count) override;
+  void OnHostQuestion() override;
+  void OnHostStatus(const std::wstring& text) override;
+  void OnHostZoom(double factor) override;
+  void OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                    const std::wstring& origin) override;
+  void OnHostOutside(const std::wstring& uri) override;
+  void OnHostPermissions() override;
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
   void OnHostLoading(TabId id, bool loading) override;
@@ -146,7 +168,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnThemeChanged();
   void OnSize(WPARAM kind);
   void Paint();
-  void PaintPageArea(Painter& painter, const RECT& page) const;
+  void PaintPageArea(Painter& painter, const RECT& page);
   bool panel_visible() const { return host_.ActiveStatus() == PageStatus::kInternal; }
   void ExtendBackdrop();
   void Layout();
@@ -161,6 +183,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void Animate();
   void OnMotionTimer();
   void InvalidateSidebar();
+  RECT PageBesideTools() const;
+  RECT PageOnScreen() const;  // the same, of the screen
+  void ShowQuestion();
+  void ClickProblem(ProblemView::Button button);
   POINT FindCorner() const;
   std::wstring FindPage() const;  // the address, without what is after '#'
   void FollowFind();
@@ -183,6 +209,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Popover popover_{painter_, icons_};
   FindBar find_{painter_};
   Menu menu_{painter_};
+  Dialog dialog_{painter_};
+  uint32_t question_ = 0;  // that the dialog shows
+  Tip link_{painter_};
+  Tip zoom_{painter_};
+  Notices notices_{painter_, icons_};
+  ProblemView problem_;
   // What was looked for in each tab, and in which page.
   struct FindText {
     std::wstring page;

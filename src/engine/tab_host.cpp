@@ -21,7 +21,10 @@ constexpr uint64_t kProbeTimeoutMs = 10'000;
 constexpr UINT kWarmMs = 30'000;       // an engine warmed for nothing goes away after this
 constexpr UINT kVisitDelayMs = 1'000;  // a page has its title by then, or was only passed through
 constexpr uint64_t kTimerSlackMs = 500;
-constexpr int kToolsGap = 8;  // pixels
+constexpr int kToolsGap = 8;    // pixels
+constexpr UINT kCloseMs = 600;  // that a page has to answer whether it may be closed
+constexpr UINT kZoomSaveMs = 1'000;
+constexpr size_t kMaxQuestions = 20;
 
 // A window that a page asked for. The page waits until it is told, so it is told in every case:
 // also when the tab is closed before its page exists.
@@ -67,17 +70,14 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       on_visit_(std::move(config.on_visit)),
       on_download_(std::move(config.on_download)),
       on_engine_gone_(std::move(config.on_engine_gone)),
+      zoom_(std::move(config.zoom)),
+      on_zoom_(std::move(config.on_zoom)),
       environment_(config.user_data_dir, !config.filter_lists.empty()),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
                 .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
                 .lists = std::move(config.filter_lists)},
-               [this]() -> ICoreWebView2* {
-                 for (const auto& [id, page] : pages_) {
-                   if (page.view) return page.view->core();
-                 }
-                 return nullptr;
-               }) {}
+               [this] { return AnyView(); }) {}
 
 TabHost::~TabHost() { RemoveAllPages(); }
 
@@ -160,11 +160,10 @@ void TabHost::OnViewFound(TabId id, int index, int count) {
 
 void TabHost::ToggleDevTools() {
   const TabId id = model_.active_id();
-  if (ActiveStatus() != PageStatus::kLive) return;
   if (tools_tab_ == id) {
     CloseDevTools();
     FocusPage();
-  } else {
+  } else if (ActiveStatus() == PageStatus::kLive) {
     OpenDevTools(id, std::nullopt);
   }
 }
@@ -335,6 +334,226 @@ void TabHost::SetToolsAllowed(bool allowed) {
   LayoutTools();
 }
 
+void TabHost::ResetZoom() {
+  TabView* view = ViewOf(model_.active_id());
+  if (!view) return;
+  view->SetZoom(1);
+  OnViewZoom(model_.active_id(), 1);
+}
+
+void TabHost::OnViewZoom(TabId id, double factor) {
+  TabView* view = ViewOf(id);
+  if (!view) return;
+  if (zoom_.Set(view->SourceSite(), factor) && !std::exchange(zoom_saving_, true)) {
+    ui_thread_.PostDelayed(kZoomSaveMs, [this, alive = std::weak_ptr<int>(alive_)] {
+      if (alive.expired() || !std::exchange(zoom_saving_, false)) return;
+      if (on_zoom_) on_zoom_(zoom_);
+    });
+  }
+  // So that it stays when the page goes on to another: what the user does with the wheel does not.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
+    TabView* kept = alive.expired() ? nullptr : ViewOf(id);
+    if (kept) kept->KeepZoom();
+  });
+  if (delegate_ && id == model_.active_id()) delegate_->OnHostZoom(factor);
+}
+
+void TabHost::Close(TabId id) {
+  const auto it = pages_.find(id);
+  const bool asked =
+      it != pages_.end() && std::ranges::any_of(it->second.questions, [](const Pending& pending) {
+        return pending.question.leaving;
+      });
+  if (it == pages_.end() || !it->second.view || it->second.problem || asked) {
+    model_.Close(id);  // the second time it does not ask
+    return;
+  }
+  if (it->second.closing != 0) return;  // it has a moment to answer
+  const uint32_t turn = next_closing_++;
+  it->second.closing = turn;
+  it->second.view->AskToClose();
+  ui_thread_.PostDelayed(kCloseMs, [this, alive = std::weak_ptr<int>(alive_), id, turn] {
+    if (alive.expired()) return;
+    const auto found = pages_.find(id);
+    // It asks the user, or does not answer.
+    if (found == pages_.end() || found->second.closing != turn) return;
+    model_.Close(id);
+  });
+}
+
+const TabHost::Pending* TabHost::FrontQuestion() const {
+  const auto it = pages_.find(model_.active_id());
+  return it == pages_.end() || it->second.questions.empty() ? nullptr
+                                                            : &it->second.questions.front();
+}
+
+void TabHost::AnswerQuestion(uint32_t serial, std::optional<Answer> answer) {
+  for (auto& [id, page] : pages_) {
+    const auto it = std::ranges::find(page.questions, serial, &Pending::serial);
+    if (it == page.questions.end()) continue;
+    const QuestionDone done = std::move(it->done);
+    page.questions.erase(it);
+    done(std::move(answer));
+    if (delegate_) delegate_->OnHostQuestion();
+    return;
+  }
+}
+
+void TabHost::OnViewAsk(TabId id, Question question, QuestionDone done) {
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, question = std::move(question),
+                   done = std::move(done)]() mutable {
+    const auto it = alive.expired() ? pages_.end() : pages_.find(id);
+    if (alive.expired() || it == pages_.end() || !it->second.view ||
+        it->second.questions.size() >= kMaxQuestions) {
+      done(std::nullopt);
+      return;
+    }
+    auto& questions = it->second.questions;
+    if (question.loading) {
+      // The engine asks again when it puts something in the place of the page: one answer for both.
+      const auto same = std::ranges::find_if(questions, [&question](const Pending& other) {
+        return other.question.loading && other.question.title == question.title &&
+               other.question.choices == question.choices;
+      });
+      if (same != questions.end()) {
+        same->done = [first = std::move(same->done),
+                      second = std::move(done)](const std::optional<Answer>& answer) {
+          second(answer);
+          first(std::nullopt);
+        };
+        return;
+      }
+    }
+    const bool closing = question.leaving && std::exchange(it->second.closing, 0) != 0;
+    Pending pending{next_question_++, std::move(question), std::move(done)};
+    // Before what the page can wait for, and after what the user may be writing in.
+    const auto place =
+        pending.question.urgent
+            ? std::ranges::find_if(questions, [](const Pending& p) { return !p.question.urgent; })
+            : questions.end();
+    questions.insert(place, std::move(pending));
+    if (closing) model_.Select(id);  // the user decides
+    if (delegate_ && id == model_.active_id()) delegate_->OnHostQuestion();
+  });
+}
+
+void TabHost::TakeBack(std::deque<Pending> questions) {
+  for (const Pending& pending : questions) pending.done(std::nullopt);
+}
+
+void TabHost::OnViewPermission(TabId) { RefreshPermissions(); }
+
+void TabHost::RefreshPermissions() {
+  ICoreWebView2* view = AnyView();
+  if (!view) return;
+  ListPermissions(view,
+                  [this, alive = std::weak_ptr<int>(alive_)](std::vector<SitePermission> all) {
+                    if (alive.expired()) return;
+                    permissions_ = std::move(all);
+                    if (delegate_) delegate_->OnHostPermissions();
+                  });
+}
+
+void TabHost::ForgetPermission(const SitePermission& permission) {
+  if (ICoreWebView2* view = AnyView()) {
+    sill::ForgetPermission(view, permission, [this, alive = std::weak_ptr<int>(alive_)] {
+      if (!alive.expired()) RefreshPermissions();
+    });
+  }
+}
+
+ICoreWebView2* TabHost::AnyView() const {
+  for (const auto& [id, page] : pages_) {
+    if (page.view) return page.view->core();
+  }
+  return nullptr;
+}
+
+bool TabHost::MayCapture(const Tab& tab) const {
+  // The engine does not say when a page that was allowed before uses them.
+  return std::ranges::any_of(permissions_, [&tab](const SitePermission& one) {
+    return one.allowed &&
+           (one.kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
+            one.kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE) &&
+           Host(one.origin) == Host(tab.url);
+  });
+}
+
+bool TabHost::IsBusy(TabId id) const {
+  const auto it = pages_.find(id);
+  const Tab* tab = model_.Find(id);
+  return it != pages_.end() && it->second.view && tab &&
+         (id == tools_tab_ || !it->second.questions.empty() || MayCapture(*tab) ||
+          it->second.view->IsBusy());
+}
+
+void TabHost::OnViewOutside(const std::wstring& uri) {
+  if (delegate_) delegate_->OnHostOutside(uri);
+}
+
+void TabHost::OnViewProblem(TabId id, std::optional<PageProblem> problem) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || (!problem && !it->second.problem)) return;
+  it->second.problem = std::move(problem);
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
+    if (!alive.expired()) ShowProblem(id);
+  });
+}
+
+void TabHost::ShowProblem(TabId id) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end() || !it->second.view) return;
+  if (it->second.problem) {
+    const bool focused = id == model_.active_id() && GetForegroundWindow() == parent_;
+    it->second.view->Hide();
+    if (focused) SetFocus(parent_);
+  } else {
+    ShowIfActive(id);
+  }
+  if (delegate_ && id == model_.active_id()) delegate_->OnHostPageChanged();
+}
+
+const PageProblem* TabHost::Problem() const {
+  const auto it = pages_.find(model_.active_id());
+  return it != pages_.end() && it->second.view && it->second.problem ? &*it->second.problem
+                                                                     : nullptr;
+}
+
+void TabHost::IgnoreProblem() {
+  TabView* view = ViewOf(model_.active_id());
+  const PageProblem* problem = Problem();
+  if (!view || !problem || !problem->can_continue || view->bad_certificate().empty()) return;
+  certificates_.emplace(view->bad_certificate_host(), view->bad_certificate());
+  view->Reload();
+}
+
+bool TabHost::OnViewCertificate(const std::wstring& host, const std::wstring& pem) {
+  return certificates_.contains({host, pem});
+}
+
+bool TabHost::IsCertificateIgnored(std::wstring_view url) const {
+  if (!url.starts_with(L"https://")) return false;
+  const std::wstring host = Host(url);
+  return std::ranges::any_of(certificates_, [&host](const auto& one) { return one.first == host; });
+}
+
+void TabHost::OnViewStatus(TabId id, std::wstring text) {
+  if (delegate_ && id == model_.active_id()) delegate_->OnHostStatus(text);
+}
+
+void TabHost::OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                           std::wstring origin) {
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, notice = std::move(notice),
+                   origin = std::move(origin)] {
+    if (!alive.expired() && delegate_ && pages_.contains(id)) {
+      delegate_->OnHostNotice(id, notice, origin);
+    }
+  });
+}
+
 void TabHost::GoBack() {
   if (TabView* view = ViewOf(model_.active_id())) view->GoBack();
 }
@@ -354,6 +573,7 @@ bool TabHost::CanGoForward() const {
 }
 
 void TabHost::CloseAll() {
+  if (std::exchange(zoom_saving_, false) && on_zoom_) on_zoom_(zoom_);
   delegate_ = nullptr;
   RemoveAllPages();
 }
@@ -444,6 +664,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   }
   it->second.view = std::move(view);
   ApplyScheme(it->second.view->core());
+  if (live_count() == 1) RefreshPermissions();
   blocker_.OnViewCreated();
   ready(*it->second.view);
   ShowIfActive(id);
@@ -463,6 +684,7 @@ void TabHost::ShowIfActive(TabId id) {
   if (!view || id != model_.active_id() || !window_visible_) return;
   const Tab* tab = model_.Find(id);
   if (!tab || tab->IsBlank()) return;  // warmed, nothing to show yet
+  if (pages_[id].problem) return;      // drawn by the window
   view->Show(PageBounds());
   if (corners_ > 0) ApplyCorners();
   const HWND focus = GetFocus();
@@ -543,7 +765,7 @@ void TabHost::SuspendWhileHidden(bool was_idle) {
                            if (alive.expired() || turn != hidden_turn_) return;
                            TabView* view = ViewOf(model_.active_id());
                            if (!view || view->suspended()) return;
-                           const bool idle = !view->IsBusy() && tools_tab_ != model_.active_id();
+                           const bool idle = !IsBusy(model_.active_id());
                            if (idle && was_idle) view->Suspend();
                            SuspendWhileHidden(idle);  // the engine may refuse
                          });
@@ -623,14 +845,31 @@ void TabHost::OnViewHistory(TabId id) {
   if (delegate_ && id == model_.active_id()) delegate_->OnHostPageChanged();
 }
 
-void TabHost::OnViewContent(TabId id, std::wstring url) {
+void TabHost::OnViewContent(TabId id, std::wstring url, bool error) {
   if (id == find_tab_) {
     // What was found is gone with the page.
     if (TabView* view = ViewOf(id)) view->StopFind();
     if (delegate_) delegate_->OnHostFound(0, 0);
   }
   TabView* view = ViewOf(id);
-  if (!view || !url.starts_with(L"http")) return;
+  if (!view) return;
+  // They were of the document before, unless it is what the new one waits for.
+  auto gone = std::make_shared<std::deque<Pending>>();
+  std::deque<Pending> kept;
+  for (Pending& pending : std::exchange(pages_[id].questions, {})) {
+    (error && pending.question.loading ? kept : *gone).push_back(std::move(pending));
+  }
+  pages_[id].questions = std::move(kept);
+  if (!gone->empty()) {
+    // Not inside the engine's own call.
+    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, questions = std::move(gone)] {
+      TakeBack(std::move(*questions));
+      if (!alive.expired() && delegate_ && id == model_.active_id()) delegate_->OnHostQuestion();
+    });
+  }
+  if (error) return;
+  view->SetZoom(zoom_.Of(Host(url)));
+  if (!url.starts_with(L"http")) return;
   const std::wstring script = blocker_.HideScript(Host(url));
   if (!script.empty()) view->Run(script);
 }
@@ -771,7 +1010,7 @@ void TabHost::Maintain(bool low_memory) {
     state.visible = id == model_.active_id();
     state.suspended = page.view->suspended();
     const bool refused = page.refused_last_used_ms == tab->last_used_ms;
-    state.busy = !state.visible && (refused || id == tools_tab_ || page.view->IsBusy());
+    state.busy = !state.visible && (refused || IsBusy(id));
     states.push_back(state);
   }
   const DiscardDecision decision =
@@ -798,7 +1037,7 @@ void TabHost::FinishDiscard(TabId id, ProbeResult result) {
   if (it == pages_.end() || !it->second.view) return;
   it->second.probe_started_ms = 0;
   // The user may have come back, or the page may have become busy, while it was asked.
-  if (id == model_.active_id() || id == tools_tab_ || it->second.view->IsBusy()) return;
+  if (id == model_.active_id() || IsBusy(id)) return;
   if (!result.safe) {
     // Not asked again until the user has been back, so it cannot starve the other pages.
     const Tab* tab = model_.Find(id);
@@ -815,7 +1054,7 @@ PageStatus TabHost::ActiveStatus() const {
   if (InternalPageOf(tab->url) != InternalPage::kNone) return PageStatus::kInternal;
   const auto it = pages_.find(tab->id);
   if (it == pages_.end()) return PageStatus::kStarting;
-  if (it->second.view) return PageStatus::kLive;
+  if (it->second.view) return it->second.problem ? PageStatus::kProblem : PageStatus::kLive;
   if (it->second.stopped) return PageStatus::kStopped;
   return it->second.failed ? PageStatus::kEngineMissing : PageStatus::kStarting;
 }
@@ -838,12 +1077,21 @@ TabView* TabHost::ViewOf(TabId id) const {
 
 bool TabHost::RemovePage(TabId id) {
   if (id == tools_tab_) CloseDevTools();
-  return !pages_.extract(id).empty();
+  auto node = pages_.extract(id);
+  if (node.empty()) return false;
+  // The page must not wait for an answer while it is closed.
+  if (!node.mapped().questions.empty()) {
+    TakeBack(std::exchange(node.mapped().questions, {}));
+    if (delegate_) delegate_->OnHostQuestion();
+  }
+  return true;
 }
 
 void TabHost::RemoveAllPages() {
   CloseDevTools();
-  const std::map<TabId, Page> closing = std::exchange(pages_, {});
+  std::map<TabId, Page> closing = std::exchange(pages_, {});
+  for (auto& [id, page] : closing) TakeBack(std::exchange(page.questions, {}));
+  if (delegate_) delegate_->OnHostQuestion();
 }
 
 }  // namespace sill

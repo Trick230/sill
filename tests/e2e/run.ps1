@@ -1,6 +1,6 @@
 # End-to-end tests: drives the real browser on local pages, with a throwaway profile.
-# Usage: tests\e2e\run.ps1 [-Shots DIR] [-NoLimits]   Exit code 0 when every check passes.
-param([string]$Exe = "$PSScriptRoot\..\..\build\bin\sill.exe", [string]$Shots = '', [switch]$NoLimits)
+# Usage: tests\e2e\run.ps1 [-Shots DIR] [-NoLimits] [-Only asks]   Exit code 0 when every check passes.
+param([string]$Exe = "$PSScriptRoot\..\..\build\bin\sill.exe", [string]$Shots = '', [switch]$NoLimits, [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 
 Add-Type -ReferencedAssemblies System.Drawing @'
@@ -36,8 +36,8 @@ $script:process = $null
 $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
-$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; SelectTab = 23 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11 }
+$cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; ZoomReset = 23; IgnoreProblem = 24; SelectTab = 25 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11; Dialog = 12; Link = 13; ZoomSign = 14; Notices = 15 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -132,6 +132,13 @@ function Send-Input([string]$text) {
 }
 
 try {
+  if ($Only) {
+    Start-Sill
+    . "$PSScriptRoot\$Only.ps1"
+    "$script:failures failed checks"
+    exit [int]($script:failures -ne 0)
+  }
+
   'blank start'
   Start-Sill
   Start-Sleep -Seconds 2
@@ -498,6 +505,8 @@ try {
   Test-That 'and opens all of them' (Wait-For { (Get-State Status) -eq 5 } 3)
   Test-That 'a page that failed is not a visit' (-not (Get-Content "$data\history.txt" -Raw).Contains('/none'))
   Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+
+  . "$PSScriptRoot\asks.ps1"
 
   'minimized'
   Test-That 'clean exit' (Stop-Sill)

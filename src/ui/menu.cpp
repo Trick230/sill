@@ -31,6 +31,7 @@ enum Timer : UINT_PTR { kFadeTimer = 1, kChildTimer };
 constexpr UINT kFrameMs = 15;
 constexpr int kFadeStep = 48;  // of 255, for each frame
 constexpr UINT kChildMs = 200;
+constexpr UINT kOwnerKey = WM_APP + 1;  // 0 for one that ends it
 
 constexpr wchar_t kGlyphCheck[] = L"\uE73E";
 constexpr wchar_t kGlyphMore[] = L"\uE76C";
@@ -53,9 +54,8 @@ bool Menu::CreateAs(HWND owner, HINSTANCE instance, Menu* parent) {
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
   if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
-  const DWORD style =
-      WS_EX_TOOLWINDOW | WS_EX_LAYERED | (parent ? static_cast<DWORD>(WS_EX_NOACTIVATE) : 0);
-  if (!CreateWindowExW(style, kClass, L"", WS_POPUP, 0, 0, 0, 0, owner, nullptr, instance, this)) {
+  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE, kClass, L"", WS_POPUP,
+                       0, 0, 0, 0, owner, nullptr, instance, this)) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
@@ -75,8 +75,67 @@ void Menu::Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme&
   motion_ = motion;
   done_ = std::move(done);
   Open(std::move(items), {point.x, point.y, point.x, point.y}, false);
-  SetActiveWindow(hwnd_);
-  SetFocus(hwnd_);
+  WatchMouse(true);
+}
+
+void Menu::WatchMouse(bool on) const {
+  constexpr USHORT kGeneric = 1;
+  constexpr USHORT kMouse = 2;
+  const RAWINPUTDEVICE mouse{
+      kGeneric, kMouse, on ? static_cast<DWORD>(RIDEV_INPUTSINK) : static_cast<DWORD>(RIDEV_REMOVE),
+      on ? hwnd_ : nullptr};
+  RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+}
+
+bool Menu::Contains(POINT point) const {
+  RECT rect{};
+  if (visible_ && GetWindowRect(hwnd_, &rect) && PtInRect(&rect, point)) return true;
+  return child_ && child_->Contains(point);
+}
+
+void Menu::OnMouseElsewhere(HRAWINPUT input) {
+  RAWINPUT raw{};
+  UINT size = sizeof(raw);
+  if (GetRawInputData(input, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) ==
+          static_cast<UINT>(-1) ||
+      raw.header.dwType != RIM_TYPEMOUSE) {
+    return;
+  }
+  constexpr USHORT kDown = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN |
+                           RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_BUTTON_4_DOWN |
+                           RI_MOUSE_BUTTON_5_DOWN;
+  POINT point;
+  if ((raw.data.mouse.usButtonFlags & kDown) == 0 || !GetCursorPos(&point) || Contains(point))
+    return;
+  Finish(std::nullopt, false);
+}
+
+bool Menu::OnOwnerKey(UINT key) {
+  if (!visible_) return false;
+  switch (key) {
+    case VK_SHIFT:
+    case VK_CONTROL:
+    case VK_MENU:
+      return false;
+    case VK_UP:
+    case VK_DOWN:
+    case VK_LEFT:
+    case VK_RIGHT:
+      // A page does not tell of Enter: once the arrows are used, the keys are for the menu only.
+    case VK_ESCAPE:
+    case VK_RETURN:
+    case VK_SPACE:
+      // Later: this may be inside a call of the engine.
+      PostMessageW(hwnd_, kOwnerKey, key, 0);
+      return true;
+    default:
+      PostMessageW(hwnd_, kOwnerKey, 0, 0);
+      return false;
+  }
+}
+
+void Menu::OnOwnerInactive(HWND next) {
+  if (visible_ && next != hwnd_) Finish(std::nullopt, false);
 }
 
 void Menu::Open(std::vector<MenuItem> items, const RECT& beside, bool is_child) {
@@ -113,6 +172,7 @@ void Menu::Close() {
   if (!visible_) return;
   visible_ = false;
   tracking_ = false;
+  if (!parent_) WatchMouse(false);
   KillTimer(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kChildTimer);
   ShowWindow(hwnd_, SW_HIDE);
@@ -359,8 +419,22 @@ LRESULT Menu::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       if (LOWORD(wparam) == WA_INACTIVE && !parent_ && visible_) Finish(std::nullopt, false);
       return 0;
     case WM_MOUSEACTIVATE:
-      if (parent_) return MA_NOACTIVATE;
+      return MA_NOACTIVATE;
+    case WM_INPUT:
+      if (!parent_) OnMouseElsewhere(reinterpret_cast<HRAWINPUT>(lparam));
       break;
+    case kOwnerKey:
+      if (!visible_) return 0;
+      if (wparam == 0) {
+        Finish(std::nullopt);
+        return 0;
+      }
+      if (wparam >= VK_LEFT && wparam <= VK_DOWN && GetFocus() != hwnd_) {
+        SetActiveWindow(hwnd_);
+        SetFocus(hwnd_);
+      }
+      OnKey(static_cast<UINT>(wparam));
+      return 0;
     case WM_KEYDOWN:
       if (OnKey(static_cast<UINT>(wparam))) return 0;
       break;

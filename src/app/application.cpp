@@ -7,6 +7,7 @@
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "platform/file.h"
+#include "platform/shell.h"
 
 namespace sill {
 namespace {
@@ -32,7 +33,11 @@ enum TestQuery : WPARAM {
   kPopoverVisible,
   kFound,
   kTools,
-  kMenu
+  kMenu,
+  kDialog,
+  kLink,
+  kZoomSign,
+  kNotices
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -82,6 +87,9 @@ TabHost::Config Application::HostConfig() {
     downloads_.OnStarting(args);
   };
   config.on_engine_gone = [this] { downloads_.OnEngineGone(); };
+  const std::wstring zoom_path = options_.data_dir + L"\\zoom.txt";
+  config.zoom = SiteZoom::Decode(ReadWholeFile(zoom_path).value_or(""));
+  config.on_zoom = [zoom_path](const SiteZoom& zoom) { WriteFileAtomic(zoom_path, zoom.Encode()); };
   if (!options_.filter_lists.empty()) {
     config.filter_lists = options_.filter_lists;
   } else if (options_.blocking && settings_.blocking) {
@@ -125,6 +133,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
     pages_.RemoveBookmark(address);
   };
   callbacks.on_popover = [this](Popover::Part part, size_t index) { OnPopover(part, index); };
+  callbacks.on_outside = [this](const std::wstring& uri) { OpenOutside(window_.hwnd(), uri); };
+  callbacks.on_permissions = [this] { pages_.OnPermissionsChanged(); };
   callbacks.on_field_closed = [this] { pages_.ForgetSuggestions(); };
   callbacks.panel.on_query = [this](const std::wstring& query) { pages_.OnQuery(query); };
   callbacks.on_message = [this](UINT message, WPARAM wparam, LPARAM, LRESULT* result) {
@@ -133,6 +143,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   window_.SetAppearance(settings_.look);
   if (!window_.Create(instance, std::move(callbacks))) return 1;
   instance_.Mark(window_.hwnd());
+  window_.SetNoticesAlways(options_.test_hooks);
   Pages::Callbacks pages;
   pages.show = [this](PanelPage page, bool fresh) { window_.ShowPanel(std::move(page), fresh); };
   pages.open = [this](const std::wstring& address) { model_.Add(address, true); };
@@ -147,6 +158,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
+  pages.permissions = [this] { return host_.permissions(); };
+  pages.refresh_permissions = [this] { host_.RefreshPermissions(); };
+  pages.forget_permission = [this](const SitePermission& one) { host_.ForgetPermission(one); };
   pages.window = [this] { return window_.hwnd(); };
   pages_.SetCallbacks(std::move(pages));
   downloads_.Attach(window_.hwnd());
@@ -320,7 +334,7 @@ void Application::OnCommand(Command command) {
       break;
     }
     case Command::kCloseTab:
-      model_.Close(model_.active_id());
+      host_.Close(model_.active_id());
       break;
     case Command::kReopenTab:
       model_.ReopenClosed();
@@ -379,6 +393,12 @@ void Application::OnCommand(Command command) {
     case Command::kDevTools:
       host_.ToggleDevTools();
       break;
+    case Command::kZoomReset:
+      host_.ResetZoom();
+      break;
+    case Command::kIgnoreProblem:
+      host_.IgnoreProblem();
+      break;
     case Command::kToggleBookmark:
       if (const Tab* active = model_.Find(model_.active_id())) {
         pages_.ToggleBookmark(active->url, active->title);
@@ -415,6 +435,8 @@ void Application::OnClosing() {
   SendMessageW(window_.hwnd(), WM_CANCELMODE, 0, 0);
   window_.HidePopover();
   window_.HideMenu();
+  window_.HideDialog();
+  window_.ClearNotices();
   ShowWindow(window_.hwnd(), SW_HIDE);
   host_.CloseAll();
   PostQuitMessage(0);
@@ -487,6 +509,18 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kMenu:
       *result = window_.menu_visible();
+      break;
+    case kDialog:
+      *result = window_.dialog_visible();
+      break;
+    case kLink:
+      *result = window_.link_visible();
+      break;
+    case kZoomSign:
+      *result = window_.zoom_visible();
+      break;
+    case kNotices:
+      *result = static_cast<LRESULT>(window_.notice_count());
       break;
     case kFieldVisible:
       *result = window_.field_visible();

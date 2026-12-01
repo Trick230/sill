@@ -23,28 +23,22 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
 ## Order
-1. Dialogs, permissions and the address of links, drawn by Sill
-2. Profiles and spaces
-3. Extensions
-4. Passwords and private windows
-5. Blocking: frames, procedural hiding and stand-ins
-6. Measurements, then a profile-guided build
-7. Default browser, installer, updates and accessibility
+1. Profiles and spaces
+2. Extensions
+3. Passwords and private windows
+4. Blocking: frames, procedural hiding and stand-ins
+5. Measurements, then a profile-guided build
+6. Default browser, installer, updates and accessibility
 
 ## Interface
 Working: window, tabs, field, suggestions, bookmarks, cards, pages of Sill, menus, find bar, developer tools beside
-the page.
+the page, dialogs and permissions, sign-in and certificates, pages for errors, notifications, the address of links, the
+zoom. Pages are printed with the dialog of Windows.
 
 | Priority | Left |
 | --- | --- |
-| High | `alert`, `confirm`, `prompt` and leaving a page |
-| High | Permissions, with a list by site in the settings |
-| High | Address of the link under the pointer |
-| High | Pages for errors and for certificates that are not valid |
-| Medium | Sign-in of a site, opening another program, client certificates |
-| Medium | Notifications of sites, a sign for the zoom, every shortcut of the engine checked |
-| Medium | Menus that do not take the focus from the page |
-| Low | Buttons of the PDF reader, printing with the dialog of Windows |
+| Medium | Client certificates and notifications of service workers, never tried |
+| Low | Asking before the window is closed, as a tab does |
 | No way found | `select` lists, date and colour pickers, form suggestions, screen sharing, the inside of the developer tools |
 
 ## Speed and memory
@@ -80,6 +74,6 @@ The eleven kinds of script filters cover 78% of those in the lists; twenty kinds
 | Essential | Private windows, importing from another browser |
 | Essential | Protected video, and downloads that SmartScreen refuses (neither tested) |
 | Important | More than one window; muting, pinning and grouping tabs |
-| Important | Folders and editing of bookmarks; zoom kept for each site |
+| Important | Folders and editing of bookmarks |
 | Important | Screen readers: nothing is exposed yet |
 | Later | Reading mode, floating video, split view, translation, synchronisation |

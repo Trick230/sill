@@ -7,6 +7,17 @@ constexpr int kFontResource = 1;  // resources/sill.rc
 
 }  // namespace
 
+const wchar_t* GdiFontFamily(HINSTANCE instance) {
+  static const bool loaded = [instance] {
+    const HRSRC resource = FindResourceW(instance, MAKEINTRESOURCEW(kFontResource), RT_RCDATA);
+    const HGLOBAL handle = resource ? LoadResource(instance, resource) : nullptr;
+    void* data = handle ? LockResource(handle) : nullptr;
+    DWORD fonts = 0;
+    return data && AddFontMemResourceEx(data, SizeofResource(instance, resource), nullptr, &fonts);
+  }();
+  return loaded ? kFontFamily : kFallbackFamily;
+}
+
 Fonts::~Fonts() {
   collection_.Reset();
   if (loader_) factory_->UnregisterFontFileLoader(loader_.get());

@@ -7,8 +7,11 @@
 #include <vector>
 
 #include "core/menu_item.h"
+#include "core/page_problem.h"
+#include "core/question.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
+#include "engine/prompts.h"
 
 namespace sill {
 
@@ -23,7 +26,8 @@ class TabViewDelegate {
   // A script to run in the page before its own, or empty.
   virtual std::wstring OnViewScript(const std::wstring& url) = 0;
   virtual void OnViewLoading(TabId id) = 0;
-  virtual void OnViewContent(TabId id, std::wstring url) = 0;  // the new document exists
+  // The new document exists, or what stands in its place.
+  virtual void OnViewContent(TabId id, std::wstring url, bool error) = 0;
   virtual void OnViewLoaded(TabId id, bool ok) = 0;
   virtual void OnViewMoved(TabId id) = 0;  // to another address of the same document
   virtual void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) = 0;
@@ -40,6 +44,17 @@ class TabViewDelegate {
                           std::function<void(std::optional<int>)> done) = 0;
   virtual void OnViewInspect(TabId id, POINT point) = 0;         // in pixels of the page
   virtual void OnViewFound(TabId id, int index, int count) = 0;  // the index is from 1
+  // Has to be answered, or taken back.
+  virtual void OnViewAsk(TabId id, Question question, QuestionDone done) = 0;
+  virtual void OnViewPermission(TabId id) = 0;              // was given or refused
+  virtual void OnViewOutside(const std::wstring& uri) = 0;  // the user lets it open elsewhere
+  virtual void OnViewProblem(TabId id, std::optional<PageProblem> problem) = 0;
+  // True when the user took the risk of this certificate, for this host.
+  virtual bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) = 0;
+  virtual void OnViewStatus(TabId id, std::wstring text) = 0;  // the link under the pointer
+  virtual void OnViewZoom(TabId id, double factor) = 0;        // by the user
+  virtual void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                            std::wstring origin) = 0;
   // True when the key is a Sill shortcut and the page must not see it.
   virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
 
@@ -65,9 +80,24 @@ class TabView {
   ICoreWebView2* core() const { return view_.get(); }
 
   void Navigate(const std::wstring& url);
-  void Reload();
-  void GoBack() { view_->GoBack(); }
-  void GoForward() { view_->GoForward(); }
+  void Reload();  // Closes it, unless it asks not to be left and the user stays.
+  void AskToClose();
+  void SetZoom(
+      double factor);  // As the user set it with the wheel, also for the pages that come next.
+  void KeepZoom() { controller_->put_ZoomFactor(zoom_); }
+  double zoom() const { return zoom_; }
+  // Of the certificate that was refused, when it was.
+  const std::wstring& bad_certificate() const { return bad_certificate_; }
+  const std::wstring& bad_certificate_host() const { return bad_certificate_host_; }
+  std::wstring SourceSite() const;  // the host of what is there, with the port
+  void GoBack() {
+    Resume();
+    view_->GoBack();
+  }
+  void GoForward() {
+    Resume();
+    view_->GoForward();
+  }
   bool CanGoBack() const;
   bool CanGoForward() const;
   void ScrollTo(double y);
@@ -110,6 +140,9 @@ class TabView {
   void TakeSmallIcon();
   std::wstring SourceHost() const;
   void SubscribeSound();
+  void SubscribeProblems();
+  void SubscribeSigns();
+  void OnLoaded(ICoreWebView2NavigationCompletedEventArgs* args);
 
   // Every frame of the page, nested ones included.
   using FrameList = std::vector<ComPtr<ICoreWebView2Frame2>>;
@@ -130,6 +163,14 @@ class TabView {
   std::wstring find_text_;          // what is being looked for, or nothing
   std::wstring icon_uri_;           // the last that was asked for, and whose it is
   std::wstring icon_host_;
+  std::wstring bad_certificate_;
+  std::wstring bad_certificate_host_;
+  std::wstring loading_uri_;
+  COREWEBVIEW2_WEB_ERROR_STATUS certificate_status_{};
+  bool error_page_ = false;      // what is there instead of the page
+  UINT64 shown_navigation_ = 0;  // that brought what is there
+  double zoom_ = 1;
+  std::unique_ptr<Prompts> prompts_;
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;
   bool suspended_ = false;

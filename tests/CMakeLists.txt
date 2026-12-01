@@ -9,8 +9,10 @@ add_executable(unit_tests
   unit/json_text_test.cpp
   unit/menu_item_test.cpp
   unit/motion_test.cpp
+  unit/page_problem_test.cpp
   unit/scriptlets_test.cpp
   unit/session_codec_test.cpp
+  unit/site_zoom_test.cpp
   unit/spaces_test.cpp
   unit/suggestions_test.cpp
   unit/tab_model_test.cpp

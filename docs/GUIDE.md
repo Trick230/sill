@@ -11,7 +11,7 @@
   settings.
 - Closing the last tab leaves a blank one.
 - The right button shows a menu on pages, tabs, bookmarks and the field. On a page it has what the engine offers, and
-  Inspect. While it is open the page has not the focus.
+  Inspect. The page keeps the focus until the arrows are used.
 - The theme follows Windows unless the settings say otherwise, and so do transparency and animations. Animations also
   stop while the battery saver is on.
 - Sill and the menus of the engine are in English. Sites are asked for the languages of Windows, and their dates and
@@ -34,6 +34,8 @@
 | F12, Ctrl+Shift+I | Developer tools, beside the page |
 | F5, Ctrl+R | Reload, also after a page stopped working |
 | Ctrl+H, Ctrl+J, Ctrl+, | History, downloads, settings |
+| Ctrl++, Ctrl+-, Ctrl+0 | Larger, smaller, usual size, kept for each site |
+| Ctrl+P, Ctrl+S | Print, save the page |
 
 Other page shortcuts, such as zoom and print, are WebView2's own.
 
@@ -74,7 +76,7 @@ the profile and stay when the history is cleared.
 | Memory | When idle pages are suspended and closed |
 | Downloads | Folder, asking for each file |
 | Blocking | Ads and trackers, tracking prevention, sites where it is off |
-| Privacy | How long history is kept, clearing it, clearing the data of sites |
+| Privacy | How long history is kept, clearing it, clearing the data of sites, what sites were allowed or refused |
 | Keyboard and mouse | Shortcuts and gestures |
 
 ## Find and developer tools
@@ -84,6 +86,14 @@ goes back, Esc closes it.
 F12, or Inspect in the menu of a page, opens the developer tools of the engine at its right; drag the space between
 them to resize, and press F12 again to close. They are of one tab at a time and follow it. What they changed in the
 page, such as scripts turned off or a slow network, is undone when they close.
+
+## What pages ask
+Questions of a page, such as a dialog, a permission or a sign-in, stand over it and go with its tab. Esc takes one back;
+a permission taken back that way is asked again another time. Closing a tab whose page has something unsaved asks
+first; a second Ctrl+W closes it anyway.
+
+A page that cannot be opened is replaced by one that says why. When its certificate is not valid the user may go on,
+for that certificate and until Sill closes; the address then says that it is not safe.
 
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
@@ -98,7 +108,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
 `%LOCALAPPDATA%\Sill`. It holds `session.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
-in `.bak`, `history.txt`, `settings.txt`, `Icons` with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `Icons` with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.
 

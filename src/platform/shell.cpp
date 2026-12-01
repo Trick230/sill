@@ -2,6 +2,7 @@
 
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <shobjidl.h>
 
 #include "platform/com_ptr.h"
@@ -46,6 +47,50 @@ void StartIn(IFileDialog* dialog, const std::wstring& folder) {
 
 void OpenPath(HWND parent, const std::wstring& path) {
   ShellExecuteW(parent, nullptr, path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void OpenOutside(HWND parent, const std::wstring& uri) {
+  // Not a path, nor what Windows runs by itself.
+  if (ProgramFor(uri.substr(0, uri.find(L':'))).empty()) return;
+  // It is put between quotes in the command of the program: none of it may end them.
+  constexpr std::wstring_view kUnsafe = L" \"<>\\^`{|}";
+  std::wstring safe;
+  for (const wchar_t c : uri) {
+    if (c > 0x20 && c != 0x7F && kUnsafe.find(c) == std::wstring_view::npos) {
+      safe += c;
+    } else {
+      constexpr wchar_t kHex[] = L"0123456789ABCDEF";
+      safe += L'%';
+      safe += kHex[(c >> 4) & 15];
+      safe += kHex[c & 15];
+    }
+  }
+  ShellExecuteW(parent, L"open", safe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+std::wstring ProgramFor(const std::wstring& scheme) {
+  constexpr const wchar_t* kNever[] = {
+      L"file", L"shell", L"search-ms", L"search", L"ms-msdt", L"javascript",     L"vbscript",
+      L"data", L"mk",    L"res",       L"hcp",    L"ms-help", L"ms-appinstaller"};
+  if (scheme.size() < 2) return {};
+  for (const wchar_t* never : kNever) {
+    if (lstrcmpiW(scheme.c_str(), never) == 0) return {};
+  }
+  wchar_t name[128];
+  DWORD size = ARRAYSIZE(name);
+  if (FAILED(AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, scheme.c_str(),
+                               nullptr, name, &size))) {
+    return {};
+  }
+  // Windows asks which one.
+  wchar_t path[MAX_PATH];
+  DWORD length = ARRAYSIZE(path);
+  if (SUCCEEDED(AssocQueryStringW(ASSOCF_IS_PROTOCOL, ASSOCSTR_EXECUTABLE, scheme.c_str(), nullptr,
+                                  path, &length)) &&
+      lstrcmpiW(PathFindFileNameW(path), L"OpenWith.exe") == 0) {
+    return L"another program";
+  }
+  return name;
 }
 
 void ShowInFolder(const std::wstring& path) {

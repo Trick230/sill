@@ -6,6 +6,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <utility>
@@ -30,6 +31,8 @@ constexpr UINT_PTR kMotionTimer = 100;  // below are the timers of Application
 constexpr UINT_PTR kCaretTimer = 101;
 constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr int kDragThreshold = 6;
+constexpr UINT kZoomMs = 1'500;
+constexpr UINT kRemoveNotice = WM_APP + 10;
 constexpr int kAppIcon = 1;  // resources/sill.rc
 constexpr size_t kMaxRemoteUrl = 8'192;
 constexpr wchar_t kTaskbarId[] = L"Trick230.Sill.Browser";
@@ -166,6 +169,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   panel.on_changed = [this] { AnimatePanel(); };
   panel_.SetCallbacks(std::move(panel));
   sidebar_.SetAddressNote([this](const Tab& tab) {
+    if (host_.IsCertificateIgnored(tab.url)) return std::wstring(L" (not safe)");
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
   FindBar::Callbacks find;
@@ -178,6 +182,10 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   if (!find_.Create(hwnd_, instance, std::move(find))) return false;
   if (!menu_.Create(hwnd_, instance)) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
+  if (!dialog_.Create(hwnd_, instance) || !link_.Create(hwnd_, instance) ||
+      !zoom_.Create(hwnd_, instance) || !notices_.Create(instance)) {
+    return false;
+  }
   popover_.SetClicked(callbacks_.on_popover);
   sidebar_.SetBookmarks(callbacks_.bookmarks);
   sidebar_.SetNavigation([this] {
@@ -266,6 +274,9 @@ void MainWindow::Layout() {
   host_.SetBounds(page);
   host_.SetToolsAllowed(!fullscreen_);
   find_.MoveTo(FindCorner(), dpi_);
+  dialog_.MoveTo(PageOnScreen(), dpi_);
+  link_.Hide();
+  problem_.SetLayout(PageBesideTools(), dpi_);
   field_.Layout(FieldArea(), dpi_);
   LayoutSuggestions();
   panel_.SetLayout(page, dpi_);
@@ -359,6 +370,117 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
   popover_.Show(std::move(content), place, theme_, brief, HasMotion());
 }
 
+RECT MainWindow::PageBesideTools() const {
+  RECT page = PageRect();
+  const RECT tools = host_.ToolsGap();
+  if (tools.right > tools.left) page.right = tools.left;
+  return page;
+}
+
+RECT MainWindow::PageOnScreen() const {
+  RECT page = PageBesideTools();
+  MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&page), 2);
+  return page;
+}
+
+void MainWindow::ShowQuestion() {
+  const TabHost::Pending* pending = host_.FrontQuestion();
+  const bool seen = pending && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+  const uint32_t serial = seen ? pending->serial : 0;
+  if (serial == question_ && dialog_.visible() == seen) return;
+  const bool had_focus = dialog_.HasFocus();
+  question_ = serial;
+  if (!seen) {
+    dialog_.Hide();
+    if (had_focus) OnFocus();
+    return;
+  }
+  menu_.Hide();
+  popover_.Hide();
+  link_.Hide();
+  // Not while something else is written, nor over another program.
+  const bool ours = GetForegroundWindow() == hwnd_ || had_focus || find_.HasFocus();
+  const bool focus = ours && pending->question.urgent && !field_.HasFocus();
+  dialog_.Show(pending->question, PageOnScreen(), dpi_, theme_, HasMotion(), focus,
+               [this, serial](std::optional<Answer> answer) {
+                 question_ = 0;
+                 host_.AnswerQuestion(serial, std::move(answer));
+                 if (!dialog_.visible() && GetForegroundWindow() == hwnd_) OnFocus();
+               });
+}
+
+void MainWindow::OnHostQuestion() { ShowQuestion(); }
+
+void MainWindow::OnHostStatus(const std::wstring& text) {
+  const RECT page = PageOnScreen();
+  if (text.empty() || dialog_.visible() || !IsWindowVisible(hwnd_) || IsIconic(hwnd_)) {
+    link_.Hide();
+    return;
+  }
+  const int gap = Scale(metrics::kGap, dpi_);
+  link_.Show(text, {page.left + gap, page.bottom - gap}, false,
+             static_cast<int>(page.right - page.left) * 3 / 5, dpi_, theme_, 0);
+}
+
+void MainWindow::OnHostZoom(double factor) {
+  const RECT page = PageOnScreen();
+  const int gap = Scale(metrics::kGap, dpi_);
+  zoom_.Show(std::to_wstring(std::lround(factor * 100)) + L"%",
+             {page.right - 2 * gap, page.top + gap}, true, static_cast<int>(page.right - page.left),
+             dpi_, theme_, kZoomMs);
+}
+
+void MainWindow::OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+                              const std::wstring& origin) {
+  CoString title;
+  CoString body;
+  BOOL stays = FALSE;
+  notice->get_Title(title.Out());
+  notice->get_Body(body.Out());
+  notice->get_RequiresInteraction(&stays);
+  Notice card;
+  card.title = title.c_str();
+  card.body = body.c_str();
+  card.site = origin;
+  card.stays = stays != FALSE;
+  card.clicked = [this, id, notice] {
+    notice->ReportClicked();
+    notice->ReportClosed();
+    if (!model_.IsHere(id)) return;
+    if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+    SetForegroundWindow(hwnd_);
+    model_.Select(id);
+  };
+  card.closed = [notice] { notice->ReportClosed(); };
+  const uint32_t number = notices_.Show(std::move(card), dpi_, theme_);
+  if (number == 0) return;
+  notice->ReportShown();
+  EventRegistrationToken token;
+  notice->add_CloseRequested(
+      SILL_CALLBACK(NotificationCloseRequestedEventHandler,
+                    [hwnd = hwnd_, number](ICoreWebView2Notification*, IUnknown*) {
+                      PostMessageW(hwnd, kRemoveNotice, number, 0);
+                    })
+          .get(),
+      &token);
+}
+
+void MainWindow::OnHostOutside(const std::wstring& uri) {
+  if (callbacks_.on_outside) callbacks_.on_outside(uri);
+}
+
+void MainWindow::OnHostPermissions() {
+  if (callbacks_.on_permissions) callbacks_.on_permissions();
+}
+
+void MainWindow::ClickProblem(ProblemView::Button button) {
+  if (button == ProblemView::Button::kSecond) {
+    callbacks_.on_command(Command::kIgnoreProblem);
+  } else if (button == ProblemView::Button::kMain) {
+    problem_.leaves() ? host_.GoBack() : host_.Reload();
+  }
+}
+
 POINT MainWindow::FindCorner() const {
   const RECT page = PageRect();
   const int gap = Scale(metrics::kGap, dpi_);
@@ -439,7 +561,7 @@ void MainWindow::HideField() {
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (focused) {
     SetFocus(hwnd_);
-    host_.FocusPage();
+    OnFocus();
   }
 }
 
@@ -461,6 +583,9 @@ void MainWindow::OnTabsChanged() {
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
   if (!popover_.brief()) popover_.Hide();
   menu_.Hide();
+  link_.Hide();
+  zoom_.Hide();
+  problem_.Set(host_.Problem(), host_.CanGoBack());
   HideFind();
   if (fullscreen_) OnHostFullscreen(false);
   const Tab* tab = model_.Find(current);
@@ -472,8 +597,9 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
   // The engine window that had the focus may be gone, and shortcuts with it.
   if (GetForegroundWindow() == hwnd_ && !field_.visible()) {
     SetFocus(hwnd_);
-    host_.FocusPage();
+    OnFocus();
   }
+  ShowQuestion();
   if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   sidebar_.RevealActive();
   Animate();
@@ -482,7 +608,11 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
 
 void MainWindow::OnHostPageChanged() {
   if (host_.ActiveStatus() != PageStatus::kLive) HideFind();
+  problem_.Set(host_.Problem(), host_.CanGoBack());
+  problem_.SetLayout(PageBesideTools(), dpi_);
   find_.MoveTo(FindCorner(), dpi_);
+  dialog_.MoveTo(PageOnScreen(), dpi_);
+  ShowQuestion();
   if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -522,7 +652,16 @@ void MainWindow::OnHostFullscreen(bool on) {
 bool MainWindow::HandleKey(UINT key, bool repeated) {
   const bool control = GetKeyState(VK_CONTROL) < 0;
   const bool shift = GetKeyState(VK_SHIFT) < 0;
-  if (GetKeyState(VK_MENU) < 0) return false;
+  if (menu_.visible() && menu_.OnOwnerKey(key)) return true;
+  if (GetKeyState(VK_MENU) < 0) {
+    if (control || shift || (key != VK_LEFT && key != VK_RIGHT) ||
+        host_.ActiveStatus() != PageStatus::kProblem) {
+      return false;
+    }
+    PostMessageW(hwnd_, WM_COMMAND,
+                 static_cast<WPARAM>(key == VK_LEFT ? Command::kBack : Command::kForward), 0);
+    return true;
+  }
   Command command;
   if (control && key == 'T') {
     command = shift ? Command::kReopenTab : Command::kNewTab;
@@ -560,6 +699,9 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   } else if (control && !shift && key >= '1' && key <= '8') {
     command =
         static_cast<Command>(static_cast<int>(Command::kSelectTab1) + static_cast<int>(key - '1'));
+  } else if (control && !shift && (key == '0' || key == VK_NUMPAD0) &&
+             host_.ActiveStatus() == PageStatus::kLive) {
+    command = Command::kZoomReset;
   } else if (control && !shift && key == '9') {
     command = Command::kSelectLastTab;
   } else if ((key == VK_F5 || (control && key == 'R')) &&
@@ -641,7 +783,7 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
       point, [this, id, url = tab->url](std::optional<int> chosen) {
         if (chosen == kNewTab) callbacks_.on_command(Command::kNewTab);
         if (chosen == kCopy) CopyText(hwnd_, url);
-        if (chosen == kClose) model_.Close(id);
+        if (chosen == kClose) host_.Close(id);
         if ((chosen != kCloseOthers && chosen != kCloseBelow) || !model_.IsHere(id)) return;
         std::vector<TabId> closing;
         bool after = false;
@@ -654,7 +796,7 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
         }
         // First, so that none of those that go comes in front on the way.
         if (std::ranges::find(closing, model_.active_id()) != closing.end()) model_.Select(id);
-        for (const TabId other : closing) model_.Close(other);
+        for (const TabId other : closing) host_.Close(other);
       });
 }
 
@@ -766,6 +908,10 @@ void MainWindow::OnMouseMove(POINT point) {
   if (field_.visible() && suggestions_.OnMouseMove(point)) InvalidateSuggestions();
   SetHover(over ? SidebarHit{} : sidebar_.HitTest(point));
   if (panel_visible()) panel_.OnMouseMove(point);
+  if (host_.ActiveStatus() == PageStatus::kProblem && problem_.SetHover(point)) {
+    const RECT page = PageRect();
+    InvalidateRect(hwnd_, &page, FALSE);
+  }
   if (!tracking_mouse_) {
     TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
     tracking_mouse_ = TrackMouseEvent(&track) != FALSE;
@@ -798,8 +944,14 @@ void MainWindow::OnClick(POINT point, bool middle) {
     panel_.OnClick(point);
     return;
   }
+  if (!middle && host_.ActiveStatus() == PageStatus::kProblem) {
+    if (const auto button = problem_.HitTest(point); button != ProblemView::Button::kNone) {
+      ClickProblem(button);
+      return;
+    }
+  }
   if (middle) {
-    if (hit.tab != kNoTab) model_.Close(hit.tab);
+    if (hit.tab != kNoTab) host_.Close(hit.tab);
     if (hit.kind == Kind::kTile) {
       callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks()[hit.tile].url), true);
     }
@@ -819,7 +971,7 @@ void MainWindow::OnClick(POINT point, bool middle) {
       SetCapture(hwnd_);
       break;
     case Kind::kTabClose:
-      model_.Close(hit.tab);
+      host_.Close(hit.tab);
       break;
     case Kind::kBack:
       callbacks_.on_command(Command::kBack);
@@ -857,7 +1009,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
 }
 
 void MainWindow::OnFocus() {
-  if (field_.visible()) {
+  if (dialog_.visible() && dialog_.urgent() && !field_.visible()) {
+    dialog_.Focus();
+  } else if (field_.visible()) {
     field_.Focus();
   } else {
     host_.FocusPage();
@@ -878,6 +1032,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
 void MainWindow::OnThemeChanged() {
   popover_.Hide();
   menu_.Hide();
+  link_.Hide();
   HideFind();
   theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
@@ -893,15 +1048,23 @@ void MainWindow::OnThemeChanged() {
 void MainWindow::OnSize(WPARAM kind) {
   menu_.Hide();
   popover_.Hide();
+  link_.Hide();
   host_.SetWindowVisible(kind != SIZE_MINIMIZED);
   if (kind != SIZE_MINIMIZED) Layout();
+  ShowQuestion();
 }
 
-void MainWindow::PaintPageArea(Painter& painter, const RECT& page) const {
+void MainWindow::PaintPageArea(Painter& painter, const RECT& page) {
   if (panel_visible()) {
     const auto radius = static_cast<float>(IsCard() ? Scale(metrics::kRadius, dpi_) : 0);
     painter.FillRound(page, radius, Color(theme_.solid));
     panel_.Paint(painter, theme_);
+    return;
+  }
+  if (host_.ActiveStatus() == PageStatus::kProblem) {
+    const auto radius = static_cast<float>(IsCard() ? Scale(metrics::kRadius, dpi_) : 0);
+    painter.FillRound(page, radius, Color(theme_.solid));
+    problem_.Paint(painter, theme_);
     return;
   }
   const wchar_t* message = nullptr;
@@ -1045,13 +1208,27 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_MOVE:
       menu_.Hide();
+      link_.Hide();
       find_.MoveTo(FindCorner(), dpi_);
+      dialog_.MoveTo(PageOnScreen(), dpi_);
       popover_.Hide();
       host_.NotifyMoved();
       return 0;
     case WM_SETFOCUS:
       OnFocus();
       return 0;
+    case WM_ACTIVATE:
+      if (LOWORD(wparam) == WA_INACTIVE) {
+        link_.Hide();
+        menu_.OnOwnerInactive(reinterpret_cast<HWND>(lparam));
+      }
+      break;
+    case kRemoveNotice:
+      notices_.Remove(static_cast<uint32_t>(wparam));
+      return 0;
+    case WM_SYSKEYDOWN:
+      if (HandleKey(static_cast<UINT>(wparam), (HIWORD(lparam) & KF_REPEAT) != 0)) return 0;
+      break;
     case WM_COMMAND:
       if (dispatching_ && InSendMessage()) {
         PostMessageW(hwnd_, message, wparam, lparam);
@@ -1061,6 +1238,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_KEYDOWN:
       if (HandleKey(static_cast<UINT>(wparam), (HIWORD(lparam) & KF_REPEAT) != 0)) return 0;
+      if (wparam == VK_RETURN && host_.ActiveStatus() == PageStatus::kProblem) {
+        if ((lparam & (1 << 30)) == 0) ClickProblem(ProblemView::Button::kMain);
+        return 0;
+      }
       if (panel_visible()) {
         // Held down, Enter would also confirm what it asked.
         const bool again = (lparam & (1 << 30)) != 0;

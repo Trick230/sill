@@ -35,8 +35,8 @@ there is no second copy of Chromium to download, patch or keep in memory.
   answer to a form stay alive.
 - **Ads and trackers are blocked inside the engine.** EasyList, EasyPrivacy, the uBlock Origin lists and
   Peter Lowe's list become rules the engine matches itself: no request passes through Sill and no extension process runs.
-- **One look.** Menus, the find bar, downloads, bookmarks, history and settings are drawn by Sill, and the
-  developer tools open beside the page.
+- **One look.** Menus, dialogs, permissions, errors, the find bar, downloads, bookmarks, history and settings
+  are drawn by Sill, and the developer tools open beside the page.
 - **Self-contained build.** Every tool and library is pinned by hash inside the project folder.
 
 ## Benchmarks
@@ -123,7 +123,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
 - Windows 11 x64 only.
 - Elements are not hidden in frames of other sites, and filters the engine cannot express exactly are skipped.
-- Some things are still drawn by the engine, such as dialogs, permissions and lists in forms.
+- Some things are still drawn by the engine, such as lists and calendars in forms.
 - A discarded page loses its back and forward history.
 - Push notifications and the Web Payment API are not available in WebView2.
 - The interface is not exposed to screen readers yet.

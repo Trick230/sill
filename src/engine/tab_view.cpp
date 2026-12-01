@@ -85,6 +85,69 @@ std::string PngIn(std::wstring_view json) {
 constexpr int kInspectItem = -1;
 constexpr int kSubmenuItem = -2;
 
+// Keys that the engine may do something with. The others open windows of its own.
+bool IsEngineKey(UINT key) {
+  const bool control = GetKeyState(VK_CONTROL) < 0;
+  const bool shift = GetKeyState(VK_SHIFT) < 0;
+  switch (key) {
+    case VK_F5:
+    case VK_ESCAPE:
+    case VK_BROWSER_BACK:
+    case VK_BROWSER_FORWARD:
+    case VK_BROWSER_REFRESH:
+    case VK_BROWSER_STOP:
+      return true;
+    case VK_LEFT:
+    case VK_RIGHT:
+      return !control;  // with Alt, back and forward
+    case 'R':
+    case VK_OEM_PLUS:
+    case VK_OEM_MINUS:
+    case VK_ADD:
+    case VK_SUBTRACT:
+      return control;
+    case 'P':
+    case 'S':
+      return control && !shift;  // after the page, that may have a use for them
+    default:
+      return false;
+  }
+}
+
+LoadError ErrorOf(COREWEBVIEW2_WEB_ERROR_STATUS status) {
+  switch (status) {
+    case COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED:
+      return LoadError::kNoConnection;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED:
+      return LoadError::kNameNotFound;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE:
+      return LoadError::kUnreachable;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT:
+      return LoadError::kTimeout;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET:
+      return LoadError::kReset;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE:
+      return LoadError::kBadAnswer;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED:
+      return LoadError::kRedirects;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_VALID_AUTHENTICATION_CREDENTIALS_REQUIRED:
+    case COREWEBVIEW2_WEB_ERROR_STATUS_VALID_PROXY_AUTHENTICATION_REQUIRED:
+      return LoadError::kSignIn;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT:
+      return LoadError::kCertificateName;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED:
+      return LoadError::kCertificateDate;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED:
+      return LoadError::kCertificateRevoked;
+    case COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID:
+      return LoadError::kCertificateOther;
+    default:
+      return LoadError::kOther;
+  }
+}
+
 // What the engine would show in a menu.
 std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection) {
   std::vector<MenuItem> out;
@@ -110,10 +173,10 @@ std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection
       item->get_IsEnabled(&enabled);
       item->get_IsChecked(&checked);
       item->get_CommandId(&id);
+      const std::wstring_view command = name.c_str();
       row.id = id > 0 ? id : kSubmenuItem;
-      row.text = std::wstring_view(name.c_str()) == L"openLinkInNewWindow"
-                     ? std::wstring(L"Open link in new tab")
-                     : PlainLabel(label.c_str());
+      row.text = command == L"openLinkInNewWindow" ? std::wstring(L"Open link in new tab")
+                                                   : PlainLabel(label.c_str());
       row.keys = keys.c_str();
       row.enabled = enabled != FALSE;
       row.checked = checked != FALSE;
@@ -160,9 +223,27 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   SubscribeMenu();
   SubscribeIcon();
   SubscribeSound();
+  SubscribeProblems();
+  SubscribeSigns();
+  Prompts::Callbacks prompts;
+  prompts.ask = [this](Question question, QuestionDone done) {
+    delegate_->OnViewAsk(id_, std::move(question), std::move(done));
+  };
+  prompts.permission_given = [this](COREWEBVIEW2_PERMISSION_KIND kind, bool allowed) {
+    if (allowed && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
+                    kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA)) {
+      capture_granted_ = true;
+    }
+    delegate_->OnViewPermission(id_);
+  };
+  prompts.open_outside = [this](const std::wstring& uri) { delegate_->OnViewOutside(uri); };
+  prompts_ = std::make_unique<Prompts>(view_, std::move(prompts));
 }
 
-TabView::~TabView() { controller_->Close(); }
+TabView::~TabView() {
+  prompts_.reset();
+  controller_->Close();
+}
 
 void TabView::SetCanvasColor(COLORREF color) {
   if (canvas_color_ == color) return;
@@ -205,6 +286,14 @@ void TabView::ConfigureSettings() {
   settings->put_AreHostObjectsAllowed(FALSE);
   settings->put_IsWebMessageEnabled(FALSE);
   settings->put_AreDevToolsEnabled(FALSE);  // Sill has them beside the page
+  settings->put_IsStatusBarEnabled(FALSE);
+  settings->put_IsBuiltInErrorPageEnabled(FALSE);  // Those that Sill has itself.
+  if (const auto settings7 = SILL_AS(settings, ICoreWebView2Settings7)) {
+    settings7->put_HiddenPdfToolbarItems(
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS |
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN |
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS);
+  }
 }
 
 void TabView::Subscribe() {
@@ -220,7 +309,15 @@ void TabView::Subscribe() {
             args->get_VirtualKey(&key);
             COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
             args->get_PhysicalKeyStatus(&status);
-            if (delegate_->OnViewKey(key, status.WasKeyDown != FALSE)) args->put_Handled(TRUE);
+            if (delegate_->OnViewKey(key, status.WasKeyDown != FALSE)) {
+              args->put_Handled(TRUE);
+              return;
+            }
+            const auto shared = ComPtr<ICoreWebView2AcceleratorKeyPressedEventArgs>::Share(args);
+            if (const auto args2 = SILL_AS(shared, ICoreWebView2AcceleratorKeyPressedEventArgs2);
+                args2 && !IsEngineKey(key)) {
+              args2->put_IsBrowserAcceleratorKeyEnabled(FALSE);
+            }
           })
           .get(),
       &token);
@@ -294,15 +391,16 @@ void TabView::SubscribePage() {
                       CoString url;
                       BOOL redirected = FALSE;
                       args->get_IsRedirected(&redirected);  // two sites could send it in circles
-                      if (!body && !redirected && SUCCEEDED(args->get_Uri(url.Out()))) {
+                      args->get_Uri(url.Out());
+                      if (!body && !redirected && *url.c_str()) {
                         if (delegate_->OnViewNavigating(id_, url.c_str())) {
                           args->put_Cancel(TRUE);
                           return;
                         }
                       }
-                      if (url.c_str()[0] != L'\0' || SUCCEEDED(args->get_Uri(url.Out()))) {
-                        SetPageScript(delegate_->OnViewScript(url.c_str()));
-                      }
+                      SetPageScript(delegate_->OnViewScript(url.c_str()));
+                      loading_uri_ = url.c_str();
+                      bad_certificate_.clear();
                       has_request_body_ = body != FALSE;
                       capture_granted_ = false;
                       delegate_->OnViewLoading(id_);
@@ -312,11 +410,19 @@ void TabView::SubscribePage() {
   // The theme colour avoids a flash while the engine starts. Pages expect a white canvas.
   view_->add_ContentLoading(
       SILL_CALLBACK(ContentLoadingEventHandler,
-                    [this](ICoreWebView2* sender, ICoreWebView2ContentLoadingEventArgs*) {
-                      SetCanvasColor(RGB(255, 255, 255));
+                    [this](ICoreWebView2* sender, ICoreWebView2ContentLoadingEventArgs* args) {
+                      BOOL error = FALSE;
+                      args->get_IsErrorPage(&error);
+                      error_page_ = error != FALSE;
+                      args->get_NavigationId(&shown_navigation_);
+                      prompts_->OnNewDocument();
+                      if (!error_page_) {
+                        SetCanvasColor(RGB(255, 255, 255));
+                        delegate_->OnViewProblem(id_, std::nullopt);
+                      }
                       CoString url;
                       if (SUCCEEDED(sender->get_Source(url.Out()))) {
-                        delegate_->OnViewContent(id_, url.c_str());
+                        delegate_->OnViewContent(id_, url.c_str(), error_page_);
                       }
                     })
           .get(),
@@ -324,9 +430,7 @@ void TabView::SubscribePage() {
   view_->add_NavigationCompleted(
       SILL_CALLBACK(NavigationCompletedEventHandler,
                     [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
-                      BOOL ok = FALSE;
-                      args->get_IsSuccess(&ok);
-                      delegate_->OnViewLoaded(id_, ok != FALSE);
+                      OnLoaded(args);
                     })
           .get(),
       &token);
@@ -335,18 +439,118 @@ void TabView::SubscribePage() {
                     [this](ICoreWebView2*, IUnknown*) { delegate_->OnViewHistory(id_); })
           .get(),
       &token);
-  view_->add_PermissionRequested(
-      SILL_CALLBACK(PermissionRequestedEventHandler,
-                    [this](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
-                      COREWEBVIEW2_PERMISSION_KIND kind{};
-                      args->get_PermissionKind(&kind);
-                      if (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
-                          kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA) {
-                        capture_granted_ = true;
+}
+
+void TabView::OnLoaded(ICoreWebView2NavigationCompletedEventArgs* args) {
+  BOOL ok = FALSE;
+  COREWEBVIEW2_WEB_ERROR_STATUS status{};
+  args->get_IsSuccess(&ok);
+  args->get_WebErrorStatus(&status);
+  int http = 0;
+  const auto shared = ComPtr<ICoreWebView2NavigationCompletedEventArgs>::Share(args);
+  if (const auto args2 = SILL_AS(shared, ICoreWebView2NavigationCompletedEventArgs2)) {
+    args2->get_HttpStatusCode(&http);
+  }
+  if (ok) {
+    delegate_->OnViewProblem(id_, std::nullopt);
+  } else if (UINT64 navigation = 0; error_page_ && SUCCEEDED(args->get_NavigationId(&navigation)) &&
+                                    navigation == shown_navigation_) {
+    LoadError error = ErrorOf(bad_certificate_.empty() ? status : certificate_status_);
+    if (http == 404 || http == 410) error = LoadError::kMissing;
+    if (http == 401) error = LoadError::kSignIn;
+    if (http >= 500) error = LoadError::kServer;
+    delegate_->OnViewProblem(id_, DescribeProblem(error, DisplayHost(loading_uri_)));
+  }
+  delegate_->OnViewLoaded(id_, ok != FALSE);
+}
+
+void TabView::SubscribeProblems() {
+  const auto view14 = SILL_AS(view_, ICoreWebView2_14);
+  if (!view14) return;
+  EventRegistrationToken token;
+  view14->add_ServerCertificateErrorDetected(
+      SILL_CALLBACK(
+          ServerCertificateErrorDetectedEventHandler,
+          [this](ICoreWebView2*, ICoreWebView2ServerCertificateErrorDetectedEventArgs* args) {
+            CoString uri;
+            CoString pem;
+            ComPtr<ICoreWebView2Certificate> certificate;
+            COREWEBVIEW2_WEB_ERROR_STATUS status{};
+            args->get_RequestUri(uri.Out());
+            args->get_ErrorStatus(&status);
+            if (SUCCEEDED(args->get_ServerCertificate(certificate.Out())) && certificate) {
+              certificate->ToPemEncoding(pem.Out());
+            }
+            const std::wstring host = Host(uri.c_str());
+            if (*pem.c_str() && delegate_->OnViewCertificate(host, pem.c_str())) {
+              args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW);
+              return;
+            }
+            // Cancelled, there would be no page to stand in the place of.
+            args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_DEFAULT);
+            if (host == Host(loading_uri_)) {
+              bad_certificate_ = pem.c_str();
+              bad_certificate_host_ = host;
+              certificate_status_ = status;
+            }
+          })
+          .get(),
+      &token);
+}
+
+void TabView::SubscribeSigns() {
+  EventRegistrationToken token;
+  if (const auto view12 = SILL_AS(view_, ICoreWebView2_12)) {
+    view12->add_StatusBarTextChanged(
+        SILL_CALLBACK(StatusBarTextChangedEventHandler,
+                      [this](ICoreWebView2*, IUnknown*) {
+                        CoString text;
+                        const auto view = SILL_AS(view_, ICoreWebView2_12);
+                        if (view && SUCCEEDED(view->get_StatusBarText(text.Out()))) {
+                          delegate_->OnViewStatus(id_, text.c_str());
+                        }
+                      })
+            .get(),
+        &token);
+  }
+  controller_->add_ZoomFactorChanged(
+      SILL_CALLBACK(ZoomFactorChangedEventHandler,
+                    [this](ICoreWebView2Controller* sender, IUnknown*) {
+                      double factor = 1;
+                      if (FAILED(sender->get_ZoomFactor(&factor)) ||
+                          std::abs(factor - zoom_) < 0.005) {
+                        return;
                       }
+                      zoom_ = factor;
+                      delegate_->OnViewZoom(id_, factor);
                     })
           .get(),
       &token);
+  if (const auto view24 = SILL_AS(view_, ICoreWebView2_24)) {
+    view24->add_NotificationReceived(
+        SILL_CALLBACK(NotificationReceivedEventHandler,
+                      [this](ICoreWebView2*, ICoreWebView2NotificationReceivedEventArgs* args) {
+                        ComPtr<ICoreWebView2Notification> notice;
+                        if (FAILED(args->get_Notification(notice.Out())) || !notice) return;
+                        args->put_Handled(TRUE);
+                        CoString origin;
+                        args->get_SenderOrigin(origin.Out());
+                        delegate_->OnViewNotice(id_, std::move(notice), origin.c_str());
+                      })
+            .get(),
+        &token);
+  }
+}
+
+void TabView::SetZoom(double factor) {
+  if (std::abs(factor - zoom_) < 0.005) return;
+  zoom_ = factor;
+  controller_->put_ZoomFactor(factor);
+}
+
+void TabView::AskToClose() {
+  Resume();
+  view_->CallDevToolsProtocolMethod(L"Page.close", L"{}", nullptr);
 }
 
 void TabView::SubscribeDownloads() {
@@ -515,6 +719,11 @@ void TabView::SubscribeIcon() {
                     })
           .get(),
       &token);
+}
+
+std::wstring TabView::SourceSite() const {
+  CoString source;
+  return SUCCEEDED(view_->get_Source(source.Out())) ? Host(source.c_str()) : std::wstring();
 }
 
 std::wstring TabView::SourceHost() const {
