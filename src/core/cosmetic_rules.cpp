@@ -6,6 +6,7 @@
 
 #include "core/filter_rules.h"
 #include "core/host_index.h"
+#include "core/procedural.h"
 
 namespace sill {
 namespace {
@@ -133,15 +134,28 @@ bool IsPlainSelector(std::string_view selector) {
          IsBalanced(selector);
 }
 
-// Position of the "##" or "#@#" of an element hiding filter, or npos.
+// The length of the marker of an element hiding filter: "##", "#@#", or "#?#" and "#@?#" of those
+// that need a script. 0 for none.
+size_t MarkerLength(std::string_view rest) {
+  for (const std::string_view marker : {"##", "#@#", "#?#", "#@?#"}) {
+    if (rest.starts_with(marker)) return marker.size();
+  }
+  return 0;
+}
+
+// Position of the marker of an element hiding filter, or npos.
 size_t FindMarker(std::string_view line) {
   for (size_t i = line.find('#'); i != std::string_view::npos; i = line.find('#', i + 1)) {
     const std::string_view rest = line.substr(i);
-    if (rest.starts_with("##") || rest.starts_with("#@#")) return i;
-    if (rest.starts_with("#?#") || rest.starts_with("#$#") || rest.starts_with("#@")) break;
+    if (MarkerLength(rest) != 0) return i;
+    if (rest.starts_with("#$#") || rest.starts_with("#@")) break;
   }
   return std::string_view::npos;
 }
+
+// What a stored selector starts with: a style rule, or a filter for the script.
+constexpr char kStyleMark = '$';
+constexpr char kProcedureMark = '?';
 
 // The host of "@@||host^$generichide", which may be followed by a path. Empty when it is not one.
 std::string_view GenericHideHost(std::string_view line) {
@@ -198,12 +212,23 @@ void CosmeticRules::AddList(std::string_view text) {
 void CosmeticRules::AddFilter(std::string_view line, size_t marker) {
   std::string_view hosts = line.substr(0, marker);
   const bool exception = line[marker + 1] == '@';
-  const std::string_view selector = line.substr(marker + (exception ? 3 : 2));
+  const std::string_view selector = line.substr(marker + MarkerLength(line.substr(marker)));
+  std::string hide(selector);
   if (!IsPlainSelector(selector)) {
-    ++skipped_;
-    return;
+    // Only for the sites they name, as they cost a script.
+    if (hosts.empty()) {
+      ++skipped_;
+      return;
+    }
+    if (StyleRule(selector, IsPlainSelector)) {
+      hide.insert(hide.begin(), kStyleMark);
+    } else if (ParseProcedure(selector, IsPlainSelector)) {
+      hide.insert(hide.begin(), kProcedureMark);
+    } else {
+      ++skipped_;
+      return;
+    }
   }
-  const std::string hide(selector);
   const std::string leave = '-' + hide;
   if (hosts.empty()) {
     if (TestsClassBefore(selector) || !IsIndexed(selector)) {
@@ -268,7 +293,10 @@ std::string CosmeticRules::GenericExceptions() const {
   return out;
 }
 
-std::string SiteCss(std::string_view index, std::string_view host) {
+namespace {
+
+// The stored selectors of a host and of its parent domains, without those it leaves alone.
+std::set<std::string_view> SiteSelectors(std::string_view index, std::string_view host) {
   std::set<std::string_view> hide;
   std::set<std::string_view> leave;
   ForEachHostKey(host, [&](std::string_view key) {
@@ -282,11 +310,33 @@ std::string SiteCss(std::string_view index, std::string_view host) {
       }
     }
   });
+  std::erase_if(hide, [&leave](std::string_view selector) { return leave.contains(selector); });
+  return hide;
+}
+
+}  // namespace
+
+std::string SiteCss(std::string_view index, std::string_view host) {
   std::string out;
-  for (const std::string_view selector : hide) {
-    if (leave.contains(selector)) continue;
+  for (const std::string_view selector : SiteSelectors(index, host)) {
+    if (selector.starts_with(kProcedureMark)) continue;
+    if (selector.starts_with(kStyleMark)) {
+      out += StyleRule(selector.substr(1), IsPlainSelector).value_or("");
+      continue;
+    }
     out += selector;
     out += kHide;
+  }
+  return out;
+}
+
+std::vector<Procedure> SiteProcedures(std::string_view index, std::string_view host) {
+  std::vector<Procedure> out;
+  for (const std::string_view selector : SiteSelectors(index, host)) {
+    if (!selector.starts_with(kProcedureMark)) continue;
+    if (auto procedure = ParseProcedure(selector.substr(1), IsPlainSelector)) {
+      out.push_back(std::move(*procedure));
+    }
   }
   return out;
 }

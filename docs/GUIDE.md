@@ -168,7 +168,9 @@ earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
 covers the subdomains too. Elements are hidden with style sheets: the filters for every site through the extension, on the page itself
-and not in its frames, and those for one site by Sill. The script filters of eleven kinds run in the
+and not in its frames, and those for one site by Sill. Filters for one site that CSS cannot express (`:has-text`,
+`:upward`, `:matches-css`, `:matches-attr`, `:matches-path`, `:min-text-length`, `:xpath`, `:remove`) are applied by a
+small script on that site only, again when the page changes; `:style` becomes CSS. The script filters of eleven kinds run in the
 pages of the sites they name, from code of Sill: the lists only give names and patterns. Other script filters
 and those the engine cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
 lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not

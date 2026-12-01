@@ -6,10 +6,13 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "core/procedural.h"
 
 namespace sill {
 
-// Plain CSS selectors only. Filters that need a script are skipped.
+// Plain CSS selectors for every site; those that need a script only for the sites they name.
 class CosmeticRules {
  public:
   void AddList(std::string_view text);
@@ -41,6 +44,9 @@ std::string_view FindHost(std::string_view index, std::string_view host);
 
 // The sheet for a host: its filters and those of its parent domains. Empty when there are none.
 std::string SiteCss(std::string_view index, std::string_view host);
+
+// The filters for a host that need the script of ProceduralScript.
+std::vector<Procedure> SiteProcedures(std::string_view index, std::string_view host);
 
 // A script that adds the sheet to the page.
 std::string StyleScript(std::string_view css);

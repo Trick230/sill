@@ -1,5 +1,7 @@
 #include "core/cosmetic_rules.h"
 
+#include <algorithm>
+
 #include "test.h"
 
 using namespace sill;
@@ -57,7 +59,7 @@ TEST(CosmeticEveryHostIsFound) {
 TEST(CosmeticSkipsWhatIsNotPlainCss) {
   const CosmeticRules rules = Rules(
       "##.a{color:red}\n##.a:has-text(x)\n##+js(set, a, 1)\n##^script\n##.a[style*=\"url(x\"]\n"
-      "a.example#?#.x\na.example#$#.x\n");
+      "a.example#$#.x\n");
   CHECK(rules.GenericCss().empty());
   CHECK(rules.SiteIndex().empty());
 }
@@ -99,4 +101,71 @@ TEST(CosmeticGenericIsIndexed) {
 TEST(CosmeticSitesOfEveryEnding) {
   CHECK(!Site("site.*##.ad\n", "www.site.example").empty());
   CHECK(Site("site.*##.ad\nsite.example#@#.ad\n", "site.example").empty());
+}
+
+TEST(CosmeticProceduresAreKeptForTheirSites) {
+  const std::string index =
+      Rules("a.example##div.ad:has-text(/sponsored/i):upward(2)\n##div:has-text(x)\n"
+            "b.example#?#div:-abp-contains(Ad)\n")
+          .SiteIndex();
+  const std::vector<Procedure> found = SiteProcedures(index, "www.a.example");
+  CHECK(found.size() == 1);
+  CHECK(found[0].css == "div.ad");
+  CHECK(found[0].steps.size() == 2);
+  CHECK(found[0].steps[0].first == "text" && found[0].steps[0].second == "/sponsored/i");
+  CHECK(found[0].steps[1].first == "up" && found[0].steps[1].second == "2");
+  CHECK(found[0].action == Procedure::Action::kHide);
+  CHECK(SiteCss(index, "a.example").empty());
+  CHECK(SiteProcedures(index, "b.example").size() == 1);
+  CHECK(SiteProcedures(index, "c.example").empty());
+  CHECK(Rules("##div:has-text(x)\n").SiteIndex().empty());
+}
+
+TEST(CosmeticProcedureExceptions) {
+  const std::string index =
+      Rules("a.example##div:has-text(x)\nb.a.example#@#div:has-text(x)\n").SiteIndex();
+  CHECK(SiteProcedures(index, "a.example").size() == 1);
+  CHECK(SiteProcedures(index, "b.a.example").empty());
+}
+
+TEST(CosmeticStylesAreCss) {
+  CHECK(Site("a.example##.x:style(height: 0 !important; color:red)\n", "a.example") ==
+        ".x{height:0!important;color:red!important;}\n");
+  CHECK(Site("a.example##.x:style(background:url(x))\n", "a.example").empty());
+  CHECK(Site("a.example##.x:style(color:red}body{color:red)\n", "a.example").empty());
+  CHECK(Site("a.example##.x:style()\n", "a.example").empty());
+  CHECK(Site("a.example##body:style(color: [)\n", "a.example").empty());
+  CHECK(Site("a.example##body:style(width: calc(1px)\n", "a.example").empty());
+}
+
+TEST(ProceduresTakeOnlyWhatIsKnown) {
+  const auto plain = [](std::string_view s) { return !s.empty() && s.find(':') == s.npos; };
+  CHECK(ParseProcedure(":xpath(//div[@id=\"a\"])", plain).has_value());
+  CHECK(ParseProcedure(".a:remove()", plain)->action == Procedure::Action::kRemove);
+  CHECK(ParseProcedure(".a:upward(.box)", plain)->steps[0].second == ".box");
+  CHECK(!ParseProcedure(".a:upward(0)", plain));
+  CHECK(!ParseProcedure(".a:has-text()", plain));
+  CHECK(!ParseProcedure(".a:remove():has-text(x)", plain));  // nothing after an action
+  CHECK(!ParseProcedure(".a:has-text(x) .b", plain));
+  CHECK(!ParseProcedure(":has-text(x)", plain));  // looks at every element
+  CHECK(!ParseProcedure(".a:has-text(x", plain));
+  CHECK(!ParseProcedure(".a:others()", plain));
+  CHECK(!ParseProcedure(".a", plain));
+  CHECK(ParseProcedure(".a :has-text(x)", plain)->css == ".a *");
+  CHECK(ParseProcedure(".a:has-text(\\(Ad\\))", plain)->steps[0].second == "(Ad)");
+  CHECK(ParseProcedure(".a:min-text-length(10000)", plain).has_value());
+  const auto path = ParseProcedure(":matches-path(/foo) .ad", plain);
+  CHECK(path && path->css == ".ad" && path->steps[0].first == "path");
+}
+
+TEST(ProceduralScriptQuotesItsData) {
+  Procedure procedure;
+  procedure.css = "a[title=\"x\"]";
+  procedure.steps.emplace_back("text", R"(\d"</script>)");
+  const std::string script = ProceduralScript({procedure});
+  CHECK(script.find(R"(["a[title=\"x\"]",[["text","\\d\"</script>"]],"hide",""])") !=
+        std::string::npos);
+  CHECK(std::ranges::count(script, '{') == std::ranges::count(script, '}'));
+  CHECK(std::ranges::count(script, '(') == std::ranges::count(script, ')'));
+  CHECK(ProceduralScript({}).empty());
 }

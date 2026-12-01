@@ -15,6 +15,7 @@ add_library(sill_core STATIC
   core/page_problem.cpp
   core/passwords.cpp
   core/pick.cpp
+  core/procedural.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
   core/settings.cpp

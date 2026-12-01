@@ -480,8 +480,11 @@ std::wstring Blocker::PageScript(std::wstring_view host) const {
 std::wstring Blocker::HideScript(std::wstring_view host) const {
   if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
   const MappedFile index(config_.dir + kSiteIndexFile);
-  const std::string css = SiteCss(index.view(), SiteOf(host));
-  return css.empty() ? std::wstring() : FromUtf8(StyleScript(css));
+  const std::string site = SiteOf(host);
+  const std::string css = SiteCss(index.view(), site);
+  std::string script = css.empty() ? std::string() : StyleScript(css) + ';';
+  script += ProceduralScript(SiteProcedures(index.view(), site));
+  return FromUtf8(script);
 }
 
 bool Blocker::IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const {

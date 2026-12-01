@@ -25,7 +25,7 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 ## Order
 1. With the user: a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello
 2. More than one window
-3. Blocking: frames, procedural hiding and stand-ins
+3. Blocking: frames and stand-ins
 4. Measurements, then a profile-guided build
 5. Updates
 
@@ -56,7 +56,6 @@ The eleven kinds of script filters cover 78% of those in the lists; twenty kinds
 | Priority | Left |
 | --- | --- |
 | High | Hiding elements in frames of other sites |
-| High | Procedural hiding, such as `:has-text` and `:upward` |
 | High | Replacing text in scripts, and the kinds that only trusted lists may use |
 | High | Stand-ins for google-ima and fingerprint2 |
 | Medium | Regular expressions: one that is not valid makes the engine refuse every rule |
