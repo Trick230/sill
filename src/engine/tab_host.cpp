@@ -21,8 +21,9 @@ constexpr uint64_t kProbeTimeoutMs = 10'000;
 constexpr UINT kWarmMs = 30'000;       // an engine warmed for nothing goes away after this
 constexpr UINT kVisitDelayMs = 1'000;  // a page has its title by then, or was only passed through
 constexpr uint64_t kTimerSlackMs = 500;
-constexpr int kToolsGap = 8;    // pixels
-constexpr UINT kCloseMs = 600;  // that a page has to answer whether it may be closed
+constexpr int kToolsGap = 8;      // pixels
+constexpr UINT kCloseMs = 600;    // that a page has to answer whether it may be closed
+constexpr UINT kUnsavedMs = 500;  // that pages have to answer before the window is closed
 constexpr UINT kZoomSaveMs = 1'000;
 constexpr size_t kMaxQuestions = 20;
 
@@ -178,8 +179,13 @@ void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
       return;
     }
     const RECT page = PageBounds();
+    if (TabView* view = ViewOf(id)) view->pickers().KeepKeys(true);
     delegate_->OnHostMenu(std::move(items), {page.left + point.x, page.top + point.y},
-                          std::move(done));
+                          [this, alive, id, done = std::move(done)](std::optional<int> chosen) {
+                            TabView* view = alive.expired() ? nullptr : ViewOf(id);
+                            if (view) view->pickers().KeepKeys(false);
+                            done(chosen);
+                          });
   });
 }
 
@@ -264,7 +270,7 @@ void TabHost::OpenDevTools(TabId id, std::optional<POINT> inspect) {
 
 void TabHost::CloseDevTools() {
   if (tools_tab_ == kNoTab) return;
-  tools_tab_ = kNoTab;
+  const TabId inspected = std::exchange(tools_tab_, kNoTab);
   tools_turn_.reset();
   // Out of here before they go: closing them moves the focus, which calls back.
   std::unique_ptr<DevTools> closing = std::move(tools_);
@@ -272,6 +278,7 @@ void TabHost::CloseDevTools() {
   LayoutTools();
   closing.reset();  // before the window they are in
   if (window) DestroyWindow(window);
+  if (TabView* view = ViewOf(inspected)) view->pickers().Install();  // they turned the protocol off
 }
 
 void TabHost::LayoutTools() {
@@ -418,8 +425,8 @@ void TabHost::OnViewAsk(TabId id, Question question, QuestionDone done) {
       });
       if (same != questions.end()) {
         same->done = [first = std::move(same->done),
-                      second = std::move(done)](const std::optional<Answer>& answer) {
-          second(answer);
+                      second = std::move(done)](std::optional<Answer> answer) {
+          second(std::move(answer));
           first(std::nullopt);
         };
         return;
@@ -486,6 +493,88 @@ bool TabHost::IsBusy(TabId id) const {
   return it != pages_.end() && it->second.view && tab &&
          (id == tools_tab_ || !it->second.questions.empty() || MayCapture(*tab) ||
           it->second.view->IsBusy());
+}
+
+void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
+  // Not inside the engine's own call.
+  ui_thread_.Post(
+      [this, alive = std::weak_ptr<int>(alive_), id, context, request = std::move(request)] {
+        if (alive.expired() || !delegate_) return;
+        TabView* view = ViewOf(id);
+        if (!view) return;
+        const RECT page = PageBounds();
+        const LONG left = page.left + request.x;
+        const LONG top = page.top + request.y;
+        // Only what is seen of it: a page may not cover what is around.
+        const RECT whole{left, top, left + request.width, top + request.height};
+        RECT seen{};
+        if (id != model_.active_id() || !view->visible() || !IntersectRect(&seen, &whole, &page)) {
+          view->pickers().Closed(context, request.turn);
+          return;
+        }
+        delegate_->OnHostPickClosed();  // the one before
+        pick_tab_ = id;
+        pick_context_ = context;
+        pick_turn_ = request.turn;
+        delegate_->OnHostPick(request, seen);
+      });
+}
+
+void TabHost::OnViewPickClosed(TabId id) {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
+    if (!alive.expired() && delegate_ && id == model_.active_id()) delegate_->OnHostPickClosed();
+  });
+}
+
+void TabHost::OnViewHeldKey(TabId id, const std::wstring& key) {
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, key] {
+    if (!alive.expired() && delegate_ && id == model_.active_id()) delegate_->OnHostHeldKey(key);
+  });
+}
+
+void TabHost::Choose(std::optional<int> index) {
+  TabView* view = ViewOf(std::exchange(pick_tab_, kNoTab));
+  if (!view) return;
+  if (index) {
+    view->pickers().Choose(pick_context_, pick_turn_, *index);
+  } else {
+    view->pickers().Closed(pick_context_, pick_turn_);
+  }
+}
+
+void TabHost::PutValue(const std::wstring& value, bool last) {
+  TabView* view = ViewOf(pick_tab_);
+  if (last) pick_tab_ = kNoTab;
+  if (view) view->pickers().Put(pick_context_, pick_turn_, value, last);
+}
+
+void TabHost::AskUnsaved(std::function<void(std::vector<TabId>)> answer) {
+  struct Waiting {
+    size_t left = 0;
+    std::vector<TabId> unsaved;
+    std::function<void(std::vector<TabId>)> answer;
+  };
+  const auto waiting = std::make_shared<Waiting>();
+  waiting->answer = std::move(answer);
+  waiting->left = 1;  // until all of them were asked
+  // Told once, from here or when a page does not answer.
+  const auto end = [alive = std::weak_ptr<int>(alive_), waiting] {
+    if (alive.expired() || !waiting->answer) return;
+    std::exchange(waiting->answer, nullptr)(std::move(waiting->unsaved));
+  };
+  for (const auto& [id, page] : pages_) {
+    if (!page.view || page.problem) continue;
+    ++waiting->left;
+    page.view->AskUnsaved([post = ui_thread_.Poster(), waiting, end, tab = id](bool unsaved) {
+      if (unsaved) waiting->unsaved.push_back(tab);
+      if (--waiting->left == 0) post(end);
+    });
+  }
+  if (--waiting->left == 0) {
+    end();
+  } else {
+    ui_thread_.PostDelayed(kUnsavedMs, end);
+  }
 }
 
 void TabHost::OnViewOutside(const std::wstring& uri) {

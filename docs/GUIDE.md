@@ -90,7 +90,7 @@ page, such as scripts turned off or a slow network, is undone when they close.
 ## What pages ask
 Questions of a page, such as a dialog, a permission or a sign-in, stand over it and go with its tab. Esc takes one back;
 a permission taken back that way is asked again another time. Closing a tab whose page has something unsaved asks
-first; a second Ctrl+W closes it anyway.
+first; a second Ctrl+W closes it anyway. So does closing the window.
 
 A page that cannot be opened is replaced by one that says why. When its certificate is not valid the user may go on,
 for that certificate and until Sill closes; the address then says that it is not safe.

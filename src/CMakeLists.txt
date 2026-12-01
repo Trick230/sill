@@ -2,6 +2,7 @@
 add_library(sill_core STATIC
   core/base64.cpp
   core/bookmarks.cpp
+  core/calendar.cpp
   core/cosmetic_rules.cpp
   core/discard_policy.cpp
   core/download_list.cpp
@@ -10,6 +11,7 @@ add_library(sill_core STATIC
   core/json_text.cpp
   core/motion.cpp
   core/page_problem.cpp
+  core/pick.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
   core/settings.cpp
@@ -38,6 +40,7 @@ add_library(sill_engine STATIC
   engine/downloads.cpp
   engine/environment.cpp
   engine/environment_options.cpp
+  engine/page_pickers.cpp
   engine/permissions.cpp
   engine/prompts.cpp
   engine/tab_host.cpp
@@ -60,7 +63,8 @@ add_library(sill_ui STATIC
   ui/sidebar.cpp
   ui/suggestion_list.cpp
   ui/theme.cpp
-  ui/tip.cpp)
+  ui/tip.cpp
+  ui/value_picker.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
   PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 shell32 user32 uuid windowscodecs)
 

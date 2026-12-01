@@ -30,6 +30,11 @@ class Menu {
   // At a point of the screen. `done` is called once, when it goes.
   void Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme& theme, bool motion,
             Done done);
+  // Under a control, which is on the screen: as wide as it, and from the row that is checked.
+  void ShowList(std::vector<MenuItem> items, const RECT& control, UINT dpi, const Theme& theme,
+                bool motion, Done done);
+  // A key that a page gave up, with the name pages have for it.
+  void OnPageKey(const std::wstring& key);
   void Hide() { Finish(std::nullopt); }
   // The focus stays where it was: the keys come from there. True when the key was for the menu.
   bool OnOwnerKey(UINT key);
@@ -44,10 +49,10 @@ class Menu {
   bool CreateAs(HWND owner, HINSTANCE instance, Menu* parent);
   Menu& Root() { return parent_ ? parent_->Root() : *this; }
   void Open(std::vector<MenuItem> items, const RECT& beside, bool is_child);
+  void ShowAt(int left, int top, int height);
   void Close();  // this one and what it opened
   void Finish(std::optional<int> chosen, bool focus_owner = true);
   // While it is open, a click elsewhere is noticed, also one in a page.
-  void WatchMouse(bool on) const;
   void OnMouseElsewhere(HRAWINPUT input);
   bool Contains(POINT point) const;  // of the screen; this one or what it opened
   void OpenChild(size_t index, bool by_key);
@@ -55,6 +60,9 @@ class Menu {
   void Step(int step);
   void Choose(size_t index);
   void SetHover(size_t index);
+  void Reveal(size_t index);
+  void Type(wchar_t c);
+  int FullHeight() const;
   void OnTimer(UINT_PTR timer);
   void Paint();
   void PaintRow(size_t index);
@@ -79,6 +87,12 @@ class Menu {
   UINT dpi_ = 96;
   int width_ = 0;
   size_t hover_ = kNone;
+  bool list_ = false;
+  int min_width_ = 0;
+  int room_ = 0;  // for its height, 0 for as much as it needs
+  int scroll_ = 0;
+  std::wstring typed_;  // to find a row
+  uint64_t typed_at_ = 0;
   bool visible_ = false;
   bool motion_ = false;
   bool tracking_ = false;

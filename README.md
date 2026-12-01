@@ -123,7 +123,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 
 - Windows 11 x64 only.
 - Elements are not hidden in frames of other sites, and filters the engine cannot express exactly are skipped.
-- Some things are still drawn by the engine, such as lists and calendars in forms.
+- Some things are still drawn by the engine, such as suggestions in forms.
 - A discarded page loses its back and forward history.
 - Push notifications and the Web Payment API are not available in WebView2.
 - The interface is not exposed to screen readers yet.

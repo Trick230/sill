@@ -47,6 +47,10 @@ of each page in a queue, and `Dialog` shows the first of the active tab. Each is
 page goes. The menus take no focus: while one is open the raw input of the mouse tells of a click elsewhere, as the
 window of a page belongs to another process.
 
+`PagePickers` runs a script in a world of its own in each frame, which the page does not see, and asks it what is opened.
+Lists, calendars and colours are then drawn by `Menu` and `ValuePicker`. It asks rather than being told, as the part of
+the protocol that tells can be noticed by pages and keeps what they log.
+
 `DevTools` is a second view that loads the interface the engine carries, at `devtools://`. A script that runs before it
 replaces its socket: what it asks goes through a binding to `CallDevToolsProtocolMethod` of the page, and answers and
 events come back the same way. The view may not go anywhere else, as another page there would reach the inspected one.

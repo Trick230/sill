@@ -28,6 +28,13 @@ std::wstring Who(const std::wstring& uri) {
   return Host(uri).empty() ? std::wstring(L"This page") : DisplayHost(uri);
 }
 
+// What was written does not stay in memory.
+void WipeFields(Answer& answer) {
+  for (std::wstring& field : answer.fields) {
+    SecureZeroMemory(field.data(), field.size() * sizeof(wchar_t));
+  }
+}
+
 std::wstring SchemeOf(std::wstring_view uri) { return std::wstring(uri.substr(0, uri.find(L':'))); }
 
 }  // namespace
@@ -188,7 +195,7 @@ void Prompts::OnSignIn(ICoreWebView2BasicAuthenticationRequestedEventArgs* args)
   callbacks_.ask(
       std::move(question),
       [deferral, kept = ComPtr<ICoreWebView2BasicAuthenticationRequestedEventArgs>::Share(args)](
-          const std::optional<Answer>& answer) {
+          std::optional<Answer> answer) {
         ComPtr<ICoreWebView2BasicAuthenticationResponse> response;
         if (answer && answer->button == 0 && answer->fields.size() == 2 &&
             SUCCEEDED(kept->get_Response(response.Out())) && response) {
@@ -197,6 +204,7 @@ void Prompts::OnSignIn(ICoreWebView2BasicAuthenticationRequestedEventArgs* args)
         } else {
           kept->put_Cancel(TRUE);
         }
+        if (answer) WipeFields(*answer);
         deferral->Complete();
       });
 }

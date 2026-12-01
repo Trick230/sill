@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/mouse_watch.h"
 
 namespace sill {
 namespace {
@@ -26,6 +27,7 @@ constexpr int kMark = 24;  // for the checks, when there are any
 constexpr int kKeysGap = 32;
 constexpr int kMinWidth = 180;
 constexpr int kMaxWidth = 420;
+constexpr int kMaxList = 380;  // high
 
 enum Timer : UINT_PTR { kFadeTimer = 1, kChildTimer };
 constexpr UINT kFrameMs = 15;
@@ -62,6 +64,86 @@ bool Menu::CreateAs(HWND owner, HINSTANCE instance, Menu* parent) {
   return true;
 }
 
+void Menu::ShowList(std::vector<MenuItem> items, const RECT& control, UINT dpi, const Theme& theme,
+                    bool motion, Done done) {
+  Finish(std::nullopt);
+  if (!hwnd_ || items.empty()) {
+    if (done) done(std::nullopt);
+    return;
+  }
+  dpi_ = dpi;
+  theme_ = theme;
+  motion_ = motion;
+  done_ = std::move(done);
+  list_ = true;
+  min_width_ = static_cast<int>(control.right - control.left);
+  Open(std::move(items), control, false);
+  WatchMouse(hwnd_, true);
+}
+
+void Menu::OnPageKey(const std::wstring& key) {
+  if (!visible_) return;
+  struct Name {
+    const wchar_t* name;
+    UINT key;
+  };
+  constexpr Name kNames[] = {{L"ArrowDown", VK_DOWN}, {L"ArrowUp", VK_UP},
+                             {L"ArrowLeft", VK_LEFT}, {L"ArrowRight", VK_RIGHT},
+                             {L"Enter", VK_RETURN},   {L"Escape", VK_ESCAPE},
+                             {L"Home", VK_HOME},      {L"End", VK_END},
+                             {L"PageUp", VK_PRIOR},   {L"PageDown", VK_NEXT}};
+  for (const Name& name : kNames) {
+    if (key == name.name) {
+      OnKey(name.key);
+      return;
+    }
+  }
+  if (key == L"Tab") {
+    Finish(std::nullopt);
+  } else if (key == L" " && (!list_ || typed_.empty())) {
+    OnKey(VK_SPACE);
+  } else if (key.size() == 1) {
+    Type(key[0]);
+  }
+}
+
+void Menu::Type(wchar_t c) {
+  constexpr uint64_t kTypeMs = 1'000;
+  const uint64_t now = GetTickCount64();
+  if (now - typed_at_ > kTypeMs) typed_.clear();
+  typed_at_ = now;
+  typed_ += c;
+  const auto starts = [this](const MenuItem& item) {
+    return CompareStringEx(LOCALE_NAME_USER_DEFAULT, LINGUISTIC_IGNORECASE, item.text.c_str(),
+                           static_cast<int>(std::min(item.text.size(), typed_.size())),
+                           typed_.c_str(), static_cast<int>(typed_.size()), nullptr, nullptr,
+                           0) == CSTR_EQUAL;
+  };
+  // The same letter again goes on to the next one.
+  const bool same =
+      std::ranges::all_of(typed_, [this](wchar_t other) { return other == typed_[0]; });
+  if (same) typed_.resize(1);
+  const size_t count = items_.size();
+  const size_t from = hover_ == kNone ? count - 1 : hover_;
+  for (size_t i = same ? 1 : 0; i <= count; ++i) {
+    const size_t at = (from + i) % count;
+    if (IsChoice(at) && starts(items_[at])) {
+      SetHover(at);
+      Reveal(at);
+      return;
+    }
+  }
+}
+
+void Menu::Reveal(size_t index) {
+  if (index == kNone) return;
+  const RECT row = RowRect(index);
+  const int bottom = Height() - S(kPad);
+  if (row.top < S(kPad)) scroll_ -= S(kPad) - static_cast<int>(row.top);
+  if (row.bottom > bottom) scroll_ += static_cast<int>(row.bottom) - bottom;
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void Menu::Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme& theme, bool motion,
                 Done done) {
   Finish(std::nullopt);
@@ -74,17 +156,10 @@ void Menu::Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme&
   theme_ = theme;
   motion_ = motion;
   done_ = std::move(done);
+  list_ = false;
+  min_width_ = 0;
   Open(std::move(items), {point.x, point.y, point.x, point.y}, false);
-  WatchMouse(true);
-}
-
-void Menu::WatchMouse(bool on) const {
-  constexpr USHORT kGeneric = 1;
-  constexpr USHORT kMouse = 2;
-  const RAWINPUTDEVICE mouse{
-      kGeneric, kMouse, on ? static_cast<DWORD>(RIDEV_INPUTSINK) : static_cast<DWORD>(RIDEV_REMOVE),
-      on ? hwnd_ : nullptr};
-  RegisterRawInputDevices(&mouse, 1, sizeof(mouse));
+  WatchMouse(hwnd_, true);
 }
 
 bool Menu::Contains(POINT point) const {
@@ -94,20 +169,8 @@ bool Menu::Contains(POINT point) const {
 }
 
 void Menu::OnMouseElsewhere(HRAWINPUT input) {
-  RAWINPUT raw{};
-  UINT size = sizeof(raw);
-  if (GetRawInputData(input, RID_INPUT, &raw, &size, sizeof(RAWINPUTHEADER)) ==
-          static_cast<UINT>(-1) ||
-      raw.header.dwType != RIM_TYPEMOUSE) {
-    return;
-  }
-  constexpr USHORT kDown = RI_MOUSE_LEFT_BUTTON_DOWN | RI_MOUSE_RIGHT_BUTTON_DOWN |
-                           RI_MOUSE_MIDDLE_BUTTON_DOWN | RI_MOUSE_BUTTON_4_DOWN |
-                           RI_MOUSE_BUTTON_5_DOWN;
   POINT point;
-  if ((raw.data.mouse.usButtonFlags & kDown) == 0 || !GetCursorPos(&point) || Contains(point))
-    return;
-  Finish(std::nullopt, false);
+  if (IsPress(input, &point) && !Contains(point)) Finish(std::nullopt, false);
 }
 
 bool Menu::OnOwnerKey(UINT key) {
@@ -122,6 +185,10 @@ bool Menu::OnOwnerKey(UINT key) {
     case VK_LEFT:
     case VK_RIGHT:
       // A page does not tell of Enter: once the arrows are used, the keys are for the menu only.
+    case VK_HOME:
+    case VK_END:
+    case VK_PRIOR:
+    case VK_NEXT:
     case VK_ESCAPE:
     case VK_RETURN:
     case VK_SPACE:
@@ -142,13 +209,36 @@ void Menu::Open(std::vector<MenuItem> items, const RECT& beside, bool is_child) 
   items_ = std::move(items);
   hover_ = kNone;
   pressed_ = false;
+  scroll_ = 0;
+  room_ = 0;
+  typed_.clear();
   width_ = Width();
-  const int height = Height();
   const POINT near_point{beside.left, beside.top};
   MONITORINFO monitor{};
   monitor.cbSize = sizeof(monitor);
   GetMonitorInfoW(MonitorFromPoint(near_point, MONITOR_DEFAULTTONEAREST), &monitor);
   const RECT& work = monitor.rcWork;
+  if (list_) {
+    const int below = static_cast<int>(work.bottom - beside.bottom) - S(4);
+    const int above = static_cast<int>(beside.top - work.top) - S(4);
+    room_ = std::clamp(std::max(below, above), S(4 * kRow), S(kMaxList));
+    const int height = Height();
+    ShowAt(std::clamp(static_cast<int>(beside.left), static_cast<int>(work.left),
+                      std::max(static_cast<int>(work.right) - width_, static_cast<int>(work.left))),
+           height <= below || below >= above ? static_cast<int>(beside.bottom) + S(2)
+                                             : static_cast<int>(beside.top) - height - S(2),
+           height);
+    const auto checked = std::ranges::find_if(items_, &MenuItem::checked);
+    if (checked != items_.end()) {
+      SetHover(static_cast<size_t>(checked - items_.begin()));
+      // In the middle when it can be.
+      const RECT row = RowRect(hover_);
+      scroll_ = std::clamp(static_cast<int>(row.top) - height / 2, 0, FullHeight() - height);
+    }
+    return;
+  }
+  room_ = static_cast<int>(work.bottom - work.top);
+  const int height = Height();
   int left = static_cast<int>(beside.right);
   int top = static_cast<int>(beside.top) - (is_child ? S(kPad) : 0);
   if (left + width_ > work.right) left = static_cast<int>(beside.left) - width_;
@@ -157,6 +247,10 @@ void Menu::Open(std::vector<MenuItem> items, const RECT& beside, bool is_child) 
   }
   left = std::max(left, static_cast<int>(work.left));
   top = std::max(top, static_cast<int>(work.top));
+  ShowAt(left, top, height);
+}
+
+void Menu::ShowAt(int left, int top, int height) {
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   alpha_ = motion_ ? 0 : 255;
   SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
@@ -172,7 +266,7 @@ void Menu::Close() {
   if (!visible_) return;
   visible_ = false;
   tracking_ = false;
-  if (!parent_) WatchMouse(false);
+  if (!parent_) WatchMouse(hwnd_, false);
   KillTimer(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kChildTimer);
   ShowWindow(hwnd_, SW_HIDE);
@@ -219,22 +313,29 @@ int Menu::Width() const {
   }
   const int wanted =
       static_cast<int>(std::ceil(widest)) + 2 * S(kPad + kLead) + (marks ? S(kMark) : 0) + 1;
-  return std::clamp(wanted, S(kMinWidth), S(kMaxWidth));
+  const int least = list_ ? min_width_ : S(kMinWidth);
+  return std::clamp(wanted, least, std::max(least, S(kMaxWidth)));
 }
 
 int Menu::Height() const {
+  const int full = FullHeight();
+  return room_ > 0 ? std::min(full, room_) : full;
+}
+
+int Menu::FullHeight() const {
   int height = 2 * S(kPad);
   for (size_t i = 0; i < items_.size(); ++i) height += RowHeight(i);
   return height;
 }
 
 RECT Menu::RowRect(size_t index) const {
-  int top = S(kPad);
+  int top = S(kPad) - scroll_;
   for (size_t i = 0; i < index; ++i) top += RowHeight(i);
   return {S(kPad), top, width_ - S(kPad), top + RowHeight(index)};
 }
 
 size_t Menu::RowAt(POINT point) const {
+  if (point.y < S(kPad) || point.y >= Height() - S(kPad)) return kNone;
   for (size_t i = 0; i < items_.size(); ++i) {
     const RECT row = RowRect(i);
     if (PtInRect(&row, point)) return i;
@@ -289,6 +390,7 @@ void Menu::Step(int step) {
     at = (at + step + count) % count;
     if (IsChoice(static_cast<size_t>(at))) {
       SetHover(static_cast<size_t>(at));
+      Reveal(hover_);
       if (child_ && child_row_ != hover_) {
         child_->Close();
         child_row_ = kNone;
@@ -317,6 +419,19 @@ bool Menu::OnKey(UINT key) {
       return true;
     case VK_UP:
       Step(-1);
+      return true;
+    case VK_HOME:
+    case VK_END:
+      hover_ = kNone;
+      Step(key == VK_HOME ? 1 : -1);
+      return true;
+    case VK_PRIOR:
+    case VK_NEXT:
+      for (int i = 0; i < 8; ++i) {
+        const size_t last = items_.size() - 1;
+        if (hover_ != kNone && (key == VK_NEXT ? hover_ == last : hover_ == 0)) break;
+        Step(key == VK_NEXT ? 1 : -1);
+      }
       return true;
     case VK_RETURN:
     case VK_SPACE:
@@ -395,7 +510,13 @@ void Menu::Paint() {
     const BackBuffer buffer(dc, area);
     if (buffer && painter_.Begin(buffer.dc(), area, dpi_)) {
       painter_.Clear(Color(theme_.field));
-      for (size_t i = 0; i < items_.size(); ++i) PaintRow(i);
+      painter_.PushClip({0, S(kPad), area.right, area.bottom - S(kPad)});
+      for (size_t i = 0; i < items_.size(); ++i) {
+        const RECT row = RowRect(i);
+        if (row.top >= area.bottom) break;
+        if (row.bottom > 0) PaintRow(i);
+      }
+      painter_.PopClip();
       painter_.End();
       GdiFlush();
       buffer.Present();
@@ -429,7 +550,7 @@ LRESULT Menu::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         Finish(std::nullopt);
         return 0;
       }
-      if (wparam >= VK_LEFT && wparam <= VK_DOWN && GetFocus() != hwnd_) {
+      if (!list_ && wparam >= VK_LEFT && wparam <= VK_DOWN && GetFocus() != hwnd_) {
         SetActiveWindow(hwnd_);
         SetFocus(hwnd_);
       }
@@ -447,6 +568,14 @@ LRESULT Menu::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         SetHover(RowAt(point));
         if (hover_ != before && hover_ != kNone) SetTimer(hwnd_, kChildTimer, kChildMs, nullptr);
       }
+      return 0;
+    case WM_MOUSEWHEEL:
+      scroll_ = std::clamp(scroll_ - GET_WHEEL_DELTA_WPARAM(wparam) * S(3 * kRow) / WHEEL_DELTA, 0,
+                           std::max(FullHeight() - Height(), 0));
+      InvalidateRect(hwnd_, nullptr, FALSE);
+      return 0;
+    case WM_CHAR:
+      if (list_) Type(static_cast<wchar_t>(wparam));
       return 0;
     case WM_MOUSELEAVE:
       tracking_ = false;

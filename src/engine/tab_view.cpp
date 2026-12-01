@@ -238,9 +238,17 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   };
   prompts.open_outside = [this](const std::wstring& uri) { delegate_->OnViewOutside(uri); };
   prompts_ = std::make_unique<Prompts>(view_, std::move(prompts));
+  PagePickers::Callbacks pickers;
+  pickers.on_open = [this](long long context, PickRequest request) {
+    delegate_->OnViewPick(id_, context, std::move(request));
+  };
+  pickers.on_close = [this] { delegate_->OnViewPickClosed(id_); };
+  pickers.on_key = [this](const std::wstring& key) { delegate_->OnViewHeldKey(id_, key); };
+  pickers_ = std::make_unique<PagePickers>(view_, std::move(pickers));
 }
 
 TabView::~TabView() {
+  pickers_.reset();
   prompts_.reset();
   controller_->Close();
 }
@@ -546,6 +554,40 @@ void TabView::SetZoom(double factor) {
   if (std::abs(factor - zoom_) < 0.005) return;
   zoom_ = factor;
   controller_->put_ZoomFactor(factor);
+}
+
+void TabView::AskUnsaved(std::function<void(bool)> answer) {
+  // As the engine would ask, but without taking the page apart.
+  constexpr wchar_t kAsk[] =
+      LR"js((() => {
+  if (!navigator.userActivation?.hasBeenActive) return 0;
+  const event = document.createEvent("BeforeUnloadEvent");
+  event.initEvent("beforeunload", false, true);
+  dispatchEvent(event);
+  return event.defaultPrevented || event.returnValue !== "" ? 1 : 0;
+})())js";
+  struct Waiting {
+    size_t left = 0;
+    bool unsaved = false;
+    std::function<void(bool)> answer;
+  };
+  Resume();
+  const auto waiting = std::make_shared<Waiting>();
+  const FrameList frames = *frames_;
+  waiting->left = frames.size() + 1;
+  waiting->answer = std::move(answer);
+  const auto handler =
+      SILL_CALLBACK(ExecuteScriptCompletedHandler, [waiting](HRESULT status, LPCWSTR json) {
+        waiting->unsaved |= SUCCEEDED(status) && json && std::wstring_view(json) == L"1";
+        // Without those that do not answer, when it is known.
+        if ((--waiting->left == 0 || waiting->unsaved) && waiting->answer) {
+          std::exchange(waiting->answer, nullptr)(waiting->unsaved);
+        }
+      });
+  if (FAILED(view_->ExecuteScript(kAsk, handler.get()))) handler->Invoke(E_FAIL, nullptr);
+  for (const auto& frame : frames) {
+    if (FAILED(frame->ExecuteScript(kAsk, handler.get()))) handler->Invoke(E_FAIL, nullptr);
+  }
 }
 
 void TabView::AskToClose() {

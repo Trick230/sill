@@ -37,7 +37,8 @@ enum TestQuery : WPARAM {
   kDialog,
   kLink,
   kZoomSign,
-  kNotices
+  kNotices,
+  kValues
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -120,7 +121,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_command = [this](Command command) { OnCommand(command); };
   callbacks.on_input = [this](const std::wstring& text) { OnInput(text); };
   callbacks.on_remote_url = [this](std::wstring remote) { model_.Add(std::move(remote), true); };
-  callbacks.on_closing = [this] { OnClosing(); };
+  callbacks.on_closing = [this] { OnCloseAsked(); };
+  callbacks.on_ending = [this] { OnClosing(); };
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
@@ -427,6 +429,35 @@ void Application::OnInput(const std::wstring& text) {
   window_.HideField();
 }
 
+void Application::OnCloseAsked() {
+  if (!running_) return;
+  if (closing_) {
+    if (window_.asking()) OnClosing();  // the second time it does not ask
+    return;
+  }
+  closing_ = true;
+  host_.AskUnsaved([this](std::vector<TabId> unsaved) {
+    if (unsaved.empty()) {
+      OnClosing();
+      return;
+    }
+    if (std::ranges::find(unsaved, model_.active_id()) == unsaved.end()) {
+      model_.Select(unsaved.front());
+    }
+    Question question;
+    question.title = L"Close Sill?";
+    question.text =
+        unsaved.size() == 1
+            ? std::wstring(L"What you changed on this page may not be saved.")
+            : std::to_wstring(unsaved.size()) + L" pages may have something that is not saved.";
+    question.buttons = {L"Close", L"Stay"};
+    window_.Ask(std::move(question), [this](const std::optional<Answer>& answer) {
+      closing_ = false;
+      if (answer && answer->button == 0) OnClosing();
+    });
+  });
+}
+
 void Application::OnClosing() {
   if (!running_) return;
   running_ = false;
@@ -521,6 +552,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kNotices:
       *result = static_cast<LRESULT>(window_.notice_count());
+      break;
+    case kValues:
+      *result = window_.values_visible();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

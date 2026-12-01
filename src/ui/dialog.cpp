@@ -208,7 +208,9 @@ void Dialog::PlaceFields() {
 
 void Dialog::DropFields() {
   for (const HWND edit : std::exchange(fields_, {})) {
-    SetWindowTextW(edit, L"");
+    // Over what was written, so that it does not stay in memory.
+    const std::wstring blank(static_cast<size_t>(GetWindowTextLengthW(edit)), L'*');
+    SetWindowTextW(edit, blank.c_str());
     DestroyWindow(edit);
   }
 }

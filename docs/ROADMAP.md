@@ -38,8 +38,8 @@ zoom. Pages are printed with the dialog of Windows.
 | Priority | Left |
 | --- | --- |
 | Medium | Client certificates and notifications of service workers, never tried |
-| Low | Asking before the window is closed, as a tab does |
-| No way found | `select` lists, date and colour pickers, form suggestions, screen sharing, the inside of the developer tools |
+| Low | Suggestions in forms, with the passwords; the lists of frames of other sites |
+| No way found | Choosing what to share of the screen, the inside of the developer tools |
 
 ## Speed and memory
 To measure first:

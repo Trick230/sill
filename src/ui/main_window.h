@@ -25,6 +25,7 @@
 #include "ui/suggestion_list.h"
 #include "ui/theme.h"
 #include "ui/tip.h"
+#include "ui/value_picker.h"
 
 namespace sill {
 
@@ -66,6 +67,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(std::wstring)> on_input;       // text submitted in the field
     std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
     std::function<void()> on_closing;
+    std::function<void()> on_ending;      // of Windows, which does not wait
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
@@ -118,6 +120,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool popover_just_hidden() const { return popover_.JustHidden(); }
   void SetDownloading(float progress);  // from 0 to 1, negative for nothing under way
   bool field_visible() const { return field_.visible(); }
+  // Of the window, over whatever its page asks.
+  void Ask(Question question, QuestionDone done);
+  bool asking() const { return asking_; }
+  bool values_visible() const { return values_.visible(); }
   bool dialog_visible() const { return dialog_.visible(); }
   bool link_visible() const { return link_.visible(); }
   bool zoom_visible() const { return zoom_.visible(); }
@@ -136,6 +142,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   }
   void OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) override;
   void OnHostFound(int index, int count) override;
+  void OnHostPick(const PickRequest& request, const RECT& place) override;
+  void OnHostPickClosed() override;
+  void OnHostHeldKey(const std::wstring& key) override;
   void OnHostQuestion() override;
   void OnHostStatus(const std::wstring& text) override;
   void OnHostZoom(double factor) override;
@@ -211,8 +220,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Menu menu_{painter_};
   Dialog dialog_{painter_};
   uint32_t question_ = 0;  // that the dialog shows
+  bool asking_ = false;    // it is of the window itself
   Tip link_{painter_};
   Tip zoom_{painter_};
+  ValuePicker values_{painter_};
   Notices notices_{painter_, icons_};
   ProblemView problem_;
   // What was looked for in each tab, and in which page.

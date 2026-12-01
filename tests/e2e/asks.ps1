@@ -7,6 +7,7 @@ if (-not $process.HasExited) {
 }
 $asks = Start-WebServer @{
   '/ask'   = '<title>ask</title><body style="margin:0"><a href="/there" style="display:block;width:300px;height:100px">link</a>'
+  '/pick' = '<title>pick</title><body style="margin:0"><select id=s style="width:200px;height:30px;display:block"><option>One<option>Two<optgroup label=More><option disabled>Three<option>Four</optgroup></select><input id=d type=date value=2026-12-01 style="width:200px;height:30px;display:block"><input id=c type=color value="#ff0000" style="width:60px;height:30px;display:block"><script>window.heard = []; for (const e of [s, d, c]) for (const t of ["input", "change"]) e.addEventListener(t, () => heard.push(e.id + t + e.value))</script>'
   '/other' = '<title>other</title>other'
   '/private' = '<title>private {AUTH}</title>private'
 }
@@ -149,5 +150,39 @@ Test-That 'pages are printed with the dialog of Windows' (Wait-For { (& $dialog)
 [void](Wait-For { (& $dialog) -eq [IntPtr]::Zero } 5)
 Send-Command $cmd.CloseTab
 [void](Wait-For { (Get-State Tabs) -lt $tabs } 5)
+
+$pick = "$($asks.Url)/pick"
+Send-Command ($cmd.SelectTab + 1)
+[void](Wait-For { (Get-State Status) -eq 2 } 5)
+[void](Invoke-Page $askPort "$($asks.Url)/other" "void (location.href = '/pick')" $true)
+$heard = { try { Invoke-Page $askPort $pick 'heard.join()' } catch { 'gone' } }
+[void](Wait-For { (& $heard) -eq '' } 8); Start-Sleep -Milliseconds 500
+$list = { $h = [IntPtr]::Zero; while (($h = [Native]::FindWindowExW([IntPtr]::Zero, $h, 'SillMenu', [NullString]::Value)) -ne [IntPtr]::Zero) { return $h } }
+Send-PageButton $askPort $pick 50 15 'left'
+Test-That 'a list of a page is drawn by Sill' (Wait-For { (Get-State Menu) -eq 1 } 4)
+Start-Sleep -Milliseconds 400; Save-Shot 'list' (& $list)
+[void](Invoke-Protocol $askPort $pick 'Input.dispatchKeyEvent' @{ type = 'rawKeyDown'; key = 'ArrowDown'; windowsVirtualKeyCode = 40 }); Start-Sleep -Milliseconds 200
+[void](Invoke-Protocol $askPort $pick 'Input.dispatchKeyEvent' @{ type = 'rawKeyDown'; key = 'f'; windowsVirtualKeyCode = 70 }); Start-Sleep -Milliseconds 200
+[void](Invoke-Protocol $askPort $pick 'Input.dispatchKeyEvent' @{ type = 'rawKeyDown'; key = 'Enter'; windowsVirtualKeyCode = 13 })
+Test-That 'and chosen from with the keys' (Wait-For { (& $heard) -eq 'sinputFour,schangeFour' } 4) "($(& $heard))"
+Send-PageButton $askPort $pick 190 45 'left'
+Test-That 'a calendar is drawn by Sill' (Wait-For { (Get-State Values) -eq 1 } 4)
+$values = { [Native]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'SillValuePicker', [NullString]::Value) }
+Start-Sleep -Milliseconds 300; Save-Shot 'calendar' (& $values)
+[void][Native]::PostMessageW((& $values), 0x100, [IntPtr]40, [IntPtr]::Zero)
+[void][Native]::PostMessageW((& $values), 0x100, [IntPtr]13, [IntPtr]::Zero)
+Test-That 'and gives its day' (Wait-For { (& $heard).EndsWith('dinput2026-12-08,dchange2026-12-08') } 4) "($(& $heard))"
+Send-PageButton $askPort $pick 30 75 'left'
+Test-That 'so is a colour' (Wait-For { (Get-State Values) -eq 1 } 4)
+Start-Sleep -Milliseconds 300; Save-Shot 'colour' (& $values)
+foreach ($c in '00ff00'.ToCharArray()) { [void][Native]::PostMessageW((& $values), 0x102, [IntPtr][int]$c, [IntPtr]::Zero) }
+[void][Native]::PostMessageW((& $values), 0x100, [IntPtr]13, [IntPtr]::Zero)
+Test-That 'which can be written' (Wait-For { (& $heard).EndsWith('cinput#00ff00,cchange#00ff00') } 4) "($(& $heard))"
+[void](Invoke-Page $askPort $pick 'void (onbeforeunload = (e) => e.preventDefault())' $true)
+[void][Native]::PostMessageW($hwnd, 0x10, [IntPtr]::Zero, [IntPtr]::Zero)
+Test-That 'closing the window asks too' (& $asked)
+Start-Sleep -Milliseconds 400; Save-Shot 'close' (& $card)
+& $key 27; [void](& $gone)
+[void](Invoke-Page $askPort $pick 'void (onbeforeunload = null)' $true)
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $asks; Stop-SecureServer $secure

@@ -11,6 +11,7 @@
 #include "core/question.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
+#include "engine/page_pickers.h"
 #include "engine/prompts.h"
 
 namespace sill {
@@ -51,6 +52,9 @@ class TabViewDelegate {
   virtual void OnViewProblem(TabId id, std::optional<PageProblem> problem) = 0;
   // True when the user took the risk of this certificate, for this host.
   virtual bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) = 0;
+  virtual void OnViewPick(TabId id, long long context, PickRequest request) = 0;
+  virtual void OnViewPickClosed(TabId id) = 0;
+  virtual void OnViewHeldKey(TabId id, const std::wstring& key) = 0;
   virtual void OnViewStatus(TabId id, std::wstring text) = 0;  // the link under the pointer
   virtual void OnViewZoom(TabId id, double factor) = 0;        // by the user
   virtual void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
@@ -80,10 +84,14 @@ class TabView {
   ICoreWebView2* core() const { return view_.get(); }
 
   void Navigate(const std::wstring& url);
-  void Reload();  // Closes it, unless it asks not to be left and the user stays.
+  void Reload();
+  // Closes it, unless it asks not to be left and the user stays.
   void AskToClose();
-  void SetZoom(
-      double factor);  // As the user set it with the wheel, also for the pages that come next.
+  // Whether the page, or a frame of it, would ask not to be left.
+  void AskUnsaved(std::function<void(bool)> answer);
+  PagePickers& pickers() { return *pickers_; }
+  void SetZoom(double factor);
+  // As the user set it with the wheel, also for the pages that come next.
   void KeepZoom() { controller_->put_ZoomFactor(zoom_); }
   double zoom() const { return zoom_; }
   // Of the certificate that was refused, when it was.
@@ -171,6 +179,7 @@ class TabView {
   UINT64 shown_navigation_ = 0;  // that brought what is there
   double zoom_ = 1;
   std::unique_ptr<Prompts> prompts_;
+  std::unique_ptr<PagePickers> pickers_;
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;
   bool suspended_ = false;

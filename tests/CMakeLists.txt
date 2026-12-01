@@ -2,6 +2,7 @@ add_executable(unit_tests
   unit/main.cpp
   unit/base64_test.cpp
   unit/bookmarks_test.cpp
+  unit/calendar_test.cpp
   unit/cosmetic_rules_test.cpp
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp
@@ -10,6 +11,7 @@ add_executable(unit_tests
   unit/menu_item_test.cpp
   unit/motion_test.cpp
   unit/page_problem_test.cpp
+  unit/pick_test.cpp
   unit/scriptlets_test.cpp
   unit/session_codec_test.cpp
   unit/site_zoom_test.cpp

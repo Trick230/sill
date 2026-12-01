@@ -35,6 +35,8 @@ class Application : public TabModelObserver {
   void SaveSession();
   void OnCommand(Command command);
   void OnInput(const std::wstring& text);
+  // Asks first when a page has something that would be lost.
+  void OnCloseAsked();
   void OnClosing();
   void OnPageShown();
   void OpenInternal(const wchar_t* url);
@@ -61,6 +63,7 @@ class Application : public TabModelObserver {
   MainWindow window_;
   TabId shown_tab_ = kNoTab;  // whose page of Sill is in front
   InternalPage shown_page_ = InternalPage::kNone;
+  bool closing_ = false;  // pages are asked whether they have something to lose
   bool running_ = false;  // the session is restored and the window is not closing
   bool save_pending_ = false;
   bool maintaining_ = false;

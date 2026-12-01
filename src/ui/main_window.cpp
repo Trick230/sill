@@ -183,7 +183,8 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   if (!menu_.Create(hwnd_, instance)) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
   if (!dialog_.Create(hwnd_, instance) || !link_.Create(hwnd_, instance) ||
-      !zoom_.Create(hwnd_, instance) || !notices_.Create(instance)) {
+      !zoom_.Create(hwnd_, instance) || !values_.Create(hwnd_, instance) ||
+      !notices_.Create(instance)) {
     return false;
   }
   popover_.SetClicked(callbacks_.on_popover);
@@ -383,7 +384,63 @@ RECT MainWindow::PageOnScreen() const {
   return page;
 }
 
+void MainWindow::Ask(Question question, QuestionDone done) {
+  menu_.Hide();
+  popover_.Hide();
+  dialog_.Hide();
+  question_ = 0;
+  asking_ = true;
+  if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+  dialog_.Show(std::move(question), PageOnScreen(), dpi_, theme_, HasMotion(), true,
+               [this, done = std::move(done)](std::optional<Answer> answer) {
+                 asking_ = false;
+                 done(std::move(answer));
+                 ShowQuestion();
+               });
+}
+
+void MainWindow::OnHostPick(const PickRequest& request, const RECT& place) {
+  RECT control = place;
+  MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&control), 2);
+  popover_.Hide();
+  if (request.kind != PickRequest::Kind::kList) {
+    values_.Show(request, control, dpi_, theme_,
+                 [this](const std::optional<std::wstring>& value, bool last) {
+                   if (value) {
+                     host_.PutValue(*value, last);
+                   } else {
+                     host_.Choose(std::nullopt);
+                   }
+                 });
+    return;
+  }
+  std::vector<MenuItem> items;
+  for (const PickOption& option : request.options) {
+    MenuItem item;
+    item.id = option.index + 1;
+    if (option.index < 0) item.id = -1;  // the name of a group
+    item.text = option.text;
+    item.enabled = option.enabled;
+    item.checked = option.index >= 0 && option.index == request.selected;
+    items.push_back(std::move(item));
+  }
+  menu_.ShowList(std::move(items), control, dpi_, theme_, HasMotion(),
+                 [this](std::optional<int> chosen) {
+                   host_.Choose(chosen ? std::optional(*chosen - 1) : std::nullopt);
+                 });
+}
+
+void MainWindow::OnHostHeldKey(const std::wstring& key) {
+  values_.visible() ? values_.OnPageKey(key) : menu_.OnPageKey(key);
+}
+
+void MainWindow::OnHostPickClosed() {
+  menu_.Hide();
+  values_.Hide();
+}
+
 void MainWindow::ShowQuestion() {
+  if (asking_) return;
   const TabHost::Pending* pending = host_.FrontQuestion();
   const bool seen = pending && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
   const uint32_t serial = seen ? pending->serial : 0;
@@ -583,6 +640,7 @@ void MainWindow::OnTabsChanged() {
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
   if (!popover_.brief()) popover_.Hide();
   menu_.Hide();
+  values_.Hide();
   link_.Hide();
   zoom_.Hide();
   problem_.Set(host_.Problem(), host_.CanGoBack());
@@ -1208,6 +1266,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_MOVE:
       menu_.Hide();
+      values_.Hide();
       link_.Hide();
       find_.MoveTo(FindCorner(), dpi_);
       dialog_.MoveTo(PageOnScreen(), dpi_);
@@ -1220,6 +1279,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ACTIVATE:
       if (LOWORD(wparam) == WA_INACTIVE) {
         link_.Hide();
+        values_.Hide();
         menu_.OnOwnerInactive(reinterpret_cast<HWND>(lparam));
       }
       break;
@@ -1348,7 +1408,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case WM_CLOSE:
     case WM_ENDSESSION:
-      if (message == WM_ENDSESSION && !wparam) return 0;
+      if (message == WM_ENDSESSION) {
+        if (wparam && callbacks_.on_ending) callbacks_.on_ending();
+        return 0;
+      }
       if (callbacks_.on_closing) callbacks_.on_closing();
       return 0;
     default:

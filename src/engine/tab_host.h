@@ -31,6 +31,10 @@ class TabHostDelegate {
   virtual void OnHostMenu(std::vector<MenuItem> items, POINT point,
                           std::function<void(std::optional<int>)> done) = 0;
   virtual void OnHostFound(int index, int count) = 0;
+  // `place` is the control, in the window.
+  virtual void OnHostPick(const PickRequest& request, const RECT& place) = 0;
+  virtual void OnHostPickClosed() = 0;
+  virtual void OnHostHeldKey(const std::wstring& key) = 0;
   virtual void OnHostQuestion() = 0;  // another one is in front, or none
   virtual void OnHostStatus(const std::wstring& text) = 0;
   virtual void OnHostZoom(double factor) = 0;
@@ -91,6 +95,11 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
                                        // unless its page asks not to be left and the user stays.
   void Close(TabId id);
   void ResetZoom();
+  // What was chosen where OnHostPick asked, or nothing.
+  void Choose(std::optional<int> index);
+  void PutValue(const std::wstring& value, bool last);
+  // Tabs whose page would ask not to be left, in a moment.
+  void AskUnsaved(std::function<void(std::vector<TabId>)> answer);
   // The first that waits in the active tab, or null.
   struct Pending {
     uint32_t serial = 0;
@@ -170,6 +179,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewOutside(const std::wstring& uri) override;
   void OnViewProblem(TabId id, std::optional<PageProblem> problem) override;
   bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) override;
+  void OnViewPick(TabId id, long long context, PickRequest request) override;
+  void OnViewPickClosed(TabId id) override;
+  void OnViewHeldKey(TabId id, const std::wstring& key) override;
   void OnViewStatus(TabId id, std::wstring text) override;
   void OnViewZoom(TabId id, double factor) override;
   void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
@@ -235,6 +247,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::vector<SitePermission> permissions_;
   // Of hosts, that the user accepted until Sill closes.
   std::set<std::pair<std::wstring, std::wstring>> certificates_;
+  TabId pick_tab_ = kNoTab;  // whose control is being chosen from
+  long long pick_context_ = 0;
+  int pick_turn_ = 0;
   uint32_t next_question_ = 1;
   uint32_t next_closing_ = 1;
   HWND parent_ = nullptr;
