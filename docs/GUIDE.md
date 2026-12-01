@@ -7,10 +7,15 @@
 - Click the address, or press Ctrl+L, and type right there. It shows the address without
   https://, and copying all of it copies the full one. Enter opens it; Esc or a click on the page
   leaves it as it was.
-- Text without spaces that looks like an address is opened; anything else is searched on Google.
+- Text without spaces that looks like an address is opened; anything else is searched with the engine chosen in the
+  settings.
 - Closing the last tab leaves a blank one.
-- The theme follows Windows, and so do transparency and animations. Animations also stop while the
-  battery saver is on.
+- The right button shows a menu on pages, tabs, bookmarks and the field. On a page it has what the engine offers, and
+  Inspect. While it is open the page has not the focus.
+- The theme follows Windows unless the settings say otherwise, and so do transparency and animations. Animations also
+  stop while the battery saver is on.
+- Sill and the menus of the engine are in English. Sites are asked for the languages of Windows, and their dates and
+  numbers follow it.
 
 ## Shortcuts
 
@@ -28,6 +33,7 @@
 | Ctrl+F; F3, Shift+F3 | Find in the page; next place, the one before |
 | F12, Ctrl+Shift+I | Developer tools, beside the page |
 | F5, Ctrl+R | Reload, also after a page stopped working |
+| Ctrl+H, Ctrl+J, Ctrl+, | History, downloads, settings |
 
 Other page shortcuts, such as zoom and print, are WebView2's own.
 
@@ -59,6 +65,26 @@ it behind, and dragging puts them in order. Ctrl+Shift+O or the button at the bo
 and all of them when asked again; type there to search. They are in `bookmarks.txt` in
 the profile and stay when the history is cleared.
 
+## Settings
+| Category | What it has |
+| --- | --- |
+| General | Search engine |
+| Appearance | Theme, the page as a card, side and width of the column, size, glass, animations |
+| Tabs | Opening the tabs of the last time, where new tabs and links open, where closing one leads, crosses, bookmarks over the tabs |
+| Memory | When idle pages are suspended and closed |
+| Downloads | Folder, asking for each file |
+| Blocking | Ads and trackers, tracking prevention, sites where it is off |
+| Privacy | How long history is kept, clearing it, clearing the data of sites |
+| Keyboard and mouse | Shortcuts and gestures |
+
+## Find and developer tools
+Ctrl+F shows a bar over the page. Each page keeps its own text while the tab stays on it; Enter or F3 goes on, Shift
+goes back, Esc closes it.
+
+F12, or Inspect in the menu of a page, opens the developer tools of the engine at its right; drag the space between
+them to resize, and press F12 again to close. They are of one tab at a time and follow it. What they changed in the
+page, such as scripts turned off or a slow network, is undone when they close.
+
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
@@ -71,9 +97,9 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
-`%LOCALAPPDATA%\Sill`. It holds `session.txt`, its previous version `session.txt.bak`, `Icons`
-with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
-with cookies and site data. A session that cannot be read is kept as `session.txt.unreadable`. Icons
+`%LOCALAPPDATA%\Sill`. It holds `session.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
+in `.bak`, `history.txt`, `settings.txt`, `Icons` with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.
 
 Sign-ins may not survive moving the profile to another PC, because the engine encrypts cookies for the

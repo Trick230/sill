@@ -4,11 +4,11 @@ Layers, each depending only on the ones before it:
 
 | Folder | Holds | May use |
 |---|---|---|
-| `src/core` | Tab model, session format, address input, discard policy, filter rules. Pure logic, unit tested | Standard library |
+| `src/core` | Tabs, spaces, session, history, bookmarks, settings, address input, discard policy, filter rules. Pure logic, unit tested | Standard library |
 | `src/platform` | Files, downloads, handles, work posted to the UI thread, low-memory notice | Win32 |
-| `src/engine` | WebView2: environment, one live page (`TabView`), all live pages (`TabHost`) | core, platform |
-| `src/ui` | Window, column, field, drawing, theme | core, engine |
-| `src/app` | Start-up, single instance, commands, session saving | everything |
+| `src/engine` | WebView2: environment, one live page (`TabView`), all live pages (`TabHost`), `Blocker`, `Downloads`, `DevTools` | core, platform |
+| `src/ui` | Window, column, field, pages of Sill, menus, cards, find bar, drawing, theme | core, engine |
+| `src/app` | Start-up, single instance, commands, session saving, what the pages of Sill show | everything |
 
 `resources/` has the manifest and version, `tests/unit` and `tests/e2e` the tests, `tools/` the scripts.
 
@@ -37,6 +37,18 @@ Addresses that start with `sill:` are tabs with no view: `Panel` draws the rows 
 is a file that is added to as pages load and read when its page opens; nothing of it stays in memory. No page of
 the web can go to these addresses.
 
+## Over the pages
+A page is a window of the engine and covers what the main one draws, so menus (`Menu`), cards (`Popover`) and the find
+bar (`FindBar`) are windows of their own, owned by the main one. A menu of a page is built from the items of
+`ContextMenuRequested`, whose deferral is completed when it goes, whatever was chosen.
+
+`DevTools` is a second view that loads the interface the engine carries, at `devtools://`. A script that runs before it
+replaces its socket: what it asks goes through a binding to `CallDevToolsProtocolMethod` of the page, and answers and
+events come back the same way. The view may not go anywhere else, as another page there would reach the inspected one.
+
+The engine only gives the icon of a site at 16 pixels on a screen of 96 dpi, so the page is asked to draw it at 64, and
+the small one is used when it cannot.
+
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
 grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the
@@ -58,4 +70,5 @@ sessions after that (7.1 to 7.2 MB against 6.9 to 7.1 MB without).
 ## Checks
 - `tools\setup.ps1`, then `tools\build.ps1` (`-Sanitize` for AddressSanitizer and UBSan)
 - `build\bin\unit_tests.exe`
-- `tests\e2e\run.ps1` (`-Shots DIR` saves screenshots, `-NoLimits` skips the memory limits)
+- `tests\e2e\hidden.ps1 tests\e2e\run.ps1`, on a desktop of its own so that no window is seen (`-Shots DIR` saves
+  screenshots, `-NoLimits` skips the memory limits)

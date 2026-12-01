@@ -15,15 +15,15 @@
 
 [![Sill with a column of tabs and a page](docs/assets/hero.png)](docs/assets/hero.png)
 
-<sub>Sill in the dark theme. The sites are made up, and only the open tab has a page in memory.</sub>
+<sub>An earlier build in the dark theme. The sites are made up, and only the open tab has a page in memory.</sub>
 
 Sill is a column of tabs, one field and the page. There is no toolbar, start page or account. The
 window is native C++ and the pages run on WebView2, the engine Windows already ships and updates, so
 there is no second copy of Chromium to download, patch or keep in memory.
 
 > [!IMPORTANT]
-> Sill is in early development. There are no releases yet, and it has no history page or password
-> manager.
+> Sill is in early development. There are no releases yet, and it has no password manager, extensions or
+> private windows.
 
 ## Highlights
 
@@ -35,14 +35,16 @@ there is no second copy of Chromium to download, patch or keep in memory.
   answer to a form stay alive.
 - **Ads and trackers are blocked inside the engine.** EasyList, EasyPrivacy, the uBlock Origin lists and
   Peter Lowe's list become rules the engine matches itself: no request passes through Sill and no extension process runs.
+- **One look.** Menus, the find bar, downloads, bookmarks, history and settings are drawn by Sill, and the
+  developer tools open beside the page.
 - **Self-contained build.** Every tool and library is pinned by hash inside the project folder.
 
 ## Benchmarks
 
 | State | Sill process, private memory | Engine, committed memory |
 | --- | --- | --- |
-| Blank window | 6.0 MB | No process |
-| 400 tabs, one simple page open | 7.6 to 7.9 MB | 144 to 145 MB |
+| Blank window | 8.1 to 8.2 MB | No process |
+| 400 tabs, one simple page open | 9.9 MB | 151 to 154 MB |
 
 Range of three runs of `tests/e2e/run.ps1` on Windows 11 build 26300 with WebView2 158. The script fails
 when the Sill process exceeds its memory limits.
@@ -70,6 +72,9 @@ build\bin\sill.exe https://example.com    # opens an address, in the running win
 | --- | --- |
 | Ctrl+T / Ctrl+W / Ctrl+Shift+T | New tab / close tab / reopen tab |
 | Ctrl+L | Address field |
+| Ctrl+D / Ctrl+Shift+O | Bookmark the page / bookmarks |
+| Ctrl+H / Ctrl+J / Ctrl+, | History / downloads / settings |
+| Ctrl+F / F12 | Find in the page / developer tools |
 | Ctrl+Shift+B | Turn blocking off or on for the site |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next tab / previous tab |
 | Ctrl+1 to Ctrl+8 / Ctrl+9 | Tab by position / last tab |
@@ -91,24 +96,24 @@ The layers and their rules are in **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 
 - Sill has no telemetry, account or server. Its only network requests are the downloads of the filter
   lists from easylist.to, ublockorigin.github.io and pgl.yoyo.org, about every four days while in use. `--no-blocking` turns it off.
-- What you type leaves the machine only when you press Enter: to the address, or to Google as a search.
-- The session is a local text file. Cookies and site data stay in the local WebView2 profile.
+- What you type leaves the machine only when you press Enter: to the address, or to the search engine chosen in the settings.
+- The session, history, bookmarks and settings are local text files. Cookies and site data stay in the local WebView2 profile.
 - WebView2 is a Microsoft component with its own network activity, such as SmartScreen checks.
 
 ## Development
 
 ```powershell
 build\bin\unit_tests.exe                                    # core logic
-powershell -ExecutionPolicy Bypass -File tests\e2e\run.ps1  # drives the real browser
+powershell -ExecutionPolicy Bypass -File tests\e2e\hidden.ps1 tests\e2e\run.ps1  # the real browser, out of sight
 powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Sanitize
 ```
 
 | Path | Contents |
 | --- | --- |
-| `src/core` | Tab model, session format, address input, discard policy, filter rules |
+| `src/core` | Tabs, session, history, bookmarks, settings, discard policy, filter rules |
 | `src/platform` | Files, handles, UI thread |
-| `src/engine` | WebView2 pages and their lifetime |
-| `src/ui` | Window, tab column, field, drawing |
+| `src/engine` | WebView2 pages and their lifetime, blocking, downloads, developer tools |
+| `src/ui` | Window, tab column, field, menus, cards, drawing |
 | `src/app` | Start-up, commands, session |
 | `tests` | Unit and end-to-end tests |
 
@@ -117,11 +122,11 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 ## Limitations
 
 - Windows 11 x64 only.
-- Blocking covers requests. Empty ad frames are not hidden yet, and filters the engine cannot express
-  exactly are skipped.
+- Elements are not hidden in frames of other sites, and filters the engine cannot express exactly are skipped.
+- Some things are still drawn by the engine, such as dialogs, permissions and lists in forms.
 - A discarded page loses its back and forward history.
 - Push notifications and the Web Payment API are not available in WebView2.
-- The tab column is not exposed to screen readers yet.
+- The interface is not exposed to screen readers yet.
 
 ## Acknowledgements
 
