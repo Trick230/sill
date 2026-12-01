@@ -1,6 +1,7 @@
 #include "app/pages.h"
 
 #include <algorithm>
+#include <iterator>
 #include <set>
 #include <utility>
 
@@ -47,6 +48,7 @@ enum Action {
   kRenameProfile,
   kDeleteProfile,
   kNewProfile,
+  kEditBookmark,
   kBudget,
   kSuspend,
   kDiscard,
@@ -507,6 +509,33 @@ void Pages::RemoveBookmark(const std::wstring& url) {
   if (changed.Remove(url) && !SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
 }
 
+void Pages::EditBookmark(const std::wstring& url, const std::wstring& title,
+                         const std::wstring& folder) {
+  Bookmarks changed = bookmarks_;
+  if (changed.Edit(url, title, folder) && !SaveBookmarks(std::move(changed))) {
+    MessageBeep(MB_ICONWARNING);
+  }
+}
+
+void Pages::RenameFolder(const std::wstring& from, const std::wstring& to) {
+  Bookmarks changed = bookmarks_;
+  if (!changed.RenameFolder(from, to)) return;
+  // Before saving, which shows the card again.
+  const std::wstring shown = popover_folder_;
+  if (shown == from) popover_folder_ = Bookmarks::FolderName(to);
+  if (!SaveBookmarks(std::move(changed))) {
+    popover_folder_ = shown;
+    MessageBeep(MB_ICONWARNING);
+  }
+}
+
+void Pages::RemoveFolder(const std::wstring& folder) {
+  Bookmarks changed = bookmarks_;
+  if (changed.RemoveFolder(folder) && !SaveBookmarks(std::move(changed))) {
+    MessageBeep(MB_ICONWARNING);
+  }
+}
+
 std::vector<PanelRow> Pages::BookmarkRows() {
   std::vector<PanelRow> rows;
   if (!bookmarks_read_) {
@@ -514,24 +543,44 @@ std::vector<PanelRow> Pages::BookmarkRows() {
     return rows;
   }
   if (!note_.empty()) rows.push_back(Note(note_));
-  std::vector<Visit> found;
-  if (!query_.empty()) found = SearchHistory(bookmarks_.items(), query_);
-  const std::vector<Visit>& pages = query_.empty() ? bookmarks_.items() : found;
-  if (pages.empty()) {
+  const std::vector<Visit>& all = bookmarks_.items();
+  // Indexes into all, with the folder before its first one; those outside folders come first.
+  std::vector<size_t> shown;
+  if (query_.empty()) {
+    shown = bookmarks_.loose();
+    for (const std::wstring& folder : bookmarks_.folders()) {
+      std::ranges::copy(bookmarks_.In(folder), std::back_inserter(shown));
+    }
+  } else {
+    for (const Visit& page : SearchHistory(all, query_)) {
+      shown.push_back(static_cast<size_t>(std::ranges::find(all, page.url, &Visit::url) - all.begin()));
+    }
+  }
+  if (shown.empty()) {
     rows.push_back(Note(query_.empty()
                             ? L"Ctrl+D, or the star beside the address, keeps a page here."
                             : L"Nothing matches."));
     return rows;
   }
   std::vector<Target> targets(rows.size());
-  for (const Visit& page : pages) {
-    if (rows.size() >= kMaxRows) break;
+  const std::wstring* folder = nullptr;
+  for (const size_t index : shown) {
+    if (rows.size() + 1 >= kMaxRows) break;  // room for a heading too
+    const Visit& page = all[index];
+    const std::wstring& in = bookmarks_.FolderOf(index);
+    if (query_.empty() && !in.empty() && (!folder || *folder != in)) {
+      folder = &in;
+      rows.push_back(Section(in));
+      targets.emplace_back();
+    }
     PanelRow row;
     row.action = kOpen;
     row.text = page.title.empty() ? DisplayHost(page.url) : page.title;
     row.detail = DisplayHost(page.url);
+    if (!query_.empty() && !in.empty()) row.detail = in + L"   " + row.detail;
     row.icon_url = page.url;
     row.remove = kRemove;
+    row.buttons.push_back({kEditBookmark, L"Edit"});
     row.buttons.push_back({kRemove, L"Remove"});
     rows.push_back(std::move(row));
     targets.push_back({.time = page.time, .url = page.url, .download = 0});
@@ -543,6 +592,10 @@ std::vector<PanelRow> Pages::BookmarkRows() {
 void Pages::OnBookmarkAction(const Target& target, int action) {
   if (action == kOpen) {
     callbacks_.open_bookmark(target.url);
+    return;
+  }
+  if (action == kEditBookmark) {
+    callbacks_.edit_bookmark(target.url);
     return;
   }
   if (action != kRemove) return;
@@ -667,8 +720,18 @@ PopoverPage Pages::MakePopover(InternalPage which) {
   } else if (which == InternalPage::kBookmarks) {
     page.all = L"All bookmarks";
     page.empty = L"Ctrl+D, or the star, keeps a page here.";
-    std::vector<Visit> items = bookmarks_.items();
-    std::ranges::stable_sort(items, std::ranges::greater(), &Visit::time);
+    std::vector<Visit> items;
+    if (std::ranges::find(bookmarks_.folders(), popover_folder_) == bookmarks_.folders().end()) {
+      popover_folder_.clear();  // removed, emptied, or of another profile: the latest instead
+    }
+    if (popover_folder_.empty()) {
+      items = bookmarks_.items();
+      std::ranges::stable_sort(items, std::ranges::greater(), &Visit::time);
+    } else {  // a folder, in its own order
+      page.title = popover_folder_;
+      page.empty = L"Nothing is in this folder.";
+      for (const size_t i : bookmarks_.In(popover_folder_)) items.push_back(bookmarks_.items()[i]);
+    }
     if (items.size() > kPopoverItems) items.resize(kPopoverItems);
     for (const Visit& mark : items) {
       const std::wstring host = DisplayHost(mark.url);

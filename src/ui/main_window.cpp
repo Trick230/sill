@@ -911,11 +911,17 @@ void MainWindow::EndTilePress(bool released) {
   tile_press_ = {};
   sidebar_.EndTileDrag();
   if (GetCapture() == hwnd_) ReleaseCapture();
-  const auto& marks = callbacks_.bookmarks();
-  if (released && press.dragging && press.from != press.to) {
-    callbacks_.on_bookmark_moved(press.from, press.to);
-  } else if (released && !press.dragging && press.from < marks.size()) {
-    callbacks_.on_bookmark(std::wstring(marks[press.from].url), false);
+  const size_t from = sidebar_.TileBookmark(press.from);
+  const size_t to = sidebar_.TileBookmark(press.to);
+  if (from == Sidebar::kNoBookmark) {
+    const std::wstring* folder = sidebar_.TileFolder(press.from);
+    if (folder && released && !press.dragging) {
+      callbacks_.on_folder(*folder);
+    }
+  } else if (released && press.dragging && to != Sidebar::kNoBookmark && from != to) {
+    callbacks_.on_bookmark_moved(from, to);
+  } else if (released && !press.dragging) {
+    callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks().items()[from].url), false);
   }
   Animate();
 }
@@ -931,18 +937,35 @@ void MainWindow::OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done
 }
 
 void MainWindow::OnTileMenu(size_t tile, POINT point) {
-  const auto& marks = callbacks_.bookmarks();
-  if (tile >= marks.size()) return;
-  enum { kOpen = 1, kOpenBehind, kCopy, kRemove };
+  enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove, kOpenAll, kRename };
+  if (const std::wstring* folder = sidebar_.TileFolder(tile)) {
+    ShowMenu({{.id = kOpen, .text = L"Show", .keys = {}, .children = {}},
+              {.id = kOpenAll, .text = L"Open all in new tabs", .keys = {}, .children = {}},
+              {.id = kRename, .text = L"Rename folder…", .keys = {}, .children = {}},
+              MenuLine(),
+              {.id = kRemove, .text = L"Remove folder, keep bookmarks", .keys = {}, .children = {}}},
+             point, [this, name = *folder](std::optional<int> chosen) {
+               if (chosen == kOpen) callbacks_.on_folder(name);
+               if (chosen == kOpenAll) callbacks_.on_folder_open_all(name);
+               if (chosen == kRename) callbacks_.on_folder_rename(name);
+               if (chosen == kRemove) callbacks_.on_folder_removed(name);
+             });
+    return;
+  }
+  const size_t index = sidebar_.TileBookmark(tile);
+  if (index == Sidebar::kNoBookmark) return;
   ShowMenu({{.id = kOpen, .text = L"Open", .keys = {}, .children = {}},
             {.id = kOpenBehind, .text = L"Open in a new tab", .keys = {}, .children = {}},
             {.id = kCopy, .text = L"Copy address", .keys = {}, .children = {}},
+            {.id = kEdit, .text = L"Edit…", .keys = {}, .children = {}},
             MenuLine(),
             {.id = kRemove, .text = L"Remove bookmark", .keys = {}, .children = {}}},
-           point, [this, url = marks[tile].url](std::optional<int> chosen) {
+           point,
+           [this, url = callbacks_.bookmarks().items()[index].url](std::optional<int> chosen) {
              if (chosen == kOpen) callbacks_.on_bookmark(url, false);
              if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
              if (chosen == kCopy) CopyText(hwnd_, url);
+             if (chosen == kEdit) callbacks_.on_bookmark_edit(url);
              if (chosen == kRemove) callbacks_.on_bookmark_removed(url);
            });
 }
@@ -1173,7 +1196,11 @@ void MainWindow::OnClick(POINT point, bool middle) {
   if (middle) {
     if (const Tab* tab = model_.Find(hit.tab); tab && !tab->pinned) host_.Close(tab->id);
     if (hit.kind == Kind::kTile) {
-      callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks()[hit.tile].url), true);
+      if (const size_t index = sidebar_.TileBookmark(hit.tile); index != Sidebar::kNoBookmark) {
+        callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks().items()[index].url), true);
+      } else if (const std::wstring* folder = sidebar_.TileFolder(hit.tile)) {
+        callbacks_.on_folder_open_all(*folder);
+      }
     }
     return;
   }

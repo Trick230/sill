@@ -85,6 +85,9 @@ class Application : public TabModelObserver {
   void ShowPopover(InternalPage page);
   void OnPopover(Popover::Part part, size_t index);
   void OpenBookmark(std::wstring url, bool background);
+  void ShowFolder(const std::wstring& folder);  // its card
+  void AskEditBookmark(const std::wstring& url);
+  void AskRenameFolder(const std::wstring& folder);
   void ApplySettings();
   TabHost::Config HostConfig();
   void OnLowMemory();

@@ -238,7 +238,17 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
-  callbacks.bookmarks = [this]() -> const std::vector<Visit>& { return pages_.bookmarks(); };
+  callbacks.bookmarks = [this]() -> const Bookmarks& { return pages_.bookmarks(); };
+  callbacks.on_bookmark_edit = [this](const std::wstring& address) { AskEditBookmark(address); };
+  callbacks.on_folder = [this](const std::wstring& folder) { ShowFolder(folder); };
+  callbacks.on_folder_open_all = [this](const std::wstring& folder) {
+    const Bookmarks& marks = pages_.bookmarks();
+    for (const size_t i : marks.In(folder)) OpenBookmark(marks.items()[i].url, true);
+  };
+  callbacks.on_folder_rename = [this](const std::wstring& folder) { AskRenameFolder(folder); };
+  callbacks.on_folder_removed = [this](const std::wstring& folder) {
+    pages_.RemoveFolder(folder);
+  };
   callbacks.on_bookmark = [this](const std::wstring& address, bool background) {
     OpenBookmark(address, background);
   };
@@ -337,6 +347,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   };
   pages.spaces = [this]() -> const Spaces& { return spaces_; };
   pages.open_settings = [this] { OpenInternal(kSettingsUrl); };
+  pages.edit_bookmark = [this](const std::wstring& address) { AskEditBookmark(address); };
   pages.space_action = [this](SpaceAction action, uint32_t id) { OnSpaceAction(action, id); };
   pages.refresh_permissions = [this] { host_.RefreshPermissions(); };
   pages.forget_permission = [this](const SitePermission& one) { host_.ForgetPermission(one); };
@@ -1027,6 +1038,11 @@ void Application::ShowPopover(InternalPage page) {
     return;
   }
   extensions_card_ = false;
+  if (!pages_.popover_folder().empty()) {  // a folder's card is another one
+    pages_.SetPopoverFolder({});
+    window_.ShowPopover(page, pages_.MakePopover(page), false);
+    return;
+  }
   const bool same = pages_.popover_page() == page;
   if (same && window_.popover_visible() && !window_.popover_brief()) {
     window_.HidePopover();  // asked for twice: the whole list
@@ -1074,6 +1090,41 @@ void Application::OpenBookmark(std::wstring url, bool background) {
     }
   }
   model_.Add(std::move(url), !background, true);
+}
+
+void Application::ShowFolder(const std::wstring& folder) {
+  extensions_card_ = false;
+  const bool same =
+      pages_.popover_page() == InternalPage::kBookmarks && pages_.popover_folder() == folder;
+  if (same && window_.popover_visible() && !window_.popover_brief()) {
+    window_.HidePopover();
+    return;
+  }
+  if (same && window_.popover_just_hidden()) return;  // by this very click
+  pages_.SetPopoverFolder(folder);
+  window_.ShowPopover(InternalPage::kBookmarks, pages_.MakePopover(InternalPage::kBookmarks),
+                      false);
+}
+
+void Application::AskEditBookmark(const std::wstring& url) {
+  const Bookmarks& marks = pages_.bookmarks();
+  const auto it = std::ranges::find(marks.items(), url, &Visit::url);
+  if (it == marks.items().end()) return;
+  const size_t index = static_cast<size_t>(it - marks.items().begin());
+  Question question = NameQuestion(L"Edit bookmark", DisplayHost(url), it->title);
+  question.fields.push_back({.label = L"Folder", .text = marks.FolderOf(index)});
+  question.buttons = {L"Save", L"Cancel"};
+  window_.Ask(std::move(question), [this, url](const std::optional<Answer>& answer) {
+    if (IsYes(answer)) pages_.EditBookmark(url, answer->fields[0], answer->fields[1]);
+  });
+}
+
+void Application::AskRenameFolder(const std::wstring& folder) {
+  Question question =
+      NameQuestion(L"Rename folder", L"A folder of that name takes these in.", folder);
+  window_.Ask(std::move(question), [this, folder](const std::optional<Answer>& answer) {
+    if (IsYes(answer)) pages_.RenameFolder(folder, answer->fields[0]);
+  });
 }
 
 void Application::SaveSession() {

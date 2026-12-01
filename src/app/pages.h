@@ -58,6 +58,7 @@ class Pages {
     std::function<const Spaces&()> spaces;
     std::function<void(SpaceAction action, uint32_t id)> space_action;
     std::function<void()> open_settings;
+    std::function<void(const std::wstring& url)> edit_bookmark;
     std::function<std::vector<SitePermission>()> permissions;
     std::function<void()> refresh_permissions;
     std::function<void(const SitePermission& permission)> forget_permission;
@@ -91,12 +92,18 @@ class Pages {
   PopoverPage MakePopover(InternalPage page);
   void OnPopover(bool side, size_t index);
   InternalPage popover_page() const { return popover_page_; }
+  // The card of bookmarks shows that folder, or the latest of all for "".
+  void SetPopoverFolder(std::wstring folder) { popover_folder_ = std::move(folder); }
+  const std::wstring& popover_folder() const { return popover_folder_; }
 
   // A page was visited, whose history is in that file.
   void Record(const std::wstring& history_path, const std::wstring& url, const std::wstring& title);
-  const std::vector<Visit>& bookmarks() const { return bookmarks_.items(); }
-  void MoveBookmark(size_t from, size_t to);
+  const Bookmarks& bookmarks() const { return bookmarks_; }
+  void MoveBookmark(size_t from, size_t to);  // indexes into bookmarks().items()
   void RemoveBookmark(const std::wstring& url);
+  void EditBookmark(const std::wstring& url, const std::wstring& title, const std::wstring& folder);
+  void RenameFolder(const std::wstring& from, const std::wstring& to);
+  void RemoveFolder(const std::wstring& folder);  // its bookmarks stay
   // Keeps the page, or no longer when it is kept.
   void ToggleBookmark(const std::wstring& url, const std::wstring& title);
   // From the history and the bookmarks. What it needs is read at the first call and kept until
@@ -159,6 +166,7 @@ class Pages {
   std::vector<Target> targets_;
   InternalPage popover_page_ = InternalPage::kNone;
   std::vector<Target> popover_targets_;
+  std::wstring popover_folder_;
 };
 
 }  // namespace sill

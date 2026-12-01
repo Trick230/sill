@@ -61,3 +61,52 @@ TEST(BookmarksTakeTheTitleThatComesLater) {
   CHECK(!marks.Retitle(L"https://b.test/", L"B"));
   CHECK(marks.items()[0].title == L"A");
 }
+
+TEST(BookmarksKeepTheirFolders) {
+  Bookmarks marks;
+  marks.Add({1, L"https://a.test/", L"A"});
+  marks.Add({2, L"https://b.test/", L"B"}, L"  Work\t");
+  marks.Add({3, L"https://c.test/", L"C"}, L"Play");
+  marks.Add({4, L"https://d.test/", L"D"}, L"Work");
+  CHECK(marks.loose() == std::vector<size_t>{0});
+  CHECK((marks.folders() == std::vector<std::wstring>{L"Work", L"Play"}));
+  CHECK((marks.In(L"Work") == std::vector<size_t>{1, 3}));
+  const Bookmarks back = Bookmarks::Decode(marks.Encode());
+  CHECK(back.items() == marks.items());
+  CHECK(back.FolderOf(1) == L"Work");
+  CHECK(back.FolderOf(0).empty());
+  CHECK(back.folders() == marks.folders());
+}
+
+TEST(BookmarksAreEditedAndRefiled) {
+  Bookmarks marks;
+  marks.Add({1, L"https://a.test/", L"A"}, L"Work");
+  marks.Add({2, L"https://b.test/", L"B"});
+  CHECK(!marks.Edit(L"https://a.test/", L"A", L"Work"));
+  CHECK(!marks.Edit(L"https://x.test/", L"X", L""));
+  CHECK(marks.Edit(L"https://b.test/", L"Bee", L"Work"));  // goes last in it
+  CHECK((marks.In(L"Work") == std::vector<size_t>{0, 1}));
+  CHECK(marks.items()[1].title == L"Bee");
+  CHECK(marks.Edit(L"https://a.test/", L"A", L""));
+  CHECK(marks.loose() == std::vector<size_t>{1});
+  CHECK(marks.RenameFolder(L"Work", L"Jobs"));
+  CHECK(!marks.RenameFolder(L"Work", L"Jobs"));
+  CHECK(!marks.RenameFolder(L"Jobs", L"  "));
+  CHECK(marks.folders() == std::vector<std::wstring>{L"Jobs"});
+  CHECK(marks.RemoveFolder(L"Jobs"));
+  CHECK(!marks.RemoveFolder(L""));
+  CHECK(marks.folders().empty());
+  CHECK(marks.loose().size() == 2);
+  CHECK(marks.Remove(L"https://a.test/"));
+  CHECK(marks.loose() == std::vector<size_t>{0});
+}
+
+TEST(BookmarksOfThreeFieldsAndOfFourAreRead) {
+  const Bookmarks marks = Bookmarks::Decode("1\thttps://a.test/\tA\tNews\r\n2\thttps://b.test/\tB\n");
+  CHECK(marks.items().size() == 2);
+  CHECK(marks.FolderOf(0) == L"News");
+  CHECK(marks.items()[0].title == L"A");
+  CHECK(marks.FolderOf(1).empty());
+  CHECK(Bookmarks::FolderName(std::wstring(100, L'x')).size() == 60);
+  CHECK(Bookmarks::FolderName(std::wstring(59, L'x') + L"\U0001F600").size() == 59);
+}

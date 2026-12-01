@@ -80,14 +80,19 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
-    std::function<const std::vector<Visit>&()> bookmarks;
+    std::function<const Bookmarks&()> bookmarks;
     std::function<void(const std::wstring& url, bool background)> on_bookmark;
+    std::function<void(const std::wstring& url)> on_bookmark_edit;
+    std::function<void(const std::wstring& folder)> on_folder;  // its tile was clicked
+    std::function<void(const std::wstring& folder)> on_folder_open_all;
+    std::function<void(const std::wstring& folder)> on_folder_rename;
+    std::function<void(const std::wstring& folder)> on_folder_removed;
     std::function<void(size_t index)> on_space;
     // At a point of the window.
     std::function<void(size_t index, POINT point)> on_space_menu;
     std::function<void(POINT point)> on_profile_menu;
     std::function<void(TabId id)> on_show_tab;  // in whatever space
-    std::function<void(size_t from, size_t to)> on_bookmark_moved;
+    std::function<void(size_t from, size_t to)> on_bookmark_moved;  // indexes into items()
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;
     // The names of the sign-ins that are kept for a page, and which was chosen: the last is a new

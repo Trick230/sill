@@ -23,6 +23,7 @@ constexpr wchar_t kGlyphReload[] = L"\uE72C";
 constexpr wchar_t kGlyphHistory[] = L"\uE81C";
 constexpr wchar_t kGlyphDownloads[] = L"\uE896";
 constexpr wchar_t kGlyphBookmarks[] = L"\uE728";
+constexpr wchar_t kGlyphFolder[] = L"\uE8B7";
 constexpr wchar_t kGlyphStar[] = L"\uE734";
 constexpr wchar_t kGlyphStarFull[] = L"\uE735";
 constexpr wchar_t kGlyphSettings[] = L"\uE713";
@@ -246,9 +247,22 @@ void Sidebar::PaintSpaces(Painter& painter, const Theme& theme) const {
                hover_.kind == Kind::kProfile ? theme.text : theme.text_muted, TextAlign::kCenter);
 }
 
-const std::vector<Visit>& Sidebar::Marks() const {
-  static const std::vector<Visit> none;
+const Bookmarks& Sidebar::Marks() const {
+  static const Bookmarks none;
   return bookmarks_ ? bookmarks_() : none;
+}
+
+size_t Sidebar::LooseTiles() const {
+  return TileCount() - std::min(Marks().folders().size(), TileCount());
+}
+
+size_t Sidebar::TileBookmark(size_t tile) const {
+  return tile < LooseTiles() ? Marks().loose()[tile] : kNoBookmark;
+}
+
+const std::wstring* Sidebar::TileFolder(size_t tile) const {
+  const size_t loose = LooseTiles();
+  return tile >= loose && tile < TileCount() ? &Marks().folders()[tile - loose] : nullptr;
 }
 
 int Sidebar::TileColumns() const {
@@ -260,7 +274,10 @@ int Sidebar::TileColumns() const {
 
 size_t Sidebar::TileCount() const {
   if (!show_bookmarks_) return 0;
-  return std::min(Marks().size(), static_cast<size_t>(TileColumns()) * kTileRows);
+  // The folders keep their places when there are more bookmarks than room.
+  const size_t room = static_cast<size_t>(TileColumns()) * kTileRows;
+  const size_t folders = std::min(Marks().folders().size(), room);
+  return folders + std::min(Marks().loose().size(), room - folders);
 }
 
 int Sidebar::GridHeight() const {
@@ -288,7 +305,7 @@ RECT Sidebar::TileRect(size_t index) const {
 size_t Sidebar::NearestTile(POINT point) const {
   size_t nearest = 0;
   int64_t least = -1;
-  for (size_t i = 0; i < TileCount(); ++i) {
+  for (size_t i = 0; i < LooseTiles(); ++i) {
     const RECT tile = TileRect(i);
     const int64_t x = point.x - (tile.left + tile.right) / 2;
     const int64_t y = point.y - (tile.top + tile.bottom) / 2;
@@ -437,15 +454,20 @@ void Sidebar::PaintCaption(Painter& painter, const Theme& theme, bool maximized)
 }
 
 void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
-  if (hover_.kind == Kind::kTile && hover_.tile < Marks().size() && !editing_) {
-    // The name of the bookmark under the pointer, which shows only its icon.
-    const Visit& mark = Marks()[hover_.tile];
+  if (hover_.kind == Kind::kTile && hover_.tile < TileCount() && !editing_) {
+    // The name of the bookmark or folder under the pointer, which shows only its icon.
+    std::wstring text;
+    if (const std::wstring* folder = TileFolder(hover_.tile)) {
+      text = *folder;
+    } else {
+      const Visit& mark = Marks().items()[TileBookmark(hover_.tile)];
+      text = mark.title.empty() ? DisplayHost(mark.url) : mark.title;
+    }
     const RECT row = AddressRect();
     if (!ActiveIsBlank()) painter.FillRound(row, Radius(), theme.surface);
     RECT name = row;
     InflateRect(&name, -Scale(metrics::kRowLead, dpi_), 0);
-    painter.Text(mark.title.empty() ? DisplayHost(mark.url) : mark.title, name, TextStyle::kBody,
-                 theme.text_muted, TextAlign::kCenter);
+    painter.Text(text, name, TextStyle::kBody, theme.text_muted, TextAlign::kCenter);
     return;
   }
   // A blank tab has its own field, in the middle of the page.
@@ -464,7 +486,7 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
                theme.text, TextAlign::kCenter);
   if (!HasStar()) return;
   // Always there for a page that is kept, and under the pointer for the others.
-  const bool kept = std::ranges::find(Marks(), tab.url, &Visit::url) != Marks().end();
+  const bool kept = Marks().Contains(tab.url);
   const Color color = hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
   if (kept || hover > 0) {
     painter.Text(kept ? kGlyphStarFull : kGlyphStar, StarRect(), TextStyle::kIcon,
@@ -473,9 +495,19 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
 }
 
 void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
-  const size_t count = TileCount();
+  const size_t count = LooseTiles();
   const Tab* active = model_.Find(model_.active_id());
   const bool dragging = tile_from_ != tile_to_ && tile_from_ < count && tile_to_ < count;
+  for (size_t i = count; i < TileCount(); ++i) {
+    const RECT rect = TileRect(i);
+    painter.FillRound(rect, Radius(), theme.surface);
+    const float hover = hover_.kind == Kind::kTile && hover_.tile == i && !dragging
+                            ? HoverOf(Kind::kTile)
+                            : 0.0f;
+    if (hover > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
+    painter.Text(kGlyphFolder, rect, TextStyle::kIcon, hover > 0 ? theme.text : theme.text_muted,
+                 TextAlign::kCenter);
+  }
   for (size_t i = 0; i < count; ++i) {
     // Which bookmark stands here, once the dragged one is let go.
     size_t which = i;
@@ -486,7 +518,7 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
     } else if (dragging && tile_from_ > tile_to_ && i > tile_to_ && i <= tile_from_) {
       which = i - 1;
     }
-    const std::wstring& url = Marks()[which].url;
+    const std::wstring& url = Marks().items()[TileBookmark(which)].url;
     const RECT rect = TileRect(i);
     const bool open = active && active->url == url;
     painter.FillRound(rect, Radius(), open ? theme.selected : theme.surface);

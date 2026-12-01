@@ -1,4 +1,5 @@
-// The pages the user keeps, in an order of their own. Few, so all of them stay in memory.
+// The pages the user keeps, in an order of their own, some of them in folders. Few, so all of them
+// stay in memory.
 #pragma once
 
 #include <cstddef>
@@ -12,22 +13,43 @@ namespace sill {
 
 class Bookmarks {
  public:
-  // One per line, in the format of the history.
+  // One per line, in the format of the history, with the folder after a fourth tab when it has one.
   static Bookmarks Decode(std::string_view data);
-  std::string Encode() const { return EncodeHistory(items_); }
+  std::string Encode() const;
 
-  const std::vector<Visit>& items() const { return items_; }
+  // A name a folder can have: on one line, without spaces at its ends, not too long.
+  static std::wstring FolderName(std::wstring_view text);
+
+  const std::vector<Visit>& items() const { return items_; }  // every one, in folders or not
+  const std::wstring& FolderOf(size_t index) const { return folders_[index]; }
+  // Indexes into items() of those outside folders, and the folders in the order of their first.
+  const std::vector<size_t>& loose() const { return loose_; }
+  const std::vector<std::wstring>& folders() const { return folder_names_; }
+  std::vector<size_t> In(std::wstring_view folder) const;  // indexes into items()
   bool Contains(std::wstring_view url) const;
 
   // Puts it last. False when the address is there already or is not one of the web.
-  bool Add(Visit page);
+  bool Add(Visit page, std::wstring_view folder = {});
   // False when it is not there or has that title already.
   bool Retitle(std::wstring_view url, std::wstring_view title);
-  void Move(size_t from, size_t to);
+  // A title and a folder ("" for none). One that changes folder goes last in the new one. False when
+  // it is not there or nothing changes.
+  bool Edit(std::wstring_view url, std::wstring_view title, std::wstring_view folder);
+  // Into the one of that name when there is one. False when nothing changes.
+  bool RenameFolder(std::wstring_view from, std::wstring_view to);
+  // Its bookmarks stay, outside folders. False when there is no such folder.
+  bool RemoveFolder(std::wstring_view folder);
+  void Move(size_t from, size_t to);  // indexes into items(); it keeps its folder
   bool Remove(std::wstring_view url);  // false when it is not there
 
  private:
+  void Index();
+  bool Refile(std::wstring_view from, std::wstring_view to);  // every one of that folder
+
   std::vector<Visit> items_;
+  std::vector<std::wstring> folders_;  // of each one of items_, "" for none
+  std::vector<size_t> loose_;
+  std::vector<std::wstring> folder_names_;
 };
 
 }  // namespace sill

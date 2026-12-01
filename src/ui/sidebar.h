@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "core/history.h"
+#include "core/bookmarks.h"
 #include "core/motion.h"
 #include "core/tab_model.h"
 #include "ui/icon_cache.h"
@@ -46,7 +46,7 @@ struct SidebarHit {
   };
   Kind kind = Kind::kNone;
   TabId tab = kNoTab;
-  size_t tile = 0;  // the bookmark, or the space
+  size_t tile = 0;  // of the grid of bookmarks, or the space
 
   bool operator==(const SidebarHit&) const = default;
 };
@@ -79,7 +79,7 @@ class Sidebar {
   void SetNavigation(std::function<Navigation()> navigation) {
     navigation_ = std::move(navigation);
   }
-  void SetBookmarks(std::function<const std::vector<Visit>&()> bookmarks) {
+  void SetBookmarks(std::function<const Bookmarks&()> bookmarks) {
     bookmarks_ = std::move(bookmarks);
   }
   void SetSpaces(SpaceStrip spaces) { spaces_ = std::move(spaces); }
@@ -92,7 +92,11 @@ class Sidebar {
     tile_to_ = to;
   }
   void EndTileDrag() { tile_from_ = tile_to_ = 0; }
-  size_t NearestTile(POINT point) const;
+  size_t NearestTile(POINT point) const;  // of those of a bookmark
+  // What a tile of the grid shows: a bookmark, as an index into its items(), or a folder.
+  static constexpr size_t kNoBookmark = static_cast<size_t>(-1);
+  size_t TileBookmark(size_t tile) const;
+  const std::wstring* TileFolder(size_t tile) const;  // nothing for a bookmark
   void SetShown(bool bookmarks, bool close_always) {
     show_bookmarks_ = bookmarks;
     close_always_ = close_always;
@@ -157,7 +161,8 @@ class Sidebar {
   RECT StarRect() const;  // in the address
   bool HasStar() const;
   RECT CaptionButtonRect(int from_right) const;
-  const std::vector<Visit>& Marks() const;
+  const Bookmarks& Marks() const;
+  size_t LooseTiles() const;  // of bookmarks outside folders; the folders come after them
   int TileColumns() const;
   size_t TileCount() const;
   int GridHeight() const;  // with the gap under it, 0 when there is none
@@ -187,7 +192,7 @@ class Sidebar {
   IconCache& icons_;
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
-  std::function<const std::vector<Visit>&()> bookmarks_;
+  std::function<const Bookmarks&()> bookmarks_;
   SpaceStrip spaces_;
   size_t tile_from_ = 0;
   size_t tile_to_ = 0;
