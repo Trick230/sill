@@ -47,6 +47,14 @@ constexpr wchar_t kBridge[] =
   // In the language of Sill, and not in that of the sites.
   Object.defineProperty(navigator, 'language', { get: () => 'en-US' });
   Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+  // Not seen until it is as it should be, or takes too long.
+  const look = (how) => document.documentElement?.style.setProperty('visibility', how);
+  let shown = false;
+  const show = () => { shown = true; look('visible'); };
+  const hide = () => { if (!shown) look('hidden'); };
+  hide();
+  addEventListener('DOMContentLoaded', hide);
+  setTimeout(show, 2500);
   // The panel of the last time, or the elements, and no page of news.
   let wanted = 'elements';
   let touched = false;
@@ -61,6 +69,7 @@ constexpr wchar_t kBridge[] =
       await new Promise((done) => setTimeout(done, wait));
       if (panel && !touched) await ViewManager.ViewManager.instance().showView(wanted);
       try { InspectorView.InspectorView.instance().tabbedPane.closeTab('welcome'); } catch {}
+      show();
     }
   };
 })())js";

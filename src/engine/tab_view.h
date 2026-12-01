@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "core/menu_item.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
 
@@ -33,6 +34,10 @@ class TabViewDelegate {
   virtual void OnViewCloseRequested(TabId id) = 0;
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
+  // The page wants a menu, at a point of its own window. `done` has to be called, with the row that
+  // was chosen or with nothing.
+  virtual void OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+                          std::function<void(std::optional<int>)> done) = 0;
   virtual void OnViewInspect(TabId id, POINT point) = 0;         // in pixels of the page
   virtual void OnViewFound(TabId id, int index, int count) = 0;  // the index is from 1
   // True when the key is a Sill shortcut and the page must not see it.

@@ -30,6 +30,16 @@ function Stop-WebServer($server) {
 
 # Runs a script in the page whose URL starts with $url. A gesture counts as a click by the user.
 function Invoke-Page([int]$port, [string]$url, [string]$script, [bool]$gesture = $false) {
+  $reply = Invoke-Protocol $port $url 'Runtime.evaluate' @{ expression = $script; userGesture = $gesture; returnByValue = $true }
+  return $reply.result.result.value
+}
+# A button of the mouse, at a point of the page.
+function Send-PageButton([int]$port, [string]$url, [int]$x, [int]$y, [string]$button) {
+  foreach ($type in 'mousePressed', 'mouseReleased') {
+    [void](Invoke-Protocol $port $url 'Input.dispatchMouseEvent' @{ type = $type; x = $x; y = $y; button = $button; clickCount = 1 })
+  }
+}
+function Invoke-Protocol([int]$port, [string]$url, [string]$method, $params) {
   $targets = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" -TimeoutSec 5) | ForEach-Object { $_ }
   $target = $targets | Where-Object { $_.type -eq 'page' -and $_.url.StartsWith($url) } | Select-Object -First 1
   if (-not $target) { throw "no page at $url" }
@@ -37,13 +47,12 @@ function Invoke-Page([int]$port, [string]$url, [string]$script, [bool]$gesture =
   $none = [Threading.CancellationToken]::None
   try {
     if (-not $socket.ConnectAsync([Uri]$target.webSocketDebuggerUrl, $none).Wait(5000)) { throw 'DevTools did not answer' }
-    $request = @{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; userGesture = $gesture; returnByValue = $true } } | ConvertTo-Json -Depth 5 -Compress
+    $request = @{ id = 1; method = $method; params = $params } | ConvertTo-Json -Depth 5 -Compress
     $bytes = New-Object ArraySegment[byte] (, [Text.Encoding]::UTF8.GetBytes($request))
     [void]$socket.SendAsync($bytes, 'Text', $true, $none).Wait(5000)
     $buffer = New-Object ArraySegment[byte] (, (New-Object byte[] 65536))
     $receive = $socket.ReceiveAsync($buffer, $none)
     if (-not $receive.Wait(5000)) { throw 'DevTools did not answer' }
-    $reply = [Text.Encoding]::UTF8.GetString($buffer.Array, 0, $receive.Result.Count) | ConvertFrom-Json
-    return $reply.result.result.value
+    return [Text.Encoding]::UTF8.GetString($buffer.Array, 0, $receive.Result.Count) | ConvertFrom-Json
   } finally { $socket.Dispose() }
 }

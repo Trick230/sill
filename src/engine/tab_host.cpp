@@ -169,6 +169,21 @@ void TabHost::ToggleDevTools() {
   }
 }
 
+void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+                         std::function<void(std::optional<int>)> done) {
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, items = std::move(items), point,
+                   done = std::move(done)]() mutable {
+    if (alive.expired() || !delegate_ || id != model_.active_id()) {
+      done(std::nullopt);
+      return;
+    }
+    const RECT page = PageBounds();
+    delegate_->OnHostMenu(std::move(items), {page.left + point.x, page.top + point.y},
+                          std::move(done));
+  });
+}
+
 void TabHost::OnViewInspect(TabId id, POINT point) {
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, point] {
     if (alive.expired() || id != model_.active_id()) return;

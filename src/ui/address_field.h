@@ -55,7 +55,12 @@ class AddressField {
   void OnDoubleClick(POINT point);
   void OnMouseDrag(POINT point);
   void OnMouseUp() { selecting_ = false; }
-  void OnContextMenu(POINT screen);
+  bool HasSelection() const { return selection_start_ != selection_end_; }
+  // A command of a menu, such as WM_COPY.
+  void Edit(UINT message, WPARAM wparam = 0, LPARAM lparam = 0) {
+    SendMessageW(edit_, message, wparam, lparam);
+    Refresh();
+  }
 
   const RECT& box() const { return box_; }
   bool visible() const { return visible_; }

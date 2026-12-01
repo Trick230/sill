@@ -313,13 +313,6 @@ void AddressField::OnMouseDrag(POINT point) {
   if (selecting_) Select(anchor_, IndexAt(point));
 }
 
-void AddressField::OnContextMenu(POINT screen) {
-  Focus();
-  SendMessageW(edit_, WM_CONTEXTMENU, reinterpret_cast<WPARAM>(edit_),
-               MAKELPARAM(screen.x, screen.y));
-  Refresh();
-}
-
 bool AddressField::CopyAll() const {
   if (selection_start_ != 0 || selection_end_ != text_.size() || text_ != content_.text ||
       content_.copied.empty()) {

@@ -14,6 +14,7 @@
 #include "ui/address_field.h"
 #include "ui/find_bar.h"
 #include "ui/icon_cache.h"
+#include "ui/menu.h"
 #include "ui/painter.h"
 #include "ui/panel.h"
 #include "ui/popover.h"
@@ -100,7 +101,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnBookmarksChanged();
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
+  void HideMenu() { menu_.Hide(); }
   void HidePopover() { popover_.Hide(); }
+  bool menu_visible() const { return menu_.visible(); }
   bool popover_visible() const { return popover_.visible(); }
   bool popover_brief() const { return popover_.brief(); }
   bool popover_just_hidden() const { return popover_.JustHidden(); }
@@ -116,6 +119,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool OnHostKey(UINT virtual_key, bool repeated) override {
     return HandleKey(virtual_key, repeated);
   }
+  void OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) override;
   void OnHostFound(int index, int count) override;
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
@@ -132,7 +136,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnClick(POINT point, bool middle);
   void DragTo(POINT point);
   void EndTilePress(bool released);
+  void ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done);
   void OnTileMenu(size_t tile, POINT point);
+  void OnTabMenu(TabId id, POINT point);
+  void OnFieldMenu(POINT point);
   void EndDrag();
   void OnFocus();
   bool OnCopyData(const COPYDATASTRUCT& data);
@@ -175,6 +182,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   SuggestionList suggestions_{icons_};
   Popover popover_{painter_, icons_};
   FindBar find_{painter_};
+  Menu menu_{painter_};
   // What was looked for in each tab, and in which page.
   struct FindText {
     std::wstring page;

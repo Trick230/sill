@@ -31,7 +31,8 @@ enum TestQuery : WPARAM {
   kRulesInstalled,
   kPopoverVisible,
   kFound,
-  kTools
+  kTools,
+  kMenu
 };
 
 uint64_t Now() { return GetTickCount64(); }
@@ -413,6 +414,7 @@ void Application::OnClosing() {
   // A menu, move or resize in progress is a loop of its own that would keep the process alive.
   SendMessageW(window_.hwnd(), WM_CANCELMODE, 0, 0);
   window_.HidePopover();
+  window_.HideMenu();
   ShowWindow(window_.hwnd(), SW_HIDE);
   host_.CloseAll();
   PostQuitMessage(0);
@@ -482,6 +484,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kTools:
       *result = host_.tools_visible();
+      break;
+    case kMenu:
+      *result = window_.menu_visible();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

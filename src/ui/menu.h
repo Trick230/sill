@@ -1,0 +1,82 @@
+// A menu drawn by Sill, for its own things and for those of the pages. Its windows are above
+// everything else of the program, as a menu of Windows is.
+#pragma once
+
+#include <windows.h>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "core/menu_item.h"
+#include "ui/painter.h"
+#include "ui/theme.h"
+
+namespace sill {
+
+class Menu {
+ public:
+  using Done = std::function<void(std::optional<int> chosen)>;
+
+  explicit Menu(Painter& painter) : painter_(painter) {}
+  ~Menu();
+  Menu(const Menu&) = delete;
+  Menu& operator=(const Menu&) = delete;
+
+  bool Create(HWND owner, HINSTANCE instance) { return CreateAs(owner, instance, nullptr); }
+
+  // At a point of the screen. `done` is called once, when it goes.
+  void Show(std::vector<MenuItem> items, POINT point, UINT dpi, const Theme& theme, bool motion,
+            Done done);
+  void Hide() { Finish(std::nullopt); }
+  bool visible() const { return visible_; }
+
+ private:
+  static constexpr size_t kNone = static_cast<size_t>(-1);
+
+  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+  LRESULT OnMessage(UINT message, WPARAM wparam, LPARAM lparam);
+  bool CreateAs(HWND owner, HINSTANCE instance, Menu* parent);
+  Menu& Root() { return parent_ ? parent_->Root() : *this; }
+  void Open(std::vector<MenuItem> items, const RECT& beside, bool is_child);
+  void Close();  // this one and what it opened
+  void Finish(std::optional<int> chosen, bool focus_owner = true);
+  void OpenChild(size_t index, bool by_key);
+  bool OnKey(UINT key);
+  void Step(int step);
+  void Choose(size_t index);
+  void SetHover(size_t index);
+  void OnTimer(UINT_PTR timer);
+  void Paint();
+  void PaintRow(size_t index);
+  int RowHeight(size_t index) const;
+  int Width() const;
+  int Height() const;
+  RECT RowRect(size_t index) const;
+  size_t RowAt(POINT point) const;
+  bool IsChoice(size_t index) const;
+  int S(int size) const { return Scale(size, dpi_); }
+
+  Painter& painter_;
+  Menu* parent_ = nullptr;
+  std::unique_ptr<Menu> child_;  // made at the first submenu, and kept
+  size_t child_row_ = kNone;
+  HWND hwnd_ = nullptr;
+  HWND owner_ = nullptr;
+  HINSTANCE instance_ = nullptr;
+  std::vector<MenuItem> items_;
+  Done done_;
+  Theme theme_;
+  UINT dpi_ = 96;
+  int width_ = 0;
+  size_t hover_ = kNone;
+  bool visible_ = false;
+  bool motion_ = false;
+  bool tracking_ = false;
+  bool pressed_ = false;  // in here: the button that opened it may still be down
+  int alpha_ = 255;
+};
+
+}  // namespace sill

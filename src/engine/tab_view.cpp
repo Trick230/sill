@@ -82,6 +82,53 @@ std::string PngIn(std::wstring_view json) {
   return DecodeBase64(json.substr(0, end)).value_or("");
 }
 
+constexpr int kInspectItem = -1;
+constexpr int kSubmenuItem = -2;
+
+// What the engine would show in a menu.
+std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection) {
+  std::vector<MenuItem> out;
+  UINT32 count = 0;
+  collection->get_Count(&count);
+  for (UINT32 i = 0; i < count; ++i) {
+    ComPtr<ICoreWebView2ContextMenuItem> item;
+    COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND kind{};
+    if (FAILED(collection->GetValueAtIndex(i, item.Out())) || FAILED(item->get_Kind(&kind))) {
+      continue;
+    }
+    MenuItem row;
+    if (kind != COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR) {
+      CoString name;
+      CoString label;
+      CoString keys;
+      BOOL enabled = TRUE;
+      BOOL checked = FALSE;
+      INT32 id = 0;
+      item->get_Name(name.Out());
+      item->get_Label(label.Out());
+      item->get_ShortcutKeyDescription(keys.Out());
+      item->get_IsEnabled(&enabled);
+      item->get_IsChecked(&checked);
+      item->get_CommandId(&id);
+      row.id = id > 0 ? id : kSubmenuItem;
+      row.text = std::wstring_view(name.c_str()) == L"openLinkInNewWindow"
+                     ? std::wstring(L"Open link in new tab")
+                     : PlainLabel(label.c_str());
+      row.keys = keys.c_str();
+      row.enabled = enabled != FALSE;
+      row.checked = checked != FALSE;
+      ComPtr<ICoreWebView2ContextMenuItemCollection> children;
+      if (kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU &&
+          SUCCEEDED(item->get_Children(children.Out())) && children) {
+        row.children = ItemsOf(children.get());
+      }
+      if (row.id == kSubmenuItem && row.children.empty()) continue;
+    }
+    out.push_back(std::move(row));
+  }
+  return out;
+}
+
 std::string ReadStream(IStream* stream, size_t max_bytes) {
   std::string data;
   char buffer[4096];
@@ -404,32 +451,28 @@ void TabView::SubscribeMenu() {
   view11->add_ContextMenuRequested(
       SILL_CALLBACK(
           ContextMenuRequestedEventHandler,
-          [this](ICoreWebView2* sender, ICoreWebView2ContextMenuRequestedEventArgs* args) {
-            ComPtr<ICoreWebView2Environment> environment;
-            ComPtr<ICoreWebView2ContextMenuItemCollection> items;
-            ComPtr<ICoreWebView2ContextMenuItem> item;
-            const auto view2 = SILL_AS(ComPtr<ICoreWebView2>::Share(sender), ICoreWebView2_2);
-            if (!view2 || FAILED(view2->get_Environment(environment.Out()))) return;
-            const auto environment9 = SILL_AS(environment, ICoreWebView2Environment9);
+          [this](ICoreWebView2*, ICoreWebView2ContextMenuRequestedEventArgs* args) {
+            ComPtr<ICoreWebView2ContextMenuItemCollection> collection;
+            ComPtr<ICoreWebView2Deferral> deferral;
             POINT point{};
-            UINT32 count = 0;
-            if (!environment9 || FAILED(args->get_MenuItems(items.Out())) ||
-                FAILED(args->get_Location(&point)) || FAILED(items->get_Count(&count)) ||
-                FAILED(environment9->CreateContextMenuItem(
-                    L"Inspect", nullptr, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
-                    item.Out()))) {
+            if (FAILED(args->get_MenuItems(collection.Out())) ||
+                FAILED(args->get_Location(&point)) || FAILED(args->GetDeferral(deferral.Out()))) {
               return;
             }
-            EventRegistrationToken selected;
-            item->add_CustomItemSelected(
-                SILL_CALLBACK(CustomItemSelectedEventHandler,
-                              [this, alive = std::weak_ptr<int>(alive_), point](
-                                  ICoreWebView2ContextMenuItem*, IUnknown*) {
-                                if (!alive.expired()) delegate_->OnViewInspect(id_, InPage(point));
-                              })
-                    .get(),
-                &selected);
-            items->InsertValueAtIndex(count, item.get());
+            args->put_Handled(TRUE);
+            std::vector<MenuItem> items = ItemsOf(collection.get());
+            items.push_back(MenuLine());
+            items.push_back({.id = kInspectItem, .text = L"Inspect", .keys = {}, .children = {}});
+            delegate_->OnViewMenu(id_, std::move(items), point,
+                                  [this, alive = std::weak_ptr<int>(alive_), deferral, point,
+                                   kept = ComPtr<ICoreWebView2ContextMenuRequestedEventArgs>::Share(
+                                       args)](std::optional<int> chosen) {
+                                    if (chosen && *chosen > 0) kept->put_SelectedCommandId(*chosen);
+                                    deferral->Complete();
+                                    if (chosen == kInspectItem && !alive.expired()) {
+                                      delegate_->OnViewInspect(id_, InPage(point));
+                                    }
+                                  });
           })
           .get(),
       &token);

@@ -22,6 +22,9 @@ namespace sill {
 class TabHostDelegate {
  public:
   virtual bool OnHostKey(UINT virtual_key, bool repeated) = 0;
+  // At a point of the window. `done` has to be called.
+  virtual void OnHostMenu(std::vector<MenuItem> items, POINT point,
+                          std::function<void(std::optional<int>)> done) = 0;
   virtual void OnHostFound(int index, int count) = 0;
   virtual void OnHostFullscreen(bool on) = 0;
   // The page area has something new to say: a page appeared, stopped or could not start.
@@ -126,6 +129,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
+  void OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+                  std::function<void(std::optional<int>)> done) override;
   void OnViewInspect(TabId id, POINT point) override;
   void OnViewFound(TabId id, int index, int count) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;

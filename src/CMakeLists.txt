@@ -47,6 +47,7 @@ add_library(sill_ui STATIC
   ui/icon_cache.cpp
   ui/main_window.cpp
   ui/painter.cpp
+  ui/menu.cpp
   ui/panel.cpp
   ui/popover.cpp
   ui/sidebar.cpp

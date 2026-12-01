@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <utility>
 
 #include "core/url_input.h"
@@ -85,6 +86,21 @@ Kind KindFromHitCode(WPARAM code) {
   }
 }
 
+void CopyText(HWND owner, const std::wstring& text) {
+  const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+  if (!OpenClipboard(owner)) return;
+  if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    void* target = GlobalLock(memory);
+    if (target) {
+      std::memcpy(target, text.c_str(), bytes);
+      GlobalUnlock(memory);
+    }
+    EmptyClipboard();
+    if (!target || !SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+  }
+  CloseClipboard();
+}
+
 }  // namespace
 
 MainWindow::~MainWindow() {
@@ -160,6 +176,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   find.on_step = [this](bool forward) { StepFind(forward); };
   find.on_close = [this] { HideFind(); };
   if (!find_.Create(hwnd_, instance, std::move(find))) return false;
+  if (!menu_.Create(hwnd_, instance)) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
   popover_.SetClicked(callbacks_.on_popover);
   sidebar_.SetBookmarks(callbacks_.bookmarks);
@@ -443,6 +460,7 @@ void MainWindow::OnTabsChanged() {
 
 void MainWindow::OnActiveTabChanged(TabId, TabId current) {
   if (!popover_.brief()) popover_.Hide();
+  menu_.Hide();
   HideFind();
   if (fullscreen_) OnHostFullscreen(false);
   const Tab* tab = model_.Find(current);
@@ -471,6 +489,7 @@ void MainWindow::OnHostPageChanged() {
 
 void MainWindow::OnHostFullscreen(bool on) {
   if (on == fullscreen_) return;
+  menu_.Hide();
   fullscreen_ = on;
   popover_.Hide();
   if (on) {
@@ -568,20 +587,116 @@ void MainWindow::EndTilePress(bool released) {
   Animate();
 }
 
+void MainWindow::ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) {
+  popover_.Hide();
+  ClientToScreen(hwnd_, &point);
+  menu_.Show(std::move(items), point, dpi_, theme_, HasMotion(), std::move(done));
+}
+
+void MainWindow::OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) {
+  ShowMenu(std::move(items), point, std::move(done));
+}
+
 void MainWindow::OnTileMenu(size_t tile, POINT point) {
   const auto& marks = callbacks_.bookmarks();
   if (tile >= marks.size()) return;
-  const std::wstring url = marks[tile].url;  // the menu has a loop of its own
-  enum { kOpenBehind = 1, kRemove };
-  const HMENU menu = CreatePopupMenu();
-  AppendMenuW(menu, MF_STRING, kOpenBehind, L"Open in a new tab");
-  AppendMenuW(menu, MF_STRING, kRemove, L"Remove bookmark");
-  ClientToScreen(hwnd_, &point);
-  const int chosen =
-      TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, point.x, point.y, 0, hwnd_, nullptr);
-  DestroyMenu(menu);
-  if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
-  if (chosen == kRemove) callbacks_.on_bookmark_removed(url);
+  enum { kOpen = 1, kOpenBehind, kCopy, kRemove };
+  ShowMenu({{.id = kOpen, .text = L"Open", .keys = {}, .children = {}},
+            {.id = kOpenBehind, .text = L"Open in a new tab", .keys = {}, .children = {}},
+            {.id = kCopy, .text = L"Copy address", .keys = {}, .children = {}},
+            MenuLine(),
+            {.id = kRemove, .text = L"Remove bookmark", .keys = {}, .children = {}}},
+           point, [this, url = marks[tile].url](std::optional<int> chosen) {
+             if (chosen == kOpen) callbacks_.on_bookmark(url, false);
+             if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
+             if (chosen == kCopy) CopyText(hwnd_, url);
+             if (chosen == kRemove) callbacks_.on_bookmark_removed(url);
+           });
+}
+
+void MainWindow::OnTabMenu(TabId id, POINT point) {
+  const Tab* tab = model_.Find(id);
+  if (!tab) return;
+  enum { kNewTab = 1, kCopy, kClose, kCloseOthers, kCloseBelow };
+  const auto& tabs = model_.tabs();
+  const bool others = tabs.size() > 1;
+  const bool below = others && tabs.back().id != id;
+  const bool has_address = !tab->IsBlank();
+  ShowMenu(
+      {{.id = kNewTab, .text = L"New tab", .keys = L"Ctrl+T", .children = {}},
+       MenuLine(),
+       {.id = kCopy, .text = L"Copy address", .keys = {}, .enabled = has_address, .children = {}},
+       MenuLine(),
+       {.id = kClose, .text = L"Close tab", .keys = L"Ctrl+W", .children = {}},
+       {.id = kCloseOthers,
+        .text = L"Close the others",
+        .keys = {},
+        .enabled = others,
+        .children = {}},
+       {.id = kCloseBelow,
+        .text = L"Close those below",
+        .keys = {},
+        .enabled = below,
+        .children = {}}},
+      point, [this, id, url = tab->url](std::optional<int> chosen) {
+        if (chosen == kNewTab) callbacks_.on_command(Command::kNewTab);
+        if (chosen == kCopy) CopyText(hwnd_, url);
+        if (chosen == kClose) model_.Close(id);
+        if ((chosen != kCloseOthers && chosen != kCloseBelow) || !model_.IsHere(id)) return;
+        std::vector<TabId> closing;
+        bool after = false;
+        for (const Tab& other : model_.tabs()) {
+          if (other.id == id) {
+            after = true;
+          } else if (chosen == kCloseOthers || after) {
+            closing.push_back(other.id);
+          }
+        }
+        // First, so that none of those that go comes in front on the way.
+        if (std::ranges::find(closing, model_.active_id()) != closing.end()) model_.Select(id);
+        for (const TabId other : closing) model_.Close(other);
+      });
+}
+
+void MainWindow::OnFieldMenu(POINT point) {
+  enum { kUndo = 1, kCut, kCopy, kPaste, kDelete, kSelectAll };
+  const bool selected = field_.HasSelection();
+  const bool pastes = IsClipboardFormatAvailable(CF_UNICODETEXT) != FALSE;
+  field_.Focus();
+  ShowMenu({{.id = kUndo, .text = L"Undo", .keys = L"Ctrl+Z", .children = {}},
+            MenuLine(),
+            {.id = kCut, .text = L"Cut", .keys = L"Ctrl+X", .enabled = selected, .children = {}},
+            {.id = kCopy, .text = L"Copy", .keys = L"Ctrl+C", .enabled = selected, .children = {}},
+            {.id = kPaste, .text = L"Paste", .keys = L"Ctrl+V", .enabled = pastes, .children = {}},
+            {.id = kDelete, .text = L"Delete", .keys = L"Del", .enabled = selected, .children = {}},
+            MenuLine(),
+            {.id = kSelectAll, .text = L"Select all", .keys = L"Ctrl+A", .children = {}}},
+           point, [this](std::optional<int> chosen) {
+             if (!chosen || !field_.visible()) return;
+             field_.Focus();
+             switch (*chosen) {
+               case kUndo:
+                 field_.Edit(EM_UNDO);
+                 break;
+               case kCut:
+                 field_.Edit(WM_CUT);
+                 break;
+               case kCopy:
+                 field_.Edit(WM_COPY);
+                 break;
+               case kPaste:
+                 field_.Edit(WM_PASTE);
+                 break;
+               case kDelete:
+                 field_.Edit(WM_CLEAR);
+                 break;
+               case kSelectAll:
+                 field_.Edit(EM_SETSEL, 0, -1);
+                 break;
+               default:
+                 break;
+             }
+           });
 }
 
 void MainWindow::SetHover(SidebarHit hit) {
@@ -762,6 +877,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
 
 void MainWindow::OnThemeChanged() {
   popover_.Hide();
+  menu_.Hide();
   HideFind();
   theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
@@ -775,6 +891,7 @@ void MainWindow::OnThemeChanged() {
 }
 
 void MainWindow::OnSize(WPARAM kind) {
+  menu_.Hide();
   popover_.Hide();
   host_.SetWindowVisible(kind != SIZE_MINIMIZED);
   if (kind != SIZE_MINIMIZED) Layout();
@@ -927,6 +1044,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       OnSize(wparam);
       return 0;
     case WM_MOVE:
+      menu_.Hide();
       find_.MoveTo(FindCorner(), dpi_);
       popover_.Hide();
       host_.NotifyMoved();
@@ -978,13 +1096,11 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_RBUTTONUP:
       if (field_.Contains(PointFrom(lparam))) {
-        POINT screen = PointFrom(lparam);
-        ClientToScreen(hwnd_, &screen);
-        field_.OnContextMenu(screen);
-      } else if (const SidebarHit hit = sidebar_.HitTest(PointFrom(lparam));
-                 hit.kind == Kind::kTile && !fullscreen_ &&
-                 !(field_.visible() && suggestions_.Contains(PointFrom(lparam)))) {
-        OnTileMenu(hit.tile, PointFrom(lparam));
+        OnFieldMenu(PointFrom(lparam));
+      } else if (!fullscreen_ && !(field_.visible() && suggestions_.Contains(PointFrom(lparam)))) {
+        const SidebarHit hit = sidebar_.HitTest(PointFrom(lparam));
+        if (hit.kind == Kind::kTile) OnTileMenu(hit.tile, PointFrom(lparam));
+        if (hit.tab != kNoTab) OnTabMenu(hit.tab, PointFrom(lparam));
       }
       return 0;
     case WM_SETCURSOR: {

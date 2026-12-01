@@ -37,7 +37,7 @@ $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
 $cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; SelectTab = 23 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -430,11 +430,25 @@ try {
   [void][Native]::PostMessageW($bar, 0x100, [IntPtr]27, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
   [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => history.pushState(0, "", "/plain"), 10)'); Start-Sleep -Milliseconds 600
   Test-That 'sites are asked for the languages of the user' ((Invoke-Page $port "$url/plain" 'navigator.language').StartsWith((Get-Culture).TwoLetterISOLanguageName) -or (Get-Culture).Name -eq '')
+  $menu = { $h = [IntPtr]::Zero; while (($h = [Native]::FindWindowExW([IntPtr]::Zero, $h, 'SillMenu', [NullString]::Value)) -ne [IntPtr]::Zero) { return $h } }
+  # The button answers once the menu has gone.
+  $click = [PowerShell]::Create().AddScript({ param($web, $port, $url) . $web; Send-PageButton $port $url 200 200 'right' }).AddArgument("$PSScriptRoot\web.ps1").AddArgument($port).AddArgument("$url/plain")
+  $wait = $click.BeginInvoke()
+  Test-That 'a page has a menu drawn by Sill' (Wait-For { (Get-State Menu) -eq 1 } 5)
+  Start-Sleep -Milliseconds 400; Save-Shot 'menu' (& $menu)
+  [void][Native]::PostMessageW((& $menu), 0x100, [IntPtr]27, [IntPtr]::Zero)
+  Test-That 'and Escape closes it' (Wait-For { (Get-State Menu) -eq 0 } 3)
+  [void]$wait.AsyncWaitHandle.WaitOne(5000); $click.Dispose()
+  Send-Mouse 0x204 80 (Get-RowY 0) 2; Send-Mouse 0x205 80 (Get-RowY 0)
+  Test-That 'so has a tab' (Wait-For { (Get-State Menu) -eq 1 } 3)
+  Start-Sleep -Milliseconds 400; Save-Shot 'menu-tab' (& $menu)
+  [void][Native]::PostMessageW((& $menu), 0x100, [IntPtr]27, [IntPtr]::Zero)
+  [void](Wait-For { (Get-State Menu) -eq 0 } 3)
   Send-Command $cmd.DevTools
   Test-That 'the developer tools are beside the page' (Wait-For { (Get-State Tools) -eq 1 } 3)
   $tree = { try { Invoke-Page $port 'devtools://' '(function has(n) { return (n.textContent || "").includes("plain") || [...(n.querySelectorAll ? n.querySelectorAll("*") : [])].some((e) => e.shadowRoot && has(e.shadowRoot)) })(document.body)' } catch { $false } }
   Test-That 'and show its elements' (Wait-For { (& $tree) -eq $true } 15)
-  Save-Shot 'tools'
+  Start-Sleep -Seconds 2; Save-Shot 'tools'
   Send-Command $cmd.DevTools
   Test-That 'and close' (Wait-For { (Get-State Tools) -eq 0 } 3)
   $marks = { if (Test-Path "$data\bookmarks.txt") { [IO.File]::ReadAllText("$data\bookmarks.txt") } else { '' } }
