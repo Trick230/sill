@@ -30,6 +30,7 @@ std::optional<PickRequest::Kind> KindOf(std::wstring_view name) {
   if (name == L"time") return Kind::kTime;
   if (name == L"datetime-local") return Kind::kDateTime;
   if (name == L"color") return Kind::kColor;
+  if (name == L"login") return Kind::kLogin;
   return std::nullopt;
 }
 

@@ -11,6 +11,7 @@
 #include "app/options.h"
 #include "app/pages.h"
 #include "app/single_instance.h"
+#include "core/passwords.h"
 #include "core/session_codec.h"
 #include "core/settings.h"
 #include "core/spaces.h"
@@ -39,6 +40,12 @@ class Application : public TabModelObserver {
   Session ReadSession(SpaceId space) const;
   void RestoreSession();
   void SaveSession();
+  void UsePasswords();  // those of the profile in front
+  bool SavePasswords();
+  void OnLogin(TabId id, Login login);
+  void AskLogin(TabId id, Login login);
+  void ImportPasswords();
+  void ImportBrowser(size_t index);
   void OnTabsShown();
   void AddExtension();
   void ShowExtensionError(const std::wstring& name, const std::wstring& error);
@@ -92,6 +99,13 @@ class Application : public TabModelObserver {
   Spaces spaces_;
   std::map<SpaceId, std::string> sessions_;  // of spaces that were opened, as they were saved
   bool has_private_ = false;
+  Passwords passwords_;
+  std::wstring passwords_path_;
+  bool passwords_read_ = true;  // false when the file must not be written over
+  std::vector<Login> offered_;  // in the list that is open
+  std::wstring strong_;         // the new password that is offered
+  std::wstring copied_;         // that is on the clipboard
+  std::map<TabId, uint32_t> login_turns_;
   std::optional<StoreItem> store_item_;  // that the page in front is about
   bool adding_ = false;
   std::string adding_id_;

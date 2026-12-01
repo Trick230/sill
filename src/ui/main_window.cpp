@@ -33,6 +33,7 @@ constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr int kDragThreshold = 6;
 constexpr UINT kZoomMs = 1'500;
 constexpr UINT kRemoveNotice = WM_APP + 10;
+constexpr UINT kCloseMenu = WM_APP + 11;
 constexpr int kAppIcon = 1;  // resources/sill.rc
 constexpr size_t kMaxRemoteUrl = 8'192;
 constexpr wchar_t kTaskbarId[] = L"Trick230.Sill.Browser";
@@ -378,6 +379,43 @@ void MainWindow::ShowExtension(const std::wstring& url) {
   extension_.Show(url, place.corner, place.at_right, place.room, dpi_, theme_);
 }
 
+void MainWindow::CopySecret(const std::wstring& text) {
+  if (!OpenClipboard(hwnd_)) return;
+  EmptyClipboard();
+  for (const wchar_t* name : {L"ExcludeClipboardContentFromMonitorProcessing",
+                              L"CanIncludeInClipboardHistory", L"CanUploadToCloudClipboard"}) {
+    const HGLOBAL no = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DWORD));
+    if (no && !SetClipboardData(RegisterClipboardFormatW(name), no)) GlobalFree(no);
+  }
+  const size_t bytes = (text.size() + 1) * sizeof(wchar_t);
+  if (const HGLOBAL memory = GlobalAlloc(GMEM_MOVEABLE, bytes)) {
+    if (void* to = GlobalLock(memory)) {
+      std::memcpy(to, text.c_str(), bytes);
+      GlobalUnlock(memory);
+    }
+    if (!SetClipboardData(CF_UNICODETEXT, memory)) GlobalFree(memory);
+  }
+  CloseClipboard();
+}
+
+void MainWindow::ForgetSecret(const std::wstring& text) {
+  bool open = false;
+  for (int i = 0; i < 10 && !open; ++i) {
+    open = OpenClipboard(hwnd_) != FALSE;  // another program may have it for a moment
+    if (!open) Sleep(20);
+  }
+  if (!open) return;
+  bool same = false;
+  if (const HANDLE memory = GetClipboardData(CF_UNICODETEXT)) {
+    if (const auto* data = static_cast<const wchar_t*>(GlobalLock(memory))) {
+      same = text == data;
+      GlobalUnlock(memory);
+    }
+  }
+  if (same) EmptyClipboard();
+  CloseClipboard();
+}
+
 void MainWindow::SetPageButton(std::wstring text) {
   page_button_text_ = std::move(text);
   PlacePageButton();
@@ -454,6 +492,31 @@ void MainWindow::OnHostPick(const PickRequest& request, const RECT& place) {
   RECT control = place;
   MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&control), 2);
   popover_.Hide();
+  if (request.kind == PickRequest::Kind::kLogin) {
+    std::vector<MenuItem> logins;
+    for (const std::wstring& name : callbacks_.logins(request.value, request.min == L"new")) {
+      MenuItem item;
+      item.id = static_cast<int>(logins.size()) + 1;
+      item.text = name;
+      logins.push_back(std::move(item));
+    }
+    if (logins.empty()) {
+      host_.Choose(std::nullopt);
+      return;
+    }
+    menu_.ShowList(std::move(logins), control, dpi_, theme_, HasMotion(),
+                   [this](std::optional<int> chosen) {
+                     login_list_ = false;
+                     if (std::exchange(login_held_, false)) host_.HoldKeys(false);
+                     if (chosen) {
+                       callbacks_.on_login_chosen(static_cast<size_t>(*chosen - 1));
+                     } else {
+                       host_.Choose(std::nullopt);
+                     }
+                   });
+    login_list_ = true;
+    return;
+  }
   if (request.kind != PickRequest::Kind::kList) {
     values_.Show(request, control, dpi_, theme_,
                  [this](const std::optional<std::wstring>& value, bool last) {
@@ -762,7 +825,19 @@ void MainWindow::OnHostFullscreen(bool on) {
 bool MainWindow::HandleKey(UINT key, bool repeated) {
   const bool control = GetKeyState(VK_CONTROL) < 0;
   const bool shift = GetKeyState(VK_SHIFT) < 0;
-  if (menu_.visible() && menu_.OnOwnerKey(key)) return true;
+  if (login_list_ && menu_.visible() && key != VK_UP && key != VK_DOWN && key != VK_ESCAPE &&
+      !(key == VK_RETURN && login_held_) && key != VK_SHIFT && key != VK_CONTROL &&
+      key != VK_MENU) {
+    // The caret moves in the field. Later: this may be inside a call of the engine.
+    PostMessageW(hwnd_, kCloseMenu, 0, 0);
+  } else if (menu_.visible() && menu_.OnOwnerKey(key)) {
+    // From here on Enter is for the list, and not for the form.
+    if (login_list_ && (key == VK_UP || key == VK_DOWN)) {
+      login_held_ = true;
+      host_.HoldKeys(true);
+    }
+    return true;
+  }
   if (GetKeyState(VK_MENU) < 0) {
     if (control || shift || (key != VK_LEFT && key != VK_RIGHT) ||
         host_.ActiveStatus() != PageStatus::kProblem) {
@@ -1357,6 +1432,9 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         menu_.OnOwnerInactive(reinterpret_cast<HWND>(lparam));
       }
       break;
+    case kCloseMenu:
+      menu_.Hide();
+      return 0;
     case kRemoveNotice:
       notices_.Remove(static_cast<uint32_t>(wparam));
       return 0;

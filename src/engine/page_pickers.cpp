@@ -1,9 +1,11 @@
 #include "engine/page_pickers.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <utility>
 
 #include "core/json_text.h"
+#include "core/utf.h"
 
 namespace sill {
 namespace {
@@ -66,6 +68,58 @@ constexpr wchar_t kScript[] =
     });
     return rows.length > 0 && rows.length <= 5000 && open(select, 'list', [select.selectedIndex, ...rows]);
   };
+  // Sign-ins: the field of the user and that of the password.
+  const isText = (e) => e?.localName === 'input' && ['text', 'email', 'tel'].includes(e.type) &&
+      !e.readOnly && !e.matches(':disabled');
+  const isSeen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  // Not codes that are good once, nor those of cards.
+  const isSecret = (e) => e?.localName === 'input' && e.type === 'password' && !e.readOnly &&
+      !e.matches(':disabled') && !/one-time-code|cc-/.test(e.autocomplete || '') &&
+      e.inputMode !== 'numeric' && !(e.maxLength > 0 && e.maxLength < 7) && isSeen(e);
+  const inputsNear = (e) => [...(e.form ? e.form.elements : (e.getRootNode().querySelectorAll?.('input') || []))];
+  const loginAt = (e) => {
+    if (!isText(e) && !isSecret(e)) return null;
+    const all = inputsNear(e);
+    const secrets = all.filter(isSecret);
+    if (secrets.length === 0) {
+      const named = isText(e) && /username|email/.test(e.autocomplete || '') ||
+          (isText(e) && e.type === 'email' && e.autocomplete !== 'off');
+      return named ? { user: e, secrets, news: [], current: null, at: e } : null;
+    }
+    const before = all.slice(0, all.indexOf(secrets[0])).filter(isText);
+    const user = before.find((f) => /username/.test(f.autocomplete)) || before[before.length - 1] || null;
+    if (e !== user && !secrets.includes(e)) return null;
+    const made = secrets.filter((f) => f.autocomplete === 'new-password');
+    // Without a hint: the same one twice, after the current one when there are three.
+    const news = made.length > 0 ? made
+        : secrets.length === 2 ? secrets : secrets.length === 3 ? secrets.slice(1) : [];
+    const current = secrets.find((f) => !news.includes(f)) || null;
+    return { user, secrets, news, current, at: e };
+  };
+  let offered = null, entered = '';
+  const offer = (e) => {
+    const login = loginAt(e);
+    if (!login || target) return;
+    const at = place(e);
+    if (!at || at[2] < 1 || at[3] < 1) return;
+    offered = login;
+    where = at.join();
+    send('login', ++turn, ...at, self.origin, login.news.includes(e) ? 'new' : '');
+  };
+  const note = (e) => {
+    const login = loginAt(e) || (e?.form && loginAt([...e.form.elements].find(isSecret) || [...e.form.elements].find(isText)));
+    if (!login || !place(login.secrets[0] || login.user)) return;
+    const filled = login.secrets.filter((f) => f.value);
+    // Two that differ are the current one and the new one.
+    const secret = filled.length === 2 && filled[0].value !== filled[1].value ? filled[1]
+        : login.news.find((f) => f.value) || filled[0];
+    const user = login.user?.value || '';
+    const now = JSON.stringify([user, secret?.value || '']);
+    if ((!user && !secret?.value) || now === entered) return;
+    entered = now;
+    send('entered', encodeURIComponent(self.origin), encodeURIComponent(user),
+        encodeURIComponent(secret?.value || ''));
+  };
   const isList = (e) => e?.localName === 'select' && !e.multiple && e.size <= 1 &&
       !e.matches(':disabled') && getComputedStyle(e).appearance !== 'base-select';
   const dates = ['date', 'month', 'week', 'time', 'datetime-local'];
@@ -87,8 +141,20 @@ constexpr wchar_t kScript[] =
     }
   });
   addEventListener('click', (event) => {
-    if (!event.isTrusted || event.defaultPrevented) return;
+    if (!event.isTrusted) return;
     const e = first(event);
+    offer(e);
+    // What sends a form, or stands for it right after the password where there is none.
+    const button = e?.closest?.('button, input[type=submit]');
+    if (button?.form && button.type === 'submit') {
+      note([...button.form.elements].find((f) => isSecret(f) && f.value) ||
+          [...button.form.elements].find(isText));
+    } else if (button && !button.form) {
+      const before = [...(button.getRootNode().querySelectorAll?.('input, button') || [])];
+      const last = before.slice(0, before.indexOf(button)).pop();
+      if (isSecret(last) && last.value) note(last);
+    }
+    if (event.defaultPrevented) return;
     if (isColor(e)) {
       if (openValue(e)) event.preventDefault();
     } else if (isDate(e)) {
@@ -124,11 +190,22 @@ constexpr wchar_t kScript[] =
       if ((event.key === ' ' || event.key === 'Enter') && openValue(e)) event.preventDefault();
     }
   });
+  addEventListener('submit', (event) => {
+    if (event.isTrusted) note([...event.target.elements].find(isSecret) || [...event.target.elements].find(isText));
+  }, true);
+  addEventListener('input', () => {
+    if (offered) send('close');
+    offered = null;
+  }, true);
+  addEventListener('keydown', (event) => {
+    if (event.isTrusted && event.key === 'Enter') note(first(event));
+  }, true);
   const away = () => { if (target && String(place(target)) !== where) send('close'); };
   addEventListener('scroll', away, true);
   addEventListener('resize', away);
   addEventListener('pagehide', () => {
-    if (target) send('close');
+    if (target || offered) send('close');
+    offered = null;
     target = null;
     held = false;
   });
@@ -163,6 +240,24 @@ constexpr wchar_t kScript[] =
       lastClosed = performance.now();
     },
     hold(on) { held = on; },
+    fill(of, user, secret) {
+      if (of !== turn || !offered) return;
+      const login = offered;
+      offered = null;
+      const put = (e, value) => {
+        if (!e || e.value === value) return;
+        e.value = value;
+        tell(e, 'input');
+        tell(e, 'change');
+      };
+      if (user) put(login.user, user);
+      // A new one has no user with it.
+      const fields = user === '' && login.news.length > 0 ? login.news
+          : login.secrets.includes(login.at) ? [login.at]
+          : [login.current || login.secrets[0]];
+      for (const field of fields) put(field, secret);
+      (fields[0] || login.user)?.focus({ preventScroll: true });
+    },
     // What comes next. Nothing when it is asked for again.
     next() {
       if (told) told('');
@@ -173,6 +268,21 @@ constexpr wchar_t kScript[] =
   };
   return self.sill.next();
 })())js";
+
+// What encodeURIComponent made.
+std::wstring FromUriText(std::wstring_view text) {
+  std::string out;
+  const std::string bytes = ToUtf8(text);
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    if (bytes[i] == '%' && i + 2 < bytes.size()) {
+      out += static_cast<char>(std::strtol(bytes.substr(i + 1, 2).c_str(), nullptr, 16));
+      i += 2;
+    } else {
+      out += bytes[i];
+    }
+  }
+  return FromUtf8(out);
+}
 
 }  // namespace
 
@@ -249,6 +359,15 @@ void PagePickers::OnMessage(long long context, const std::wstring& lines) {
     callbacks_.on_close();
   } else if (lines.starts_with(L"key\n")) {
     callbacks_.on_key(lines.substr(4));
+  } else if (lines.starts_with(L"entered\n")) {
+    std::wstring_view rest = std::wstring_view(lines).substr(8);
+    std::wstring parts[3];
+    for (std::wstring& part : parts) {
+      const size_t end = rest.find(L'\n');
+      part = FromUriText(rest.substr(0, end));
+      rest.remove_prefix(end == std::wstring_view::npos ? rest.size() : end + 1);
+    }
+    callbacks_.on_entered(parts[0], parts[1], parts[2]);
   } else if (auto request = ParsePick(lines)) {
     open_ = context;
     callbacks_.on_open(context, std::move(*request));
@@ -256,9 +375,13 @@ void PagePickers::OnMessage(long long context, const std::wstring& lines) {
 }
 
 void PagePickers::Run(long long context, const std::wstring& call) {
+  Evaluate(context, L"sill." + call);
+}
+
+void PagePickers::Evaluate(long long context, const std::wstring& expression) {
   view_->CallDevToolsProtocolMethod(
       L"Runtime.evaluate",
-      (L"{\"expression\":" + ToJsonString(L"sill." + call) +
+      (L"{\"expression\":" + ToJsonString(expression) +
        L",\"silent\":true,\"userGesture\":true,\"contextId\":" + std::to_wstring(context) + L"}")
           .c_str(),
       SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
@@ -275,6 +398,13 @@ void PagePickers::Choose(long long context, int turn, int index) {
 void PagePickers::Put(long long context, int turn, const std::wstring& value, bool last) {
   Run(context, L"put(" + std::to_wstring(turn) + L',' + ToJsonString(value) +
                    (last ? L",true)" : L",false)"));
+}
+
+void PagePickers::Fill(long long context, int turn, const std::wstring& origin,
+                       const std::wstring& user, const std::wstring& password) {
+  Evaluate(context, L"location.origin===" + ToJsonString(origin) + L"&&self.origin===" +
+                        ToJsonString(origin) + L"&&self.sill&&sill.fill(" + std::to_wstring(turn) +
+                        L',' + ToJsonString(user) + L',' + ToJsonString(password) + L")");
 }
 
 void PagePickers::Closed(long long context, int turn) {

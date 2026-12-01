@@ -74,6 +74,7 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       on_engine_gone_(std::move(config.on_engine_gone)),
       zoom_(std::move(config.zoom)),
       on_zoom_(std::move(config.on_zoom)),
+      on_login_(std::move(config.on_login)),
       environment_(config.user_data_dir),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
@@ -451,6 +452,20 @@ void TabHost::OnViewAsk(TabId id, Question question, QuestionDone done) {
   });
 }
 
+void TabHost::TakeBackStaying(TabId id) {
+  const auto it = pages_.find(id);
+  if (it == pages_.end()) return;
+  std::deque<Pending> gone;
+  std::deque<Pending> kept;
+  for (Pending& pending : std::exchange(it->second.questions, {})) {
+    (pending.question.stays ? gone : kept).push_back(std::move(pending));
+  }
+  it->second.questions = std::move(kept);
+  if (gone.empty()) return;
+  TakeBack(std::move(gone));
+  if (delegate_) delegate_->OnHostQuestion();
+}
+
 void TabHost::TakeBack(std::deque<Pending> questions) {
   for (const Pending& pending : questions) pending.done(std::nullopt);
 }
@@ -513,27 +528,32 @@ bool TabHost::IsBusy(TabId id) const {
 
 void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
   // Not inside the engine's own call.
-  ui_thread_.Post(
-      [this, alive = std::weak_ptr<int>(alive_), id, context, request = std::move(request)] {
-        if (alive.expired() || !delegate_) return;
-        TabView* view = ViewOf(id);
-        if (!view) return;
-        const RECT page = PageBounds();
-        const LONG left = page.left + request.x;
-        const LONG top = page.top + request.y;
-        // Only what is seen of it: a page may not cover what is around.
-        const RECT whole{left, top, left + request.width, top + request.height};
-        RECT seen{};
-        if (id != model_.active_id() || !view->visible() || !IntersectRect(&seen, &whole, &page)) {
-          view->pickers().Closed(context, request.turn);
-          return;
-        }
-        delegate_->OnHostPickClosed();  // the one before
-        pick_tab_ = id;
-        pick_context_ = context;
-        pick_turn_ = request.turn;
-        delegate_->OnHostPick(request, seen);
-      });
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, context,
+                   request = std::move(request)] {
+    if (alive.expired() || !delegate_) return;
+    TabView* view = ViewOf(id);
+    if (!view) return;
+    const RECT page = PageBounds();
+    const LONG left = page.left + request.x;
+    const LONG top = page.top + request.y;
+    // Only what is seen of it: a page may not cover what is around.
+    const RECT whole{left, top, left + request.width, top + request.height};
+    RECT seen{};
+    // A sign-in is only offered to the site that is in front, whatever the page says.
+    const bool wrong = request.kind == PickRequest::Kind::kLogin &&
+                       (request.value != OriginOf(view->Source()) || StoreOf(id) == kPrivateStore);
+    if (wrong || id != model_.active_id() || !view->visible() ||
+        !IntersectRect(&seen, &whole, &page)) {
+      view->pickers().Closed(context, request.turn);
+      return;
+    }
+    delegate_->OnHostPickClosed();  // the one before
+    pick_tab_ = id;
+    pick_context_ = context;
+    pick_turn_ = request.turn;
+    pick_origin_ = request.kind == PickRequest::Kind::kLogin ? request.value : std::wstring();
+    delegate_->OnHostPick(request, seen);
+  });
 }
 
 void TabHost::OnViewPickClosed(TabId id) {
@@ -556,6 +576,42 @@ void TabHost::Choose(std::optional<int> index) {
   } else {
     view->pickers().Closed(pick_context_, pick_turn_);
   }
+}
+
+void TabHost::FillLogin(const std::wstring& user, const std::wstring& password) {
+  TabView* view = ViewOf(std::exchange(pick_tab_, kNoTab));
+  if (!view || pick_origin_.empty() || pick_origin_ != OriginOf(view->Source())) return;
+  view->pickers().Fill(pick_context_, pick_turn_, pick_origin_, user, password);
+}
+
+void TabHost::HoldKeys(bool hold) {
+  if (hold) held_tab_ = model_.active_id();
+  if (TabView* view = ViewOf(held_tab_)) view->pickers().KeepKeys(hold);
+  if (!hold) held_tab_ = kNoTab;
+}
+
+void TabHost::OnViewEntered(TabId id, const std::wstring& origin, const std::wstring& user,
+                            const std::wstring& password) {
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id,
+                   login = Login{.origin = origin, .user = user, .password = password}]() mutable {
+    if (alive.expired() || !on_login_) return;
+    const auto it = pages_.find(id);
+    if (it == pages_.end() || !it->second.view || it->second.store == kPrivateStore ||
+        login.origin != OriginOf(it->second.view->Source())) {
+      return;
+    }
+    Page& page = it->second;
+    if (login.password.empty()) {
+      page.user = login.user;
+      page.user_origin = login.origin;
+      return;
+    }
+    if (login.user.empty() && page.user_origin == login.origin) login.user = page.user;
+    page.user.clear();  // what comes after is not its password
+    page.user_origin.clear();
+    on_login_(id, std::move(login));
+  });
 }
 
 void TabHost::PutValue(const std::wstring& value, bool last) {
@@ -963,7 +1019,8 @@ void TabHost::OnViewContent(TabId id, std::wstring url, bool error) {
   auto gone = std::make_shared<std::deque<Pending>>();
   std::deque<Pending> kept;
   for (Pending& pending : std::exchange(pages_[id].questions, {})) {
-    (error && pending.question.loading ? kept : *gone).push_back(std::move(pending));
+    (pending.question.stays || (error && pending.question.loading) ? kept : *gone)
+        .push_back(std::move(pending));
   }
   pages_[id].questions = std::move(kept);
   if (!gone->empty()) {

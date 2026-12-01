@@ -242,6 +242,10 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   pickers.on_open = [this](long long context, PickRequest request) {
     delegate_->OnViewPick(id_, context, std::move(request));
   };
+  pickers.on_entered = [this](const std::wstring& origin, const std::wstring& user,
+                              const std::wstring& password) {
+    delegate_->OnViewEntered(id_, origin, user, password);
+  };
   pickers.on_close = [this] { delegate_->OnViewPickClosed(id_); };
   pickers.on_key = [this](const std::wstring& key) { delegate_->OnViewHeldKey(id_, key); };
   pickers_ = std::make_unique<PagePickers>(view_, std::move(pickers));
@@ -763,10 +767,12 @@ void TabView::SubscribeIcon() {
       &token);
 }
 
-std::wstring TabView::SourceSite() const {
+std::wstring TabView::Source() const {
   CoString source;
-  return SUCCEEDED(view_->get_Source(source.Out())) ? Host(source.c_str()) : std::wstring();
+  return SUCCEEDED(view_->get_Source(source.Out())) ? source.c_str() : std::wstring();
 }
+
+std::wstring TabView::SourceSite() const { return Host(Source()); }
 
 std::wstring TabView::SourceHost() const {
   CoString source;

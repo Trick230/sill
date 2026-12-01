@@ -114,6 +114,15 @@ and one that asks for more is not updated by itself. Private tabs have none.
 Only extensions of manifest version 3 run, as the engine has no other. What they do when their button is pressed without
 a page of their own, side panels, shortcuts and native programs were not tried or do not work.
 
+## Passwords
+Sill offers to keep the password that a page is sent, and offers those it keeps on a click in the field, for the site
+that is in front and no other. Where a new one is made it offers a strong one. They are kept on this PC, protected by
+Windows for its user, and shared by the spaces of a profile; private tabs neither keep nor offer any. The settings copy
+them, remove them, and import them from the CSV file of another browser. A copied one stays out of the history of the
+clipboard and leaves it after half a minute.
+
+The general settings import the bookmarks and the history of other browsers made on Chromium.
+
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
@@ -127,7 +136,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
 `%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
-in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `passwords.bin`, `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.
 

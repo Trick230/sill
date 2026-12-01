@@ -54,6 +54,8 @@ class TabViewDelegate {
   virtual bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) = 0;
   virtual void OnViewPick(TabId id, long long context, PickRequest request) = 0;
   virtual void OnViewPickClosed(TabId id) = 0;
+  virtual void OnViewEntered(TabId id, const std::wstring& origin, const std::wstring& user,
+                             const std::wstring& password) = 0;
   virtual void OnViewHeldKey(TabId id, const std::wstring& key) = 0;
   virtual void OnViewStatus(TabId id, std::wstring text) = 0;  // the link under the pointer
   virtual void OnViewZoom(TabId id, double factor) = 0;        // by the user
@@ -97,6 +99,7 @@ class TabView {
   // Of the certificate that was refused, when it was.
   const std::wstring& bad_certificate() const { return bad_certificate_; }
   const std::wstring& bad_certificate_host() const { return bad_certificate_host_; }
+  std::wstring Source() const;
   std::wstring SourceSite() const;  // the host of what is there, with the port
   void GoBack() {
     Resume();

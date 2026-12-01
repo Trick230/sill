@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "core/discard_policy.h"
+#include "core/passwords.h"
 #include "core/settings.h"
 #include "core/site_zoom.h"
 #include "core/tab_model.h"
@@ -74,6 +75,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::function<void()> on_engine_gone;
     SiteZoom zoom;
     std::function<void(const SiteZoom&)> on_zoom;
+    // A sign-in that was sent to the site of the tab.
+    std::function<void(TabId id, Login login)> on_login;
   };
 
   TabHost(TabModel& model, UiThread& ui_thread, Config config);
@@ -105,6 +108,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // What was chosen where OnHostPick asked, or nothing.
   void Choose(std::optional<int> index);
   void PutValue(const std::wstring& value, bool last);
+  void FillLogin(const std::wstring& user, const std::wstring& password);
+  void HoldKeys(bool hold);  // of the active page, or no longer of the one that it was
   // Tabs whose page would ask not to be left, in a moment.
   void AskUnsaved(std::function<void(std::vector<TabId>)> answer);
   // The first that waits in the active tab, or null.
@@ -115,6 +120,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   };
   const Pending* FrontQuestion() const;
   void AnswerQuestion(uint32_t serial, std::optional<Answer> answer);
+  // Of Sill, over a page.
+  void Ask(TabId id, Question question, QuestionDone done) {
+    OnViewAsk(id, std::move(question), std::move(done));
+  }
+  // Those that stay whatever page comes.
+  void TakeBackStaying(TabId id);
   const PageProblem* Problem() const;  // of the active page
   void IgnoreProblem();                // the user takes the risk
   // What sites were allowed and refused, as far as it is known.
@@ -195,6 +206,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) override;
   void OnViewPick(TabId id, long long context, PickRequest request) override;
   void OnViewPickClosed(TabId id) override;
+  void OnViewEntered(TabId id, const std::wstring& origin, const std::wstring& user,
+                     const std::wstring& password) override;
   void OnViewHeldKey(TabId id, const std::wstring& key) override;
   void OnViewStatus(TabId id, std::wstring text) override;
   void OnViewZoom(TabId id, double factor) override;
@@ -215,6 +228,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     bool failed = false;
     std::deque<Pending> questions;
     std::optional<PageProblem> problem;
+    std::wstring user;  // that was sent before its password, of `user_origin`
+    std::wstring user_origin;
     uint32_t closing = 0;  // the turn of an ask to close that was not answered yet
   };
   using ViewReady = std::function<void(TabView&)>;
@@ -262,12 +277,15 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   SiteZoom zoom_;
   bool zoom_saving_ = false;
   std::function<void(const SiteZoom&)> on_zoom_;
+  std::function<void(TabId, Login)> on_login_;
   std::map<std::wstring, std::vector<SitePermission>> permissions_;  // of each store
   // Of stores and hosts, that the user accepted until Sill closes.
   std::set<std::tuple<std::wstring, std::wstring, std::wstring>> certificates_;
   TabId pick_tab_ = kNoTab;  // whose control is being chosen from
   long long pick_context_ = 0;
   int pick_turn_ = 0;
+  std::wstring pick_origin_;  // of a sign-in
+  TabId held_tab_ = kNoTab;   // whose keys are kept
   uint32_t next_question_ = 1;
   uint32_t next_closing_ = 1;
   HWND parent_ = nullptr;

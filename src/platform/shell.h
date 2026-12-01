@@ -23,6 +23,7 @@ std::wstring DownloadsFolder();
 
 // Empty when the user changes their mind.
 std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current);
+std::optional<std::wstring> PickFile(HWND parent, const wchar_t* kind, const wchar_t* pattern);
 std::optional<std::wstring> PickSaveName(HWND parent, const std::wstring& suggested);
 
 // The path, or one like "name (2).zip" when it is taken.

@@ -9,6 +9,8 @@
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "platform/browser_import.h"
+#include "platform/crypto.h"
 #include "platform/file.h"
 #include "platform/shell.h"
 
@@ -64,6 +66,8 @@ constexpr const wchar_t* kSpaceColours[Spaces::kColours] = {L"None",  L"Blue", L
                                                             L"Amber", L"Red",  L"Purple"};
 constexpr float kWash = 0.09f;
 constexpr UINT kEraseMs = 8'000;
+constexpr UINT kLoginMs = 1'500;
+constexpr UINT kSecretMs = 30'000;  // that a password stays on the clipboard
 
 MenuItem Item(int id, std::wstring text, bool checked = false, bool enabled = true) {
   MenuItem item;
@@ -147,6 +151,7 @@ TabHost::Config Application::HostConfig() {
     pages_.Record(HistoryPathOf(id), url, title);
   };
   config.store_of = [this](TabId id) { return StoreOfTab(id); };
+  config.on_login = [this](TabId id, Login login) { OnLogin(id, std::move(login)); };
   config.extensions_dir = options_.data_dir + L"\\Extensions";
   config.on_extensions = [this] {
     // Not inside the engine's own call.
@@ -198,6 +203,29 @@ int Application::Run(HINSTANCE instance, int show_command) {
   };
   callbacks.on_closing = [this] { OnCloseAsked(); };
   callbacks.on_ending = [this] { OnClosing(); };
+  callbacks.logins = [this](const std::wstring& origin, bool fresh) {
+    std::vector<std::wstring> names;
+    offered_ = passwords_.Of(origin);
+    for (const Login& login : offered_) {
+      names.push_back(login.user.empty() ? L"Password without a name" : login.user);
+    }
+    strong_.clear();
+    if (fresh && settings_.save_passwords && passwords_read_ && !passwords_.IsNever(origin)) {
+      constexpr size_t kBytes = 36;  // 18 letters
+      strong_ = StrongPassword(RandomBytes(kBytes));
+      if (!strong_.empty()) names.push_back(L"Use a strong password");
+    }
+    return names;
+  };
+  callbacks.on_login_chosen = [this](size_t index) {
+    if (index < offered_.size()) {
+      host_.FillLogin(offered_[index].user, offered_[index].password);
+    } else if (!strong_.empty()) {
+      host_.FillLogin({}, strong_);
+    }
+    offered_.clear();
+    strong_.clear();
+  };
   callbacks.on_tabs_shown = [this] { OnTabsShown(); };
   callbacks.extension.make_view = [this](HWND parent,
                                          std::function<void(ICoreWebView2Controller*)> made) {
@@ -252,6 +280,21 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
   pages.permissions = [this] { return host_.permissions(); };
+  pages.passwords = [this]() -> const Passwords& { return passwords_; };
+  pages.copy_password = [this](const Login& login) {
+    window_.CopySecret(login.password);
+    copied_ = login.password;
+    ui_thread_.PostDelayed(kSecretMs, [this, password = login.password] {
+      window_.ForgetSecret(password);
+      if (copied_ == password) copied_.clear();
+    });
+  };
+  pages.remove_password = [this](const Login& login) {
+    passwords_.Remove(login.origin, login.user, login.never);
+    SavePasswords();
+  };
+  pages.import_passwords = [this] { ImportPasswords(); };
+  pages.import_browser = [this](size_t index) { ImportBrowser(index); };
   pages.extensions = [this]() -> const std::vector<ExtensionInfo>& {
     return host_.extensions().Of(host_.ActiveStore());
   };
@@ -417,6 +460,7 @@ void Application::SaveSpaces() {
 void Application::UseStore() {
   const Space& space = spaces_.active();
   const bool is_private = model_.space() == kPrivateSpace;
+  UsePasswords();
   pages_.SetStore(is_private ? std::wstring() : StorePath(L"history", spaces_.StoreOf(space)),
                   StorePath(L"bookmarks", spaces_.StoreOf(space.profile)));
   window_.OnBookmarksChanged();
@@ -490,6 +534,125 @@ void Application::TogglePrivate() {
   downloads_.RemovePrivate();
   host_.ForgetPrivate();
   ShowSpaces();
+}
+
+void Application::UsePasswords() {
+  const Space& space = spaces_.active();
+  std::wstring path = options_.data_dir + L"\\passwords";
+  const std::wstring store = spaces_.StoreOf(space.profile);
+  path += (store.empty() ? L"" : L"-") + store + L".bin";
+  if (path == passwords_path_) return;
+  passwords_path_ = path;
+  passwords_ = {};
+  passwords_read_ = true;
+  const auto read = [](const std::wstring& from) {
+    const auto data = ReadWholeFile(from);
+    const auto plain = data ? Unprotect(*data) : std::nullopt;
+    return plain ? Passwords::Decode(*plain) : std::nullopt;
+  };
+  const std::wstring before = path + L".bak";
+  if (!FileExists(path) && !FileExists(before)) return;
+  auto kept = read(path);
+  if (!kept) kept = read(before);
+  // Of another user of Windows, or damaged: it stays as it is.
+  passwords_read_ = kept.has_value();
+  if (kept) passwords_ = std::move(*kept);
+}
+
+bool Application::SavePasswords() {
+  const auto data = passwords_read_ ? Protect(passwords_.Encode()) : std::nullopt;
+  const bool ok = data && WriteFileAtomic(passwords_path_, *data);
+  // The version before has what was removed.
+  if (ok) DeleteFileW((passwords_path_ + L".bak").c_str());
+  pages_.OnPasswordsChanged();
+  return ok;
+}
+
+void Application::OnLogin(TabId id, Login login) {
+  // What was entered before may have been a mistake.
+  host_.TakeBackStaying(id);
+  const uint32_t turn = ++login_turns_[id];
+  if (!settings_.save_passwords || !passwords_read_ || !model_.IsHere(id) ||
+      passwords_.IsNever(login.origin) || passwords_.Has(login)) {
+    return;
+  }
+  // Once the page that comes after it is there.
+  ui_thread_.PostDelayed(kLoginMs, [this, id, turn, login = std::move(login)]() mutable {
+    if (running_ && model_.IsHere(id) && login_turns_[id] == turn) AskLogin(id, std::move(login));
+  });
+}
+
+void Application::AskLogin(TabId id, Login login) {
+  if (passwords_.IsNever(login.origin) || passwords_.Has(login)) return;
+  const std::vector<Login> kept = passwords_.Of(login.origin);
+  const bool known = std::ranges::find(kept, login.user, &Login::user) != kept.end();
+  Question question;
+  question.title = known ? L"Change the password that is kept?" : L"Keep this password?";
+  question.text = DisplayHost(login.origin) + (login.user.empty() ? L"" : L", ") + login.user;
+  question.buttons = {known ? L"Change" : L"Keep", L"Never here"};
+  question.urgent = false;
+  question.stays = true;  // it outlives the page that it was sent from
+  const std::wstring path = passwords_path_;
+  host_.Ask(id, std::move(question),
+            [this, path, login = std::move(login)](std::optional<Answer> answer) {
+              if (!answer || path != passwords_path_) return;
+              const Passwords before = passwords_;
+              if (answer->button == 0) {
+                Login kept_one = login;
+                kept_one.time = UnixNow();
+                passwords_.Put(std::move(kept_one));
+              } else {
+                passwords_.SetNever(login.origin);
+              }
+              if (SavePasswords()) return;
+              passwords_ = before;
+              ShowExtensionError(L"The password was not kept", L"Its file could not be written.");
+            });
+}
+
+void Application::ImportPasswords() {
+  const auto path = PickFile(window_.hwnd(), L"CSV", L"*.csv");
+  if (!path) return;
+  const auto text = ReadWholeFile(*path);
+  auto read = text ? LoginsFromCsv(*text) : std::nullopt;
+  if (!read) {
+    pages_.Say(L"The file could not be read, or its columns are not known.");
+    return;
+  }
+  size_t count = 0;
+  for (Login& login : read->logins) {
+    // What is kept here may be newer.
+    const std::vector<Login> kept = passwords_.Of(login.origin);
+    if (std::ranges::find(kept, login.user, &Login::user) != kept.end()) {
+      read->skipped += passwords_.Has(login) ? 0 : 1;
+      continue;
+    }
+    login.time = UnixNow();
+    passwords_.Put(std::move(login));
+    ++count;
+  }
+  if (count > 0 && !SavePasswords()) {
+    pages_.Say(L"They could not be kept.");
+    return;
+  }
+  std::wstring note = std::to_wstring(count) + L" passwords were added.";
+  if (read->skipped > 0) {
+    note += L" " + std::to_wstring(read->skipped) +
+            L" were left out, as others are kept or they "
+            L"could not be understood.";
+  } else {
+    note += L" The file still has them: it can be deleted.";
+  }
+  pages_.Say(std::move(note));
+}
+
+void Application::ImportBrowser(size_t index) {
+  const std::vector<OtherBrowser> browsers = OtherBrowsers();
+  if (index >= browsers.size()) return;
+  constexpr int kImportDays = 90;
+  const size_t count = pages_.ImportBookmarks(BookmarksOf(browsers[index]));
+  pages_.ImportHistory(HistoryOf(browsers[index], kImportDays));
+  pages_.Say(std::to_wstring(count) + L" bookmarks were added, and the history.");
 }
 
 void Application::OnTabsShown() {
@@ -753,6 +916,7 @@ void Application::AskDeleteProfile(ProfileId profile) {
     }
     EraseStore(spaces_.StoreOf(profile));
     EraseFile(StorePath(L"bookmarks", spaces_.StoreOf(profile)));
+    EraseFile(options_.data_dir + L"\\passwords-" + spaces_.StoreOf(profile) + L".bin");
     SaveSpaces();
   });
 }
@@ -1078,6 +1242,7 @@ void Application::OnClosing() {
   window_.HideDialog();
   window_.ClearNotices();
   ShowWindow(window_.hwnd(), SW_HIDE);
+  if (!copied_.empty()) window_.ForgetSecret(copied_);
   host_.CloseAll();
   PostQuitMessage(0);
 }

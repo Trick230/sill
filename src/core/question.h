@@ -24,6 +24,7 @@ struct Question {
   std::vector<std::wstring> buttons;  // the first is the main one, the last takes it back
   bool urgent = true;                 // the page waits for it, so it takes the focus
   bool loading = false;               // the page only comes after it
+  bool stays = false;                 // also when another page comes
   bool leaving = false;               // of a page that does not want to be left
 };
 

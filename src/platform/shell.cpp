@@ -125,6 +125,17 @@ std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current)
   return ResultOf(dialog.get(), parent);
 }
 
+std::optional<std::wstring> PickFile(HWND parent, const wchar_t* kind, const wchar_t* pattern) {
+  ComPtr<IFileOpenDialog> dialog;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(dialog.Out())))) {
+    return std::nullopt;
+  }
+  const COMDLG_FILTERSPEC filter{kind, pattern};
+  dialog->SetFileTypes(1, &filter);
+  return ResultOf(dialog.get(), parent);
+}
+
 std::optional<std::wstring> PickSaveName(HWND parent, const std::wstring& suggested) {
   ComPtr<IFileSaveDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,

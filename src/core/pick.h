@@ -15,7 +15,7 @@ struct PickOption {
 };
 
 struct PickRequest {
-  enum class Kind { kList, kDate, kMonth, kWeek, kTime, kDateTime, kColor };
+  enum class Kind { kList, kDate, kMonth, kWeek, kTime, kDateTime, kColor, kLogin };
 
   Kind kind = Kind::kList;
   int turn = 0;  // to be given back with what is chosen
@@ -26,7 +26,8 @@ struct PickRequest {
   int height = 0;
   std::vector<PickOption> options;  // of a list
   int selected = -1;
-  std::wstring value;  // of the others, as the control has it
+  std::wstring value;  // of the others, as the control has it; of a sign-in, the origin
+  // Of a sign-in: "new" where a password is made.
   std::wstring min;
   std::wstring max;
 };

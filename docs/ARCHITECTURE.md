@@ -51,6 +51,9 @@ window of a page belongs to another process.
 Lists, calendars and colours are then drawn by `Menu` and `ValuePicker`. It asks rather than being told, as the part of
 the protocol that tells can be noticed by pages and keeps what they log.
 
+The same script notices sign-ins. What it says is not trusted: the origin of a sign-in is compared with the address of the
+view when it is offered, when it is filled and in the page itself, and the page cannot choose which one is filled.
+
 `DevTools` is a second view that loads the interface the engine carries, at `devtools://`. A script that runs before it
 replaces its socket: what it asks goes through a binding to `CallDevToolsProtocolMethod` of the page, and answers and
 events come back the same way. The view may not go anywhere else, as another page there would reach the inspected one.

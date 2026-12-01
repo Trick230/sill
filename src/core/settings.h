@@ -46,6 +46,7 @@ struct Settings {
   bool restore_session = true;
   std::wstring download_dir;  // empty for the folder of Windows
   bool ask_where = false;
+  bool save_passwords = true;  // offers to
   int history_days = 90;
   bool new_tab_last = true;  // or next to the active one
   bool link_last = false;

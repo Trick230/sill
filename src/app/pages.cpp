@@ -1,11 +1,13 @@
 #include "app/pages.h"
 
 #include <algorithm>
+#include <set>
 #include <utility>
 
 #include "core/lower_case.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "platform/browser_import.h"
 #include "platform/file.h"
 #include "platform/shell.h"
 #include "ui/suggestion_list.h"
@@ -31,6 +33,11 @@ enum Action {
   kRemoveExtension,
   kOptionsExtension,
   kEnableExtension,
+  kCopyPassword,
+  kRemovePassword,
+  kImportPasswords,
+  kSavePasswords,
+  kImportBrowser,
   kOpenSpace,
   kRenameSpace,
   kDeleteSpace,
@@ -72,6 +79,7 @@ enum Category {
   kExtensionsCategory,
   kDownloadsCategory,
   kBlockingCategory,
+  kPasswordsCategory,
   kPrivacy,
   kKeyboard,
   kAbout
@@ -82,11 +90,17 @@ struct CategoryLook {
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"},   {L"\uE790", L"Appearance"},
-    {L"\uE737", L"Tabs"},      {L"\uE716", L"Profiles and spaces"},
-    {L"\uE950", L"Memory"},    {L"\uEA86", L"Extensions"},
-    {L"\uE896", L"Downloads"}, {L"\uEA18", L"Blocking"},
-    {L"\uE72E", L"Privacy"},   {L"\uE765", L"Keyboard and mouse"},
+    {L"\uE713", L"General"},
+    {L"\uE790", L"Appearance"},
+    {L"\uE737", L"Tabs"},
+    {L"\uE716", L"Profiles and spaces"},
+    {L"\uE950", L"Memory"},
+    {L"\uEA86", L"Extensions"},
+    {L"\uE896", L"Downloads"},
+    {L"\uEA18", L"Blocking"},
+    {L"\uE8D7", L"Passwords"},
+    {L"\uE72E", L"Privacy"},
+    {L"\uE765", L"Keyboard and mouse"},
     {L"\uE946", L"About"},
 };
 
@@ -226,7 +240,11 @@ void Pages::LoadBookmarks() {
 }
 
 void Pages::Show(InternalPage page) {
-  if (page == InternalPage::kSettings) callbacks_.refresh_permissions();
+  if (page == InternalPage::kSettings) {
+    callbacks_.refresh_permissions();
+    other_browsers_.clear();
+    for (const OtherBrowser& browser : OtherBrowsers()) other_browsers_.push_back(browser.name);
+  }
   page_ = page;
   query_.clear();
   note_.clear();
@@ -760,6 +778,35 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
            L"Open the page of one at chromewebstore.google.com or microsoftedge.microsoft.com, and "
            L"press the button that Sill shows over it"));
 
+  add(kPasswordsCategory,
+      Switch(kSavePasswords, L"\uE74E", L"Offer to keep passwords",
+             L"On this PC only, protected by Windows for you", s.save_passwords));
+  PanelRow csv =
+      Card(L"\uE8B5", L"Import passwords", L"From the CSV file that another browser exports");
+  csv.buttons.push_back({.action = kImportPasswords, .text = L"Choose"});
+  add(kPasswordsCategory, std::move(csv));
+  for (const Login& login : callbacks_.passwords().items()) {
+    PanelRow row = Card(L"\uE774", DisplayHost(login.origin),
+                        login.never ? std::wstring(L"Never kept") : login.user);
+    row.icon_url = login.origin;
+    if (!login.never) row.buttons.push_back({.action = kCopyPassword, .text = L"Copy password"});
+    row.buttons.push_back(
+        {.action = kRemovePassword, .text = login.never ? L"Ask again" : L"Remove"});
+    // The user is after the origin, which has no line end.
+    out.push_back(
+        {.category = kPasswordsCategory,
+         .row = std::move(row),
+         .target = {.time = login.never ? 1 : 0, .url = login.origin + L'\n' + login.user}});
+  }
+  for (size_t i = 0; i < other_browsers_.size(); ++i) {
+    PanelRow row = Card(L"\uE8B5", L"Import from " + other_browsers_[i],
+                        L"Bookmarks, and the history of the last 90 days");
+    row.buttons.push_back({.action = kImportBrowser, .text = L"Import"});
+    out.push_back({.category = kGeneral,
+                   .row = std::move(row),
+                   .target = {.time = static_cast<int64_t>(i), .url = {}}});
+  }
+
   const Spaces& spaces = callbacks_.spaces();
   const auto space_row = [&out](PanelRow row, uint32_t id) {
     out.push_back({.category = kSpacesCategory,
@@ -921,6 +968,32 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   return out;
 }
 
+void Pages::Say(std::wstring note) {
+  note_ = std::move(note);
+  if (page_ == InternalPage::kSettings) Refresh(false);
+}
+
+size_t Pages::ImportBookmarks(const std::vector<Visit>& visits) {
+  Bookmarks changed = bookmarks_;
+  size_t count = 0;
+  for (const Visit& visit : visits) count += changed.Add(visit) ? 1 : 0;
+  return count > 0 && SaveBookmarks(std::move(changed)) ? count : 0;
+}
+
+void Pages::ImportHistory(std::vector<Visit> visits) {
+  auto all = ReadHistory();
+  if (!all || history_path_.empty() || settings_.history_days == 0) return;
+  std::erase_if(visits, [](const Visit& visit) { return !IsWorthKeeping(visit.url); });
+  // Twice the same import adds nothing.
+  std::set<std::pair<int64_t, std::wstring>> known;
+  for (const Visit& visit : *all) known.emplace(visit.time, visit.url);
+  for (Visit& visit : visits) {
+    if (known.emplace(visit.time, visit.url).second) all->push_back(std::move(visit));
+  }
+  std::ranges::stable_sort(*all, {}, &Visit::time);
+  WriteHistory(*all);
+}
+
 void Pages::OpenExtensions() {
   category_ = kExtensionsCategory;
   callbacks_.open_settings();
@@ -1009,6 +1082,29 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       if (action == kEnableExtension) callbacks_.enable_extension(*found, !found->enabled);
       return;
     }
+    case kCopyPassword:
+    case kRemovePassword: {
+      const std::vector<Login> all = callbacks_.passwords().items();
+      for (const Login& login : all) {
+        if (login.origin + L'\n' + login.user != target.url || login.never != (target.time != 0)) {
+          continue;
+        }
+        action == kCopyPassword ? callbacks_.copy_password(login)
+                                : callbacks_.remove_password(login);
+        break;
+      }
+      if (action == kCopyPassword) note_ = L"Copied. It leaves the clipboard in half a minute.";
+      break;
+    }
+    case kImportPasswords:
+      callbacks_.import_passwords();
+      return;
+    case kImportBrowser:
+      callbacks_.import_browser(static_cast<size_t>(target.time));
+      return;
+    case kSavePasswords:
+      s.save_passwords = !s.save_passwords;
+      break;
     case kOpenSpace:
       callbacks_.space_action(SpaceAction::kOpen, static_cast<uint32_t>(target.time));
       return;

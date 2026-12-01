@@ -17,7 +17,11 @@ class PagePickers {
   struct Callbacks {
     // `context` is for Answer.
     std::function<void(long long context, PickRequest request)> on_open;
-    std::function<void()> on_close;                       // the page moved, or went
+    std::function<void()> on_close;  // the page moved, or went
+    // A sign-in that the user sent. Either of them may be empty.
+    std::function<void(const std::wstring& origin, const std::wstring& user,
+                       const std::wstring& password)>
+        on_entered;
     std::function<void(const std::wstring& key)> on_key;  // while KeepKeys; named as pages do
   };
 
@@ -32,6 +36,9 @@ class PagePickers {
   // Nothing more is told while the user is still at it.
   void Put(long long context, int turn, const std::wstring& value, bool last);
   void Closed(long long context, int turn);
+  // Only while the page is of that origin, which it cannot pretend.
+  void Fill(long long context, int turn, const std::wstring& origin, const std::wstring& user,
+            const std::wstring& password);
   // The page does not see the keys, and they are told.
   void KeepKeys(bool keep);
 
@@ -40,6 +47,7 @@ class PagePickers {
   void Listen(long long context, const std::wstring& expression);
   void OnMessage(long long context, const std::wstring& lines);
   void Run(long long context, const std::wstring& call);
+  void Evaluate(long long context, const std::wstring& expression);
 
   ComPtr<ICoreWebView2> view_;
   Callbacks callbacks_;

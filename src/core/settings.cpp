@@ -80,6 +80,7 @@ std::string EncodeSettings(const Settings& settings) {
   Put(out, "bookmarks_over_tabs", look.bookmarks ? "1" : "0");
   Put(out, "close_always", look.close_always ? "1" : "0");
   Put(out, "new_tab_last", settings.new_tab_last ? "1" : "0");
+  Put(out, "save_passwords", settings.save_passwords ? "1" : "0");
   Put(out, "link_last", settings.link_last ? "1" : "0");
   Put(out, "close_to_last", settings.close_to_last ? "1" : "0");
   for (const std::string& line : settings.unknown) (out += line) += '\n';
@@ -142,6 +143,8 @@ Settings DecodeSettings(std::string_view data) {
       ReadSwitch(value, settings.look.close_always);
     } else if (name == "new_tab_last") {
       ReadSwitch(value, settings.new_tab_last);
+    } else if (name == "save_passwords") {
+      ReadSwitch(value, settings.save_passwords);
     } else if (name == "link_last") {
       ReadSwitch(value, settings.link_last);
     } else if (name == "close_to_last") {

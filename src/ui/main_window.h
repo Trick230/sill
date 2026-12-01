@@ -90,6 +90,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(size_t from, size_t to)> on_bookmark_moved;
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;
+    // The names of the sign-ins that are kept for a page, and which was chosen: the last is a new
+    // password, when one may be made.
+    std::function<std::vector<std::wstring>(const std::wstring& origin, bool fresh)> logins;
+    std::function<void(size_t index)> on_login_chosen;
     std::function<void()> on_field_closed;
     std::function<void(const std::wstring& uri)> on_outside;
     std::function<void()> on_permissions;  // the list of the host changed
@@ -151,6 +155,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool zoom_visible() const { return zoom_.visible(); }
   size_t notice_count() const { return notices_.count(); }
   void ClearNotices() { notices_.Clear(); }
+  // Out of the history of the clipboard, and of other PCs.
+  void CopySecret(const std::wstring& text);
+  void ForgetSecret(const std::wstring& text);  // when it is still there
   void SetNoticesAlways(bool always) { notices_.SetAlways(always); }
 
   // TabModelObserver
@@ -266,6 +273,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   };
   std::map<TabId, FindText> find_texts_;
   int found_ = 0;  // how many times the text is in the page
+  bool login_held_ = false;
+  bool login_list_ = false;  // the menu is of sign-ins: the page keeps the keys until it is used
   bool fullscreen_ = false;
   bool sizing_tools_ = false;
   bool dispatching_ = false;

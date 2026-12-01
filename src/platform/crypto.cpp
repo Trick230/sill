@@ -68,6 +68,13 @@ bool IsSigned(std::string_view key, std::string_view signature, std::string_view
   return ok;
 }
 
+std::string RandomBytes(size_t count) {
+  std::string out(count, '\0');
+  const bool ok = BCRYPT_SUCCESS(BCryptGenRandom(nullptr, Bytes(out), static_cast<ULONG>(count),
+                                                 BCRYPT_USE_SYSTEM_PREFERRED_RNG));
+  return ok ? out : std::string();
+}
+
 std::optional<std::string> Protect(std::string_view data) {
   DATA_BLOB in{static_cast<DWORD>(data.size()), Bytes(data)};
   DATA_BLOB out{};

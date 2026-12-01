@@ -22,7 +22,7 @@ window is native C++ and the pages run on WebView2, the engine Windows already s
 there is no second copy of Chromium to download, patch or keep in memory.
 
 > [!IMPORTANT]
-> Sill is in early development. There are no releases yet, and it has no password manager.
+> Sill is in early development. There are no releases yet.
 
 ## Highlights
 

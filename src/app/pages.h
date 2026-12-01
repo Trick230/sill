@@ -9,6 +9,7 @@
 #include "core/bookmarks.h"
 #include "core/history.h"
 #include "core/internal_pages.h"
+#include "core/passwords.h"
 #include "core/settings.h"
 #include "core/spaces.h"
 #include "core/suggestions.h"
@@ -45,6 +46,11 @@ class Pages {
     std::function<void(const ExtensionInfo& info)> open_extension;
     std::function<void(const ExtensionInfo& info)> remove_extension;
     std::function<void(const ExtensionInfo& info, bool on)> enable_extension;
+    std::function<const Passwords&()> passwords;
+    std::function<void(const Login& login)> copy_password;
+    std::function<void(const Login& login)> remove_password;
+    std::function<void()> import_passwords;
+    std::function<void(size_t browser)> import_browser;  // of OtherBrowsers()
     std::function<const Spaces&()> spaces;
     std::function<void(SpaceAction action, uint32_t id)> space_action;
     std::function<void()> open_settings;
@@ -69,7 +75,12 @@ class Pages {
   void OnPermissionsChanged();
   void OnSpacesChanged() { OnPermissionsChanged(); }
   void OnExtensionsChanged() { OnPermissionsChanged(); }
-  void OpenSpaces();  // the settings of them
+  void OnPasswordsChanged() { OnPermissionsChanged(); }
+  // What another browser kept. How many were new.
+  size_t ImportBookmarks(const std::vector<Visit>& visits);
+  void ImportHistory(std::vector<Visit> visits);
+  void Say(std::wstring note);  // in the settings
+  void OpenSpaces();            // the settings of them
   void OpenExtensions();
 
   // The card with the latest of a page, and what was clicked in it.
@@ -140,6 +151,7 @@ class Pages {
   uint64_t asked_at_ = 0;
   std::optional<std::vector<Visit>> visits_;  // while the history page is in front
   std::optional<SuggestionSource> suggestions_;
+  std::vector<std::wstring> other_browsers_;  // found when the settings were opened
   std::vector<Target> targets_;
   InternalPage popover_page_ = InternalPage::kNone;
   std::vector<Target> popover_targets_;

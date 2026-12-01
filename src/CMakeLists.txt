@@ -13,6 +13,7 @@ add_library(sill_core STATIC
   core/json_text.cpp
   core/motion.cpp
   core/page_problem.cpp
+  core/passwords.cpp
   core/pick.cpp
   core/scriptlets.cpp
   core/session_codec.cpp
@@ -29,6 +30,7 @@ target_link_libraries(sill_core PUBLIC sill_options)
 
 add_library(sill_platform STATIC
   platform/audio_label.cpp
+  platform/browser_import.cpp
   platform/crypto.cpp
   platform/file.cpp
   platform/http.cpp
