@@ -33,6 +33,8 @@ enum Action {
   kRemoveExtension,
   kOptionsExtension,
   kEnableExtension,
+  kMakeDefault,
+  kInstall,
   kCopyPassword,
   kRemovePassword,
   kImportPasswords,
@@ -738,6 +740,20 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
                               .on = engines[i].id == s.search});
   }
   add(kGeneral, std::move(search));
+  PanelRow standard =
+      Card(L"\uE774", L"Default browser",
+           callbacks_.is_default_browser() ? L"Sill opens the links of other programs"
+                                           : L"Another one opens the links of other programs");
+  if (!callbacks_.is_default_browser()) {
+    standard.buttons.push_back({.action = kMakeDefault, .text = L"Choose Sill"});
+  }
+  add(kGeneral, std::move(standard));
+  if (!callbacks_.is_installed()) {
+    PanelRow install = Card(L"\uE896", L"Install Sill",
+                            L"In your programs and in the start menu. This copy stays as it is");
+    install.buttons.push_back({.action = kInstall, .text = L"Install"});
+    add(kGeneral, std::move(install));
+  }
   add(kTabsCategory, Switch(kRestore, L"\uE777", L"Open the tabs of the last time",
                             L"Off, Sill starts with a blank tab", s.restore_session));
 
@@ -1082,6 +1098,12 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       if (action == kEnableExtension) callbacks_.enable_extension(*found, !found->enabled);
       return;
     }
+    case kMakeDefault:
+      callbacks_.make_default_browser();
+      break;
+    case kInstall:
+      callbacks_.install();
+      return;
     case kCopyPassword:
     case kRemovePassword: {
       const std::vector<Login> all = callbacks_.passwords().items();

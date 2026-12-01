@@ -102,7 +102,8 @@ TabId TabModel::Add(std::wstring url, bool activate, bool at_end) {
   tab.url = std::move(url);
   tab.last_used_ms = clock_();
   const TabId id = tab.id;
-  const size_t index = at_end || tabs_.empty() ? tabs_.size() : active_ + 1;
+  const size_t index =
+      at_end || tabs_.empty() ? tabs_.size() : std::max(active_ + 1, PinnedCount());
   tabs_.insert(tabs_.begin() + static_cast<ptrdiff_t>(index), std::move(tab));
   if (activate || previous == kNoTab) {
     Activate(index, previous);
@@ -160,7 +161,11 @@ void TabModel::SelectOffset(int offset) {
 
 void TabModel::Move(TabId id, size_t index) {
   const size_t from = IndexOf(id);
-  if (from == tabs_.size() || index >= tabs_.size() || from == index) return;
+  if (from == tabs_.size() || index >= tabs_.size()) return;
+  // Those that are pinned stay before the others.
+  const size_t pinned = PinnedCount();
+  index = tabs_[from].pinned ? std::min(index, pinned - 1) : std::max(index, pinned);
+  if (from == index) return;
   const TabId active = active_id();
   const auto begin = tabs_.begin();
   const auto at = [begin](size_t i) { return begin + static_cast<ptrdiff_t>(i); };
@@ -179,6 +184,66 @@ bool TabModel::ReopenClosed() {
   closed_.pop_back();
   Add(std::move(url), true);
   return true;
+}
+
+size_t TabModel::PinnedCount() const {
+  return static_cast<size_t>(std::ranges::count_if(tabs_, &Tab::pinned));
+}
+
+void TabModel::Pin(TabId id, bool pinned) {
+  const size_t index = IndexOf(id);
+  if (index == tabs_.size() || tabs_[index].pinned == pinned || tabs_[index].IsBlank()) return;
+  // To the border of the two, from either side.
+  const size_t border = PinnedCount() - (pinned ? 0 : 1);
+  tabs_[index].pinned = pinned;
+  if (index == border) {
+    NotifyChanged();
+  } else {
+    const TabId active = active_id();
+    const auto at = [this](size_t i) { return tabs_.begin() + static_cast<ptrdiff_t>(i); };
+    if (index < border) {
+      std::rotate(at(index), at(index + 1), at(border + 1));
+    } else {
+      std::rotate(at(border), at(index), at(index + 1));
+    }
+    active_ = IndexOf(active);
+    NotifyChanged();
+  }
+}
+
+void TabModel::SetMuted(TabId id, bool muted) {
+  Tab* tab = FindMutable(id);
+  if (!tab || tab->muted == muted) return;
+  tab->muted = muted;
+  NotifyChanged();
+}
+
+void TabModel::SetSounding(TabId id, bool sounding) {
+  Tab* tab = FindMutable(id);
+  if (!tab || tab->sounding == sounding) return;
+  tab->sounding = sounding;
+  NotifyChanged();
+}
+
+void TabModel::Join(TabId id, TabId opener) {
+  const Tab* from = Find(opener);
+  if (from && !from->pinned) SetGroup(id, from->group);
+}
+
+void TabModel::SetGroup(TabId id, int group) {
+  const size_t index = IndexOf(id);
+  if (index == tabs_.size() || group < 0 || group >= kGroups || tabs_[index].group == group) return;
+  tabs_[index].group = group;
+  if (group != 0 && !tabs_[index].pinned) {
+    // After the last of them.
+    for (size_t i = tabs_.size(); i-- > 0;) {
+      if (i != index && !tabs_[i].pinned && tabs_[i].group == group) {
+        Move(id, i < index ? i + 1 : i);
+        break;
+      }
+    }
+  }
+  NotifyChanged();
 }
 
 void TabModel::SetUrl(TabId id, std::wstring url) {

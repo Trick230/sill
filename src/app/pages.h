@@ -46,6 +46,10 @@ class Pages {
     std::function<void(const ExtensionInfo& info)> open_extension;
     std::function<void(const ExtensionInfo& info)> remove_extension;
     std::function<void(const ExtensionInfo& info, bool on)> enable_extension;
+    std::function<bool()> is_default_browser;
+    std::function<void()> make_default_browser;
+    std::function<bool()> is_installed;
+    std::function<void()> install;
     std::function<const Passwords&()> passwords;
     std::function<void(const Login& login)> copy_password;
     std::function<void(const Login& login)> remove_password;

@@ -31,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The engine in English like Sill, with sites still asked for the languages of Windows.
 - Dialogs, permissions, sign-in, certificates, notifications and the pages for errors drawn by Sill, with a list of
   what sites were allowed in the settings.
+- Installing, and being the default browser.
+- Tabs that are pinned, muted or in a group.
 - Passwords, and importing from other browsers.
 - Extensions of the Chrome Web Store and of Edge Add-ons.
 - Profiles, spaces and private tabs.

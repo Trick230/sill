@@ -950,7 +950,19 @@ void MainWindow::OnTileMenu(size_t tile, POINT point) {
 void MainWindow::OnTabMenu(TabId id, POINT point) {
   const Tab* tab = model_.Find(id);
   if (!tab) return;
-  enum { kNewTab = 1, kCopy, kClose, kCloseOthers, kCloseBelow };
+  enum { kNewTab = 1, kCopy, kPin, kMute, kGroup, kClose, kCloseOthers, kCloseBelow, kGroupFirst };
+  constexpr const wchar_t* kGroupNames[TabModel::kGroups] = {L"None",  L"Blue", L"Green",
+                                                             L"Amber", L"Red",  L"Purple"};
+  MenuItem group;
+  group.id = kGroup;
+  group.text = L"Group";
+  for (int i = 0; i < TabModel::kGroups; ++i) {
+    MenuItem one;
+    one.id = kGroupFirst + i;
+    one.text = kGroupNames[i];
+    one.checked = tab->group == i;
+    group.children.push_back(std::move(one));
+  }
   const auto& tabs = model_.tabs();
   const bool others = tabs.size() > 1;
   const bool below = others && tabs.back().id != id;
@@ -959,6 +971,17 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
       {{.id = kNewTab, .text = L"New tab", .keys = L"Ctrl+T", .children = {}},
        MenuLine(),
        {.id = kCopy, .text = L"Copy address", .keys = {}, .enabled = has_address, .children = {}},
+       {.id = kPin,
+        .text = tab->pinned ? L"Unpin" : L"Pin",
+        .keys = {},
+        .enabled = has_address,
+        .children = {}},
+       {.id = kMute,
+        .text = tab->muted ? L"Unmute" : L"Mute",
+        .keys = {},
+        .enabled = has_address,
+        .children = {}},
+       group,
        MenuLine(),
        {.id = kClose, .text = L"Close tab", .keys = L"Ctrl+W", .children = {}},
        {.id = kCloseOthers,
@@ -971,7 +994,12 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
         .keys = {},
         .enabled = below,
         .children = {}}},
-      point, [this, id, url = tab->url](std::optional<int> chosen) {
+      point,
+      [this, id, url = tab->url, pinned = tab->pinned,
+       muted = tab->muted](std::optional<int> chosen) {
+        if (chosen == kPin) model_.Pin(id, !pinned);
+        if (chosen == kMute) host_.SetMuted(id, !muted);
+        if (chosen && *chosen >= kGroupFirst) model_.SetGroup(id, *chosen - kGroupFirst);
         if (chosen == kNewTab) callbacks_.on_command(Command::kNewTab);
         if (chosen == kCopy) CopyText(hwnd_, url);
         if (chosen == kClose) host_.Close(id);
@@ -981,7 +1009,7 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
         for (const Tab& other : model_.tabs()) {
           if (other.id == id) {
             after = true;
-          } else if (chosen == kCloseOthers || after) {
+          } else if (!other.pinned && (chosen == kCloseOthers || after)) {
             closing.push_back(other.id);
           }
         }
@@ -1143,7 +1171,7 @@ void MainWindow::OnClick(POINT point, bool middle) {
     }
   }
   if (middle) {
-    if (hit.tab != kNoTab) host_.Close(hit.tab);
+    if (const Tab* tab = model_.Find(hit.tab); tab && !tab->pinned) host_.Close(tab->id);
     if (hit.kind == Kind::kTile) {
       callbacks_.on_bookmark(std::wstring(callbacks_.bookmarks()[hit.tile].url), true);
     }
@@ -1161,6 +1189,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
     case Kind::kTile:
       tile_press_ = {.on = true, .from = hit.tile, .to = hit.tile, .start = point};
       SetCapture(hwnd_);
+      break;
+    case Kind::kTabSound:
+      if (const Tab* tab = model_.Find(hit.tab)) host_.SetMuted(tab->id, !tab->muted);
       break;
     case Kind::kTabClose:
       host_.Close(hit.tab);

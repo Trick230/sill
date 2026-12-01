@@ -828,6 +828,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   }
   it->second.view = std::move(view);
   ApplyScheme(it->second.view->core());
+  if (const Tab* tab = model_.Find(id); tab && tab->muted) it->second.view->SetMuted(true);
   if (!permissions_.contains(it->second.store)) RefreshPermissionsOf(it->second.store);
   blocker_.OnViewCreated(it->second.store);
   if (it->second.store != kPrivateStore) extensions_.Update(it->second.store);
@@ -991,7 +992,18 @@ void TabHost::OnViewLoading(TabId id) {
   if (delegate_) delegate_->OnHostLoading(id, true);
 }
 
-void TabHost::OnViewSound() { LabelSound(kLabelAttempts); }
+void TabHost::OnViewSound(TabId id, bool playing) {
+  if (playing) LabelSound(kLabelAttempts);
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, playing] {
+    if (!alive.expired() && pages_.contains(id)) model_.SetSounding(id, playing);
+  });
+}
+
+void TabHost::SetMuted(TabId id, bool muted) {
+  model_.SetMuted(id, muted);
+  if (TabView* view = ViewOf(id)) view->SetMuted(muted);
+}
 
 void TabHost::LabelSound(int attempts) {
   // The sound starts a moment after the page says so.
@@ -1176,6 +1188,7 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
       waiting->reset();
     });
     model_.SetUrl(id, url);
+    model_.Join(id, opener);
     if (!background) model_.Select(id);
   });
 }
@@ -1191,7 +1204,10 @@ void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
     if (alive.expired()) return;
     const TabId active = model_.active_id();
     if (whole_browser) {
+      std::vector<TabId> ids;
+      for (const auto& [tab, page] : pages_) ids.push_back(tab);
       RemoveAllPages();
+      for (const TabId tab : ids) model_.SetSounding(tab, false);
       environment_.Reset();
       blocker_.OnEngineGone();
       if (on_engine_gone_) on_engine_gone_();
@@ -1301,6 +1317,7 @@ bool TabHost::RemovePage(TabId id) {
   if (id == tools_tab_) CloseDevTools();
   auto node = pages_.extract(id);
   if (node.empty()) return false;
+  model_.SetSounding(id, false);
   // The page must not wait for an answer while it is closed.
   if (!node.mapped().questions.empty()) {
     TakeBack(std::exchange(node.mapped().questions, {}));

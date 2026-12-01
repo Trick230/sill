@@ -6,6 +6,7 @@
 #include <set>
 #include <utility>
 
+#include "app/install.h"
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "core/utf.h"
@@ -280,6 +281,21 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
   pages.permissions = [this] { return host_.permissions(); };
+  pages.is_default_browser = [] { return IsDefaultBrowser(); };
+  pages.make_default_browser = [this] {
+    const InstallPlaces places = Places();
+    const std::wstring installed = places.programs + L"\\sill.exe";
+    // The one that stays, when there is one.
+    if (RegisterBrowser(places, IsInstalled(places) ? installed : ExecutablePath()) &&
+        !options_.test_hooks) {
+      OpenDefaultSettings();
+    }
+  };
+  pages.is_installed = [this] { return IsInstalled(Places()); };
+  pages.install = [this] {
+    const std::wstring error = Install(Places());
+    pages_.Say(error.empty() ? std::wstring(L"Sill is in the start menu.") : error);
+  };
   pages.passwords = [this]() -> const Passwords& { return passwords_; };
   pages.copy_password = [this](const Login& login) {
     window_.CopySecret(login.password);
@@ -534,6 +550,10 @@ void Application::TogglePrivate() {
   downloads_.RemovePrivate();
   host_.ForgetPrivate();
   ShowSpaces();
+}
+
+InstallPlaces Application::Places() const {
+  return options_.test_hooks ? TestPlaces(options_.data_dir) : UserPlaces();
 }
 
 void Application::UsePasswords() {

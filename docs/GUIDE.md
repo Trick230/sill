@@ -12,6 +12,8 @@
 - Closing the last tab leaves a blank one.
 - The right button shows a menu on pages, tabs, bookmarks and the field. On a page it has what the engine offers, and
   Inspect. The page keeps the focus until the arrows are used.
+- A tab can be pinned, muted or put in a group of a colour, in its menu. Those that are pinned stay first and have no
+  cross; links opened from a tab of a group join it. The sign of one that plays mutes it.
 - The theme follows Windows unless the settings say otherwise, and so do transparency and animations. Animations also
   stop while the battery saver is on.
 - Sill and the menus of the engine are in English. Sites are asked for the languages of Windows, and their dates and
@@ -122,6 +124,11 @@ them, remove them, and import them from the CSV file of another browser. A copie
 clipboard and leaves it after half a minute.
 
 The general settings import the bookmarks and the history of other browsers made on Chromium.
+
+## Installing
+The general settings install Sill for the user, with a shortcut in the start menu and an entry in the list of programs
+to remove it, and list it among the browsers of Windows; the choice of the default one is made in the settings of
+Windows. `sill.exe --install` and `sill.exe --uninstall` do the same. The data stays when it is removed.
 
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use

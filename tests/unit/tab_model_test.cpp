@@ -1,5 +1,6 @@
 #include "core/tab_model.h"
 
+#include "core/session_codec.h"
 #include "test.h"
 
 using namespace sill;
@@ -127,4 +128,59 @@ TEST(SelectOffsetWraps) {
   CHECK(model.active_index() == 2);
   model.SelectOffset(1);
   CHECK(model.active_index() == 0);
+}
+
+TEST(PinnedTabsStayFirst) {
+  TabModel model([] { return uint64_t{0}; });
+  std::vector<Tab> tabs(4);
+  for (size_t i = 0; i < tabs.size(); ++i) tabs[i].url = L"https://" + std::to_wstring(i);
+  model.Restore(std::move(tabs), 1);
+  const TabId first = model.tabs()[0].id;
+  const TabId last = model.tabs()[3].id;
+  const TabId active = model.active_id();
+  model.Pin(last, true);
+  CHECK(model.tabs()[0].id == last && model.active_id() == active);
+  model.Pin(first, true);
+  CHECK(model.tabs()[1].id == first);
+  model.Move(active, 0);
+  CHECK(model.tabs()[2].id == active);
+  model.Move(last, 3);
+  CHECK(model.tabs()[1].id == last);
+  model.Pin(last, false);
+  CHECK(model.tabs()[1].id == last && !model.tabs()[1].pinned);
+  model.Select(first);
+  const TabId added = model.Add(L"https://new", false);
+  CHECK(model.tabs()[1].id == added);
+}
+
+TEST(TabsOfAGroupAreTogether) {
+  TabModel model([] { return uint64_t{0}; });
+  std::vector<Tab> tabs(4);
+  for (size_t i = 0; i < tabs.size(); ++i) tabs[i].url = L"https://" + std::to_wstring(i);
+  model.Restore(std::move(tabs), 0);
+  const TabId first = model.tabs()[0].id;
+  const TabId last = model.tabs()[3].id;
+  model.SetGroup(first, 2);
+  model.SetGroup(last, 2);
+  CHECK(model.tabs()[1].id == last);
+  const TabId added = model.Add(L"https://new", false);
+  CHECK(model.Find(added)->group == 0);
+  model.Join(added, first);
+  CHECK(model.Find(added)->group == 2);
+  model.SetGroup(added, 99);
+  CHECK(model.Find(added)->group == 2);
+}
+
+TEST(SessionKeepsWhatTabsAre) {
+  std::vector<Tab> tabs(2);
+  tabs[0].url = L"https://a";
+  tabs[0].pinned = true;
+  tabs[0].muted = true;
+  tabs[0].group = 5;
+  tabs[1].url = L"https://b";
+  const auto session = DecodeSession(EncodeSession(tabs, 1));
+  CHECK(session.has_value());
+  CHECK(session->active == 1);
+  CHECK(session->tabs[0].pinned && session->tabs[0].muted && session->tabs[0].group == 5);
+  CHECK(!session->tabs[1].pinned && session->tabs[1].group == 0);
 }

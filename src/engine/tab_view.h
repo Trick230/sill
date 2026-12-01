@@ -32,7 +32,7 @@ class TabViewDelegate {
   virtual void OnViewLoaded(TabId id, bool ok) = 0;
   virtual void OnViewMoved(TabId id) = 0;  // to another address of the same document
   virtual void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) = 0;
-  virtual void OnViewSound() = 0;            // the page started to play
+  virtual void OnViewSound(TabId id, bool playing) = 0;
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;
   virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
@@ -92,6 +92,7 @@ class TabView {
   // Whether the page, or a frame of it, would ask not to be left.
   void AskUnsaved(std::function<void(bool)> answer);
   PagePickers& pickers() { return *pickers_; }
+  void SetMuted(bool muted);
   void SetZoom(double factor);
   // As the user set it with the wheel, also for the pages that come next.
   void KeepZoom() { controller_->put_ZoomFactor(zoom_); }

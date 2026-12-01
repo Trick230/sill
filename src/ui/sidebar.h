@@ -41,6 +41,7 @@ struct SidebarHit {
     kProfile,
     kSpace,
     kTab,
+    kTabSound,
     kTabClose,
   };
   Kind kind = Kind::kNone;
@@ -165,6 +166,7 @@ class Sidebar {
   RECT ListRect() const;
   RECT RowRect(size_t index) const;  // one past the last tab is the new-tab row
   RECT RowCloseRect(const RECT& row) const;
+  RECT RowSoundRect(const RECT& row) const;
   int RowPitch() const;
   int MaxScroll() const;
   float Radius() const { return static_cast<float>(Scale(metrics::kRadius, dpi_)); }

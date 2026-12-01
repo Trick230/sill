@@ -1,5 +1,6 @@
 #include "core/session_codec.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 
@@ -38,7 +39,11 @@ std::string EncodeSession(const std::vector<Tab>& tabs, size_t active) {
   out += '\n';
   for (size_t i = 0; i < tabs.size(); ++i) {
     const Tab& tab = tabs[i];
-    out += i == active ? "1\t" : "0\t";
+    out += i == active ? '1' : '0';
+    if (tab.pinned) out += 'p';
+    if (tab.muted) out += 'm';
+    if (tab.group > 0) out += static_cast<char>('a' + tab.group - 1);
+    out += '\t';
     out += std::to_string(StoredScroll(tab.scroll_y));
     out += '\t';
     out += Field(tab.url);
@@ -65,7 +70,12 @@ std::optional<Session> DecodeSession(std::string_view data) {
     tab.scroll_y = static_cast<double>(y);
     tab.url = FromUtf8(TakeUntil(line, '\t'));
     tab.title = FromUtf8(line);
-    if (active == "1") session.active = session.tabs.size();
+    for (const char mark : active.substr(std::min<size_t>(active.size(), 1))) {
+      tab.pinned |= mark == 'p';
+      tab.muted |= mark == 'm';
+      if (mark >= 'a' && mark < 'a' + TabModel::kGroups - 1) tab.group = mark - 'a' + 1;
+    }
+    if (active.starts_with('1')) session.active = session.tabs.size();
     session.tabs.push_back(std::move(tab));
   }
   return session;

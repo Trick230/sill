@@ -7,6 +7,7 @@
 #include <cwchar>
 #include <string_view>
 
+#include "core/url_input.h"
 #include "platform/file.h"
 
 namespace sill {
@@ -21,6 +22,14 @@ Options ParseCommandLine() {
   wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
   for (int i = 1; arguments && i < count; ++i) {
     const std::wstring_view argument = arguments[i];
+    if (argument == L"--url") {
+      // From another program: an address and nothing else, whatever comes with it.
+      if (i + 1 < count && i == 1) {
+        options.url = arguments[2];
+        if (!IsWebUrl(options.url)) options.url.clear();
+      }
+      break;
+    }
     if (argument.starts_with(kDataDir)) {
       options.data_dir = argument.substr(kDataDir.size());
     } else if (argument.starts_with(kBudget)) {
@@ -31,6 +40,10 @@ Options ParseCommandLine() {
       options.filter_lists.emplace_back(argument.substr(kFilterList.size()));
     } else if (argument == L"--no-blocking") {
       options.blocking = false;
+    } else if (argument == L"--install") {
+      options.install = true;
+    } else if (argument == L"--uninstall") {
+      options.uninstall = true;
     } else if (argument == L"--test-hooks") {
       options.test_hooks = true;
     } else if (!argument.starts_with(L"--") && options.url.empty()) {

@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "app/install.h"
 #include "app/options.h"
 #include "app/pages.h"
 #include "app/single_instance.h"
@@ -40,6 +41,7 @@ class Application : public TabModelObserver {
   Session ReadSession(SpaceId space) const;
   void RestoreSession();
   void SaveSession();
+  InstallPlaces Places() const;
   void UsePasswords();  // those of the profile in front
   bool SavePasswords();
   void OnLogin(TabId id, Login login);

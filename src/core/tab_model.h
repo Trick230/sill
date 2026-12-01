@@ -20,7 +20,11 @@ struct Tab {
   std::wstring title;
   double scroll_y = 0;  // restored when a discarded page comes back
   uint64_t last_used_ms = 0;
-  uint64_t turn = 0;  // the higher, the later it was in front; 0 for never
+  bool pinned = false;  // with the others, before those that are not, and not closed by accident
+  bool muted = false;
+  bool sounding = false;  // now
+  int group = 0;          // 0 for none, or one of the colours
+  uint64_t turn = 0;      // the higher, the later it was in front; 0 for never
 
   bool IsBlank() const { return url.empty(); }
 };
@@ -69,6 +73,13 @@ class TabModel {
   void Move(TabId id, size_t index);
   bool ReopenClosed();
 
+  void Pin(TabId id, bool pinned);
+  void SetMuted(TabId id, bool muted);
+  void SetSounding(TabId id, bool sounding);
+  void SetGroup(TabId id, int group);  // next to the others of it
+  // That another opened: it is of its group.
+  void Join(TabId id, TabId opener);
+  static constexpr int kGroups = 6;
   void SetUrl(TabId id, std::wstring url);
   void SetTitle(TabId id, std::wstring title);
   void SetScroll(TabId id, double y);
@@ -87,6 +98,7 @@ class TabModel {
   void CloseAway(TabId id);
   void Prepare(std::vector<Tab>& tabs);
   Tab* FindMutable(TabId id);
+  size_t PinnedCount() const;
   size_t IndexOf(TabId id) const;  // tabs_.size() when missing
   void Activate(size_t index, TabId previous);
   void NotifyChanged();

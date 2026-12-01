@@ -77,6 +77,7 @@ target_link_libraries(sill_ui PUBLIC sill_core sill_engine
 
 add_executable(sill
   app/application.cpp
+  app/install.cpp
   app/main.cpp
   app/options.cpp
   app/pages.cpp
@@ -84,7 +85,7 @@ add_executable(sill
   "${CMAKE_SOURCE_DIR}/resources/sill.rc")
 set_source_files_properties("${CMAKE_SOURCE_DIR}/resources/sill.rc" PROPERTIES OBJECT_DEPENDS
   "${CMAKE_SOURCE_DIR}/resources/sill.ico;${CMAKE_SOURCE_DIR}/resources/sill.manifest;${CMAKE_SOURCE_DIR}/resources/fonts/Nunito.ttf")
-target_link_libraries(sill PRIVATE sill_ui shell32)
+target_link_libraries(sill PRIVATE sill_ui advapi32 ole32 shell32 shlwapi uuid)
 target_link_options(sill PRIVATE -municode -mwindows)
 add_custom_command(TARGET sill POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
   "${WEBVIEW2_DIR}/x64/WebView2Loader.dll" "$<TARGET_FILE_DIR:sill>")

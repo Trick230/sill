@@ -104,6 +104,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetToolsAllowed(bool allowed);  // not over a page that fills the screen// Closes the tab,
                                        // unless its page asks not to be left and the user stays.
   void Close(TabId id);
+  void SetMuted(TabId id, bool muted);
   void ResetZoom();
   // What was chosen where OnHostPick asked, or nothing.
   void Choose(std::optional<int> index);
@@ -188,7 +189,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewLoaded(TabId id, bool ok) override;
   void OnViewMoved(TabId id) override;
   void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) override;
-  void OnViewSound() override;
+  void OnViewSound(TabId id, bool playing) override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
   void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;

@@ -26,6 +26,9 @@ constexpr wchar_t kGlyphBookmarks[] = L"\uE728";
 constexpr wchar_t kGlyphStar[] = L"\uE734";
 constexpr wchar_t kGlyphStarFull[] = L"\uE735";
 constexpr wchar_t kGlyphSettings[] = L"\uE713";
+constexpr wchar_t kGlyphSound[] = L"\uE767";
+constexpr wchar_t kGlyphMuted[] = L"\uE74F";
+constexpr wchar_t kGlyphPin[] = L"\uE718";
 constexpr wchar_t kGlyphExtensions[] = L"\uEA86";
 constexpr int kStarWidth = 30;
 // Of the bookmarks, in device-independent pixels.
@@ -316,6 +319,14 @@ RECT Sidebar::RowRect(size_t index) const {
   return {list.left, top, list.right, top + Scale(metrics::kRowHeight, dpi_)};
 }
 
+RECT Sidebar::RowSoundRect(const RECT& row) const {
+  RECT rect = RowCloseRect(row);
+  const LONG size = rect.right - rect.left;
+  rect.left -= size;
+  rect.right -= size;
+  return rect;
+}
+
 RECT Sidebar::RowCloseRect(const RECT& row) const {
   return {row.right - Scale(30, dpi_), row.top, row.right, row.bottom};
 }
@@ -353,8 +364,11 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   const RECT row = RowRect(index);
   if (!Contains(row, point)) return {};
   if (index == model_.tabs().size()) return {Kind::kNewTab, kNoTab};
-  return {Contains(RowCloseRect(row), point) ? Kind::kTabClose : Kind::kTab,
-          model_.tabs()[index].id};
+  const Tab& tab = model_.tabs()[index];
+  if ((tab.sounding || tab.muted) && Contains(RowSoundRect(row), point)) {
+    return {Kind::kTabSound, tab.id};
+  }
+  return {!tab.pinned && Contains(RowCloseRect(row), point) ? Kind::kTabClose : Kind::kTab, tab.id};
 }
 bool Sidebar::SetHover(SidebarHit hit) {
   if (hover_ == hit) return false;
@@ -527,9 +541,32 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
   }
   const RECT close = RowCloseRect(row);
   const bool hovered = hover_.tab == tab.id && drag_ == kNoTab;
-  const bool closes = hovered || close_always_;
-  const RECT text{left, row.top, closes ? close.left : row.right - Scale(metrics::kRowLead, dpi_),
+  const bool closes = (hovered || close_always_) && !tab.pinned;
+  const bool sounds = tab.sounding || tab.muted;
+  const RECT sound = RowSoundRect(row);
+  const RECT text{left, row.top,
+                  sounds                 ? sound.left
+                  : closes || tab.pinned ? close.left
+                                         : row.right - Scale(metrics::kRowLead, dpi_),
                   row.bottom};
+  if (tab.group > 0) {
+    const int bar = Scale(3, dpi_);
+    const int inset = Scale(8, dpi_);
+    painter.FillRoundF(
+        static_cast<float>(row.left + Scale(2, dpi_)), static_cast<float>(row.top + inset),
+        static_cast<float>(row.left + Scale(2, dpi_) + bar), static_cast<float>(row.bottom - inset),
+        static_cast<float>(bar) / 2, Faded(SpaceTint(tab.group), look.presence));
+  }
+  if (sounds) {
+    const bool on_sound = hovered && hover_.kind == Kind::kTabSound;
+    painter.Text(tab.muted ? kGlyphMuted : kGlyphSound, sound, TextStyle::kIcon,
+                 Faded(on_sound ? theme.text : theme.text_muted, look.presence),
+                 TextAlign::kCenter);
+  }
+  if (tab.pinned) {
+    painter.Text(kGlyphPin, close, TextStyle::kIcon, Faded(theme.text_faint, look.presence),
+                 TextAlign::kCenter);
+  }
   painter.Text(RowTitle(tab), text, TextStyle::kBody,
                Faded(look.active ? theme.text : theme.text_muted, look.presence), TextAlign::kLeft);
   if (closes) {

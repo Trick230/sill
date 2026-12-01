@@ -554,6 +554,10 @@ void TabView::SubscribeSigns() {
   }
 }
 
+void TabView::SetMuted(bool muted) {
+  if (const auto view8 = SILL_AS(view_, ICoreWebView2_8)) view8->put_IsMuted(muted);
+}
+
 void TabView::SetZoom(double factor) {
   if (std::abs(factor - zoom_) < 0.005) return;
   zoom_ = factor;
@@ -688,7 +692,7 @@ void TabView::SubscribeSound() {
                       if (const auto view = SILL_AS(view_, ICoreWebView2_8)) {
                         view->get_IsDocumentPlayingAudio(&playing);
                       }
-                      if (playing) delegate_->OnViewSound();
+                      delegate_->OnViewSound(id_, playing != FALSE);
                     })
           .get(),
       &token);
