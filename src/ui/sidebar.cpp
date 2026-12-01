@@ -5,6 +5,7 @@
 #include <cwctype>
 
 #include "core/history.h"
+#include "core/internal_pages.h"
 #include "core/url_input.h"
 
 namespace sill {
@@ -52,6 +53,22 @@ constexpr float kMaxLoadingSeconds =
     30;  // a page that never finishes must not keep a timer running
 
 bool Contains(const RECT& rect, POINT point) { return PtInRect(&rect, point) != FALSE; }
+
+// Of the pages of Sill; nothing for another page.
+const wchar_t* GlyphOf(InternalPage page) {
+  switch (page) {
+    case InternalPage::kHistory:
+      return kGlyphHistory;
+    case InternalPage::kDownloads:
+      return kGlyphDownloads;
+    case InternalPage::kBookmarks:
+      return kGlyphBookmarks;
+    case InternalPage::kSettings:
+      return kGlyphSettings;
+    default:
+      return nullptr;
+  }
+}
 
 std::wstring RowTitle(const Tab& tab) {
   if (tab.IsBlank()) return L"New tab";
@@ -213,6 +230,7 @@ void Sidebar::Sync(bool motion) {
 
 bool Sidebar::Step(float seconds) {
   bool moving = false;
+  bool rings = false;
   for (auto& [id, row] : rows_) {
     row.y.Step(seconds, kSettle);
     row.presence.Step(seconds);
@@ -221,7 +239,7 @@ bool Sidebar::Step(float seconds) {
     if (row.loading_seconds >= 0) {
       row.loading_seconds += seconds;
       if (row.loading_seconds > kMaxLoadingSeconds) row.loading_seconds = -1;
-      moving = true;
+      rings = true;
     }
   }
   for (Row& row : leaving_) row.presence.Step(seconds);
@@ -236,8 +254,10 @@ bool Sidebar::Step(float seconds) {
     moving |= hover.moving();
   }
   moving |= tiles_lit_.Step(seconds);
-  return moving || !leaving_.empty() || new_tab_.moving() || selection_.moving() ||
-         shown_scroll_.moving() || pitch_.moving();
+  moving |= !leaving_.empty() || new_tab_.moving() || selection_.moving() ||
+            shown_scroll_.moving() || pitch_.moving();
+  only_rings_ = rings && !moving;
+  return moving || rings;
 }
 bool Sidebar::ActiveIsBlank() const {
   const Tab* tab = model_.Find(model_.active_id());
@@ -822,6 +842,11 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
 void Sidebar::PaintIcon(Painter& painter, const Theme& theme, const std::wstring& url,
                         const RECT& rect, float opacity) const {
   const int size = static_cast<int>(rect.right - rect.left);
+  if (const wchar_t* glyph = GlyphOf(InternalPageOf(url))) {
+    painter.Text(glyph, rect, TextStyle::kIcon, Faded(theme.text_muted, opacity),
+                 TextAlign::kCenter);
+    return;
+  }
   if (const IconImage* icon = icons_.Get(url, size)) {
     painter.Image(icon->pixels.data(), icon->size, rect, opacity);
     return;

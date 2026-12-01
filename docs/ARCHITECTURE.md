@@ -14,7 +14,8 @@ Layers, each depending only on the ones before it:
 
 ## Rules
 - A tab is data. It owns a `TabView` only while it is live; discarding destroys the view.
-- Everything runs on the UI thread, except the worker that downloads and converts filter lists. It
+- Everything runs on the UI thread, except two workers. The frame clock waits for the screen while something moves and
+  posts one message for each frame, sharing nothing. The other downloads and converts filter lists. It
   shares no state: it gets copies, writes files and posts its result. Engine callbacks must not destroy the view that called them:
   post the work with `UiThread::Post`.
 - Asynchronous results hold a tab id or a weak reference, never a bare view pointer.

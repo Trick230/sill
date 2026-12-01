@@ -67,7 +67,7 @@ The field suggests pages from the history and the bookmarks as you type: choose 
 
 ## Bookmarks
 Ctrl+D, or the star at the right of the address, keeps the page; the same again lets it go. The first three rows of
-them stand as icons over the tabs: a click goes to the tab where the page is open or opens it, the middle button opens
+them stand as icons over the tabs: a click opens the page in the tab in front, the middle button opens
 it behind, and dragging puts them in order. Ctrl+Shift+O or the button at the bottom of the column shows the latest,
 and all of them when asked again; type there to search. They are in `bookmarks.txt` in
 the profile and stay when the history is cleared.

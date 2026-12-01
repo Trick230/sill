@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 #include "ui/mouse_watch.h"
 
 namespace sill {
@@ -30,8 +31,7 @@ constexpr int kMaxWidth = 420;
 constexpr int kMaxList = 380;  // high
 
 enum Timer : UINT_PTR { kFadeTimer = 1, kChildTimer, kHoverTimer };
-constexpr UINT kFrameMs = 15;
-constexpr int kFadeStep = 48;  // of 255, for each frame
+constexpr float kFadeSeconds = 0.083f;
 constexpr UINT kChildMs = 200;
 constexpr UINT kOwnerKey = WM_APP + 1;  // 0 for one that ends it
 
@@ -246,7 +246,7 @@ void Menu::OnOwnerInactive(HWND next) {
 void Menu::Open(std::vector<MenuItem> items, const RECT& beside, bool is_child) {
   items_ = std::move(items);
   hover_ = kNone;
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   pressed_ = false;
   scroll_ = 0;
@@ -294,7 +294,7 @@ void Menu::ShowAt(int left, int top, int height) {
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   alpha_ = motion_ ? 0 : 255;
   SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-  if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+  if (alpha_ < 255) FrameClock::Start(hwnd_, kFadeTimer);
   visible_ = true;
   SetWindowPos(hwnd_, HWND_TOP, left, top, width_, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -308,9 +308,9 @@ void Menu::Close() {
   visible_ = false;
   tracking_ = false;
   if (!parent_) WatchMouse(hwnd_, false);
-  KillTimer(hwnd_, kFadeTimer);
+  FrameClock::Stop(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kChildTimer);
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   ShowWindow(hwnd_, SW_HIDE);
   items_.clear();
@@ -394,7 +394,7 @@ void Menu::SetHover(size_t index) {
   if (motion_) {
     tick_ = 0;
     SecondsSince(tick_);
-    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kHoverTimer);
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (accessible_ && index != kNone) accessible_->FocusChanged();
@@ -501,11 +501,11 @@ bool Menu::OnKey(UINT key) {
 
 void Menu::OnTimer(UINT_PTR timer) {
   if (timer == kFadeTimer) {
-    alpha_ = std::min(alpha_ + kFadeStep, 255);
+    alpha_ = FadedIn(alpha_, kFadeSeconds);
     SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-    if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+    if (alpha_ == 255) FrameClock::Stop(hwnd_, kFadeTimer);
   } else if (timer == kHoverTimer) {
-    if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+    if (!fades_.Step(SecondsSince(tick_))) FrameClock::Stop(hwnd_, kHoverTimer);
     InvalidateRect(hwnd_, nullptr, FALSE);
   } else if (timer == kChildTimer) {
     KillTimer(hwnd_, kChildTimer);

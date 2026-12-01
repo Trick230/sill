@@ -142,6 +142,7 @@ class Sidebar {
   void Sync(bool motion);
   // Lets time pass. True while something still moves.
   bool Step(float seconds);
+  bool only_rings() const { return only_rings_; }  // of the loading, and nothing else moves
 
   bool SetHover(SidebarHit hit);  // true when a repaint is needed
   bool Scroll(int wheel_delta);   // true when a repaint is needed
@@ -253,6 +254,7 @@ class Sidebar {
     return static_cast<uint64_t>(kind) << 32 | tile;
   }
   float turn_ = 0;  // of the loading rings
+  bool only_rings_ = false;
 };
 
 }  // namespace sill

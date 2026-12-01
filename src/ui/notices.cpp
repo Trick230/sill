@@ -10,6 +10,7 @@
 
 #include "core/url_input.h"
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 #include "ui/motion_allowed.h"
 
 namespace sill {
@@ -34,8 +35,7 @@ constexpr UINT_PTR kFadeTimer = 2;
 constexpr UINT_PTR kHoverTimer = 3;
 constexpr UINT kLeaveMs = 8'000;
 constexpr UINT kAgainMs = 2'000;
-constexpr UINT kFrameMs = 15;
-constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr float kFadeSeconds = 0.1f;
 constexpr uint64_t kCloseKey = 1;
 
 constexpr wchar_t kGlyphClose[] = L"\uE8BB";
@@ -73,7 +73,7 @@ uint32_t Notices::Show(Notice notice, UINT dpi, const Theme& theme) {
   if (!hwnd) return 0;
   const int alpha = motion_ ? 0 : 255;
   SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(alpha), LWA_ALPHA);
-  if (motion_) SetTimer(hwnd, kFadeTimer, kFrameMs, nullptr);
+  if (motion_) FrameClock::Start(hwnd, kFadeTimer);
   DwmSetWindowAttribute(hwnd, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
   DwmSetWindowAttribute(hwnd, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   const uint32_t number = next_++;
@@ -129,7 +129,7 @@ void Notices::AimClose(HWND hwnd, Card& card) {
   if (motion_) {
     card.tick = 0;
     SecondsSince(card.tick);
-    SetTimer(hwnd, kHoverTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd, kHoverTimer);
   }
   InvalidateRect(hwnd, nullptr, FALSE);
 }
@@ -193,13 +193,13 @@ LRESULT Notices::OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
       return MA_NOACTIVATE;
     case WM_TIMER:
       if (wparam == kFadeTimer) {
-        card->alpha = std::min(card->alpha + kFadeStep, 255);
+        card->alpha = FadedIn(card->alpha, kFadeSeconds);
         SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(card->alpha), LWA_ALPHA);
-        if (card->alpha == 255) KillTimer(hwnd, kFadeTimer);
+        if (card->alpha == 255) FrameClock::Stop(hwnd, kFadeTimer);
         return 0;
       }
       if (wparam == kHoverTimer) {
-        if (!card->fades.Step(SecondsSince(card->tick))) KillTimer(hwnd, kHoverTimer);
+        if (!card->fades.Step(SecondsSince(card->tick))) FrameClock::Stop(hwnd, kHoverTimer);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
       }

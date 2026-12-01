@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 
 namespace sill {
 namespace {
@@ -29,7 +30,6 @@ constexpr int kCount = 74;
 constexpr int kTravel = 10;
 
 constexpr UINT_PTR kMotionTimer = 1;
-constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphUp[] = L"\uE70E";
@@ -79,7 +79,7 @@ void FindBar::Show(POINT corner, UINT dpi, const Theme& theme, bool motion) {
   MoveTo(corner, dpi);
   if (shown_ < 1) {
     last_frame_ = Ticks();
-    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kMotionTimer);
   }
   ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
   SetActiveWindow(hwnd_);
@@ -116,7 +116,7 @@ void FindBar::OnFrame() {
   shown_ = std::clamp(shown_ + (visible_ ? step : -step), 0.0f, 1.0f);
   Arrange();
   if (shown_ > 0 && shown_ < 1) return;
-  KillTimer(hwnd_, kMotionTimer);
+  FrameClock::Stop(hwnd_, kMotionTimer);
   if (!visible_) ShowWindow(hwnd_, SW_HIDE);
 }
 
@@ -128,7 +128,7 @@ void FindBar::Hide() {
   tracking_ = false;
   if (motion_) {
     last_frame_ = Ticks();
-    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kMotionTimer);
   } else {
     shown_ = 0;
     ShowWindow(hwnd_, SW_HIDE);

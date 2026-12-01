@@ -61,6 +61,7 @@ add_library(sill_ui STATIC
   ui/extension_popup.cpp
   ui/find_bar.cpp
   ui/fonts.cpp
+  ui/frame_clock.cpp
   ui/icon_cache.cpp
   ui/notices.cpp
   ui/problem_view.cpp

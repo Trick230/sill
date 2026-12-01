@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 #include "ui/motion_allowed.h"
 #include "ui/mouse_watch.h"
 
@@ -39,8 +40,7 @@ constexpr int kGap = 10;
 constexpr int kWeeks = 6;
 
 enum Timer : UINT_PTR { kFadeTimer = 1, kHoverTimer };
-constexpr UINT kFrameMs = 15;
-constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr float kFadeSeconds = 0.1f;
 
 constexpr wchar_t kGlyphEarlier[] = L"\uE76B";
 constexpr wchar_t kGlyphLater[] = L"\uE76C";
@@ -103,7 +103,7 @@ void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi,
   theme_ = theme;
   hover_ = drag_ = {};
   motion_ = MotionAllowed();
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   hex_.clear();
   cleared_ = touched_ = false;
@@ -125,7 +125,7 @@ void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi,
   visible_ = true;
   alpha_ = motion_ ? 0 : 255;
   SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-  if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+  if (alpha_ < 255) FrameClock::Start(hwnd_, kFadeTimer);
   SetWindowPos(hwnd_, HWND_TOP, left, top, size.cx, size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   WatchMouse(hwnd_, true);
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -157,8 +157,8 @@ void ValuePicker::Finish(bool changed) {
   if (!visible_) return;
   visible_ = false;
   tracking_ = false;
-  KillTimer(hwnd_, kFadeTimer);
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kFadeTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   if (GetCapture() == hwnd_) ReleaseCapture();
   WatchMouse(hwnd_, false);
@@ -540,7 +540,7 @@ void ValuePicker::SetHover(Spot spot) {
   if (motion_) {
     tick_ = 0;
     SecondsSince(tick_);
-    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kHoverTimer);
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -775,11 +775,11 @@ LRESULT ValuePicker::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_TIMER:
       if (wparam == kFadeTimer) {
-        alpha_ = std::min(alpha_ + kFadeStep, 255);
+        alpha_ = FadedIn(alpha_, kFadeSeconds);
         SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-        if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+        if (alpha_ == 255) FrameClock::Stop(hwnd_, kFadeTimer);
       } else if (wparam == kHoverTimer) {
-        if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+        if (!fades_.Step(SecondsSince(tick_))) FrameClock::Stop(hwnd_, kHoverTimer);
         InvalidateRect(hwnd_, nullptr, FALSE);
       }
       return 0;

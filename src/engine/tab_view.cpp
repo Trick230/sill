@@ -149,7 +149,8 @@ LoadError ErrorOf(COREWEBVIEW2_WEB_ERROR_STATUS status) {
 }
 
 // What the engine would show in a menu.
-std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection) {
+std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection,
+                              ICoreWebView2* view) {
   std::vector<MenuItem> out;
   UINT32 count = 0;
   collection->get_Count(&count);
@@ -178,12 +179,15 @@ std::vector<MenuItem> ItemsOf(ICoreWebView2ContextMenuItemCollection* collection
       row.text = command == L"openLinkInNewWindow" ? std::wstring(L"Open link in new tab")
                                                    : PlainLabel(label.c_str());
       row.keys = keys.c_str();
+      // The engine has the way forward always on.
+      if (command == L"back") view->get_CanGoBack(&enabled);
+      if (command == L"forward") view->get_CanGoForward(&enabled);
       row.enabled = enabled != FALSE;
       row.checked = checked != FALSE;
       ComPtr<ICoreWebView2ContextMenuItemCollection> children;
       if (kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU &&
           SUCCEEDED(item->get_Children(children.Out())) && children) {
-        row.children = ItemsOf(children.get());
+        row.children = ItemsOf(children.get(), view);
       }
       if (row.id == kSubmenuItem && row.children.empty()) continue;
     }
@@ -714,7 +718,7 @@ void TabView::SubscribeMenu() {
               return;
             }
             args->put_Handled(TRUE);
-            std::vector<MenuItem> items = ItemsOf(collection.get());
+            std::vector<MenuItem> items = ItemsOf(collection.get(), view_.get());
             items.push_back(MenuLine());
             items.push_back({.id = kInspectItem, .text = L"Inspect", .keys = {}, .children = {}});
             delegate_->OnViewMenu(id_, std::move(items), point,

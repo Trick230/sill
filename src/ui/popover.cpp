@@ -9,6 +9,7 @@
 
 #include "core/url_input.h"
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 
 namespace sill {
 namespace {
@@ -27,8 +28,7 @@ constexpr int kFooter = 34;
 constexpr int kSide = 34;
 
 enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer, kHoverTimer };
-constexpr UINT kFrameMs = 15;
-constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr float kFadeSeconds = 0.1f;
 constexpr UINT kBriefMs = 5'000;
 constexpr UINT kAgainMs = 1'000;
 constexpr uint64_t kJustMs = 250;
@@ -130,12 +130,12 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
   brief_ = brief;
   motion_ = motion;
   hover_ = pressed_ = {};
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   if (!visible_) alpha_ = motion ? 0 : 255;
   SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-  if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+  if (alpha_ < 255) FrameClock::Start(hwnd_, kFadeTimer);
   if (brief) {
     SetTimer(hwnd_, kLeaveTimer, kBriefMs, nullptr);
   } else {
@@ -175,9 +175,9 @@ void Popover::Hide(bool focus_owner) {
   if (!visible_) return;
   visible_ = false;
   hidden_at_ = GetTickCount64();
-  KillTimer(hwnd_, kFadeTimer);
+  FrameClock::Stop(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kLeaveTimer);
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   // Otherwise Windows may give the focus to another program.
   if (focus_owner && GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
@@ -237,7 +237,7 @@ void Popover::SetHover(Hit hit) {
   if (motion_) {
     tick_ = 0;
     SecondsSince(tick_);
-    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kHoverTimer);
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (accessible_ && hit.part != Part::kNone) accessible_->FocusChanged();
@@ -286,11 +286,11 @@ bool Popover::OnKey(UINT key) {
 
 void Popover::OnTimer(UINT_PTR timer) {
   if (timer == kFadeTimer) {
-    alpha_ = std::min(alpha_ + kFadeStep, 255);
+    alpha_ = FadedIn(alpha_, kFadeSeconds);
     SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-    if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+    if (alpha_ == 255) FrameClock::Stop(hwnd_, kFadeTimer);
   } else if (timer == kHoverTimer) {
-    if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+    if (!fades_.Step(SecondsSince(tick_))) FrameClock::Stop(hwnd_, kHoverTimer);
     InvalidateRect(hwnd_, nullptr, FALSE);
   } else if (timer == kLeaveTimer) {
     if (pointer_inside_) {

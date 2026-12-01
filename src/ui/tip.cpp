@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 #include "ui/motion_allowed.h"
 
 namespace sill {
@@ -23,8 +24,7 @@ constexpr int kLead = 10;
 
 constexpr UINT_PTR kLeaveTimer = 1;
 constexpr UINT_PTR kFadeTimer = 2;
-constexpr UINT kFrameMs = 15;
-constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr float kFadeSeconds = 0.1f;
 
 }  // namespace
 
@@ -66,7 +66,7 @@ void Tip::Show(std::wstring text, POINT corner, bool at_top, int max_width, UINT
   if (!visible_) {
     alpha_ = MotionAllowed() ? 0 : 255;
     SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
-    if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+    if (alpha_ < 255) FrameClock::Start(hwnd_, kFadeTimer);
   }
   SetWindowPos(hwnd_, HWND_TOP, static_cast<int>(corner.x) - (at_top ? width : 0),
                static_cast<int>(corner.y) - (at_top ? 0 : height), width, height,
@@ -84,7 +84,7 @@ void Tip::Hide() {
   if (!visible_) return;
   visible_ = false;
   KillTimer(hwnd_, kLeaveTimer);
-  KillTimer(hwnd_, kFadeTimer);
+  FrameClock::Stop(hwnd_, kFadeTimer);
   ShowWindow(hwnd_, SW_HIDE);
 }
 
@@ -126,9 +126,9 @@ LRESULT CALLBACK Tip::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       return 1;
     case WM_TIMER:
       if (wparam == kFadeTimer) {
-        self->alpha_ = std::min(self->alpha_ + kFadeStep, 255);
+        self->alpha_ = FadedIn(self->alpha_, kFadeSeconds);
         SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(self->alpha_), LWA_ALPHA);
-        if (self->alpha_ == 255) KillTimer(hwnd, kFadeTimer);
+        if (self->alpha_ == 255) FrameClock::Stop(hwnd, kFadeTimer);
       } else {
         self->Hide();
       }

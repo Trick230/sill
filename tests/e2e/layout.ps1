@@ -81,6 +81,8 @@ Save-Shot 'top-field'; Save-Shot 'top-suggestions' ([Native]::FindWindowExW([Int
 Test-That 'and go with the field' (Wait-For { -not (& $list) } 3)
 
 Send-Command $cmd.Settings; [void](Wait-For { (Get-State Status) -eq 5 } 3); Start-Sleep -Milliseconds 700
+$order = @(Get-Parts | Where-Object { $_.Current.ControlType -eq $type::TabItem -and $_.Current.Name -match " page$|^Settings$" } | Sort-Object { $_.Current.BoundingRectangle.X } | ForEach-Object { $_.Current.Name })
+Test-That "the settings are after all the tabs" ($order[-1] -eq "Settings") ($order -join ", ")
 foreach ($name in 'Appearance', 'Tabs', 'Profiles and spaces', 'Memory') {
   (Find-Part $name $type::TabItem).GetCurrentPattern($select).Select(); Start-Sleep -Milliseconds 700
   Save-Shot "settings-$($name.Split(' ')[0].ToLower())"
@@ -93,6 +95,38 @@ foreach ($name in 'Appearance', 'Tabs', 'Profiles and spaces', 'Memory') {
 (Find-Part 'In a column' $type::TabItem).GetCurrentPattern($select).Select()
 Test-That 'and back to a column' (Wait-For { $one = Get-Box 'first page' $type::TabItem; $one.Width -gt 50 -and $one.X -eq (Get-Box 'second page' $type::TabItem).X } 5)
 Start-Sleep -Milliseconds 700; Save-Shot 'column'
+
+'menu of a page'
+(Find-Part 'first page' $type::TabItem).GetCurrentPattern($select).Select()
+[void](Wait-For { (Get-State Status) -eq 2 } 5); Start-Sleep -Seconds 1
+$rows = {
+  Send-PageButton $port "$site/a" 200 200 'right'
+  [void](Wait-For { (Get-State Menu) -eq 1 } 5); Start-Sleep -Milliseconds 300
+  $menu = [IntPtr]::Zero
+  while (($menu = [Native]::FindWindowExW([IntPtr]::Zero, $menu, 'SillMenu', [NullString]::Value)) -ne [IntPtr]::Zero) { if ([Shown]::IsWindowVisible($menu)) { break } }
+  $found = @($A::FromHandle($menu).FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.Name)=$($_.Current.IsEnabled)" })
+  [void][Native]::PostMessageW($menu, 0x100, [IntPtr]27, [IntPtr]::Zero); [void](Wait-For { (Get-State Menu) -eq 0 } 3)
+  return $found
+}
+$seen = @(& $rows)
+Test-That 'no way forward or back in a page without them' ($seen -contains 'Back=False' -and $seen -contains 'Forward=False') ($seen -join ', ')
+[void](Invoke-Page $port "$site/a" "void setTimeout(() => location.href = '/b', 50)" $true); Start-Sleep -Seconds 1
+Send-Command $cmd.Back; Start-Sleep -Seconds 1
+$seen = @(& $rows)
+Test-That 'and a way forward after going back' ($seen -contains 'Back=False' -and $seen -contains 'Forward=True') ($seen -join ', ')
+
+'motion'
+# As often as the screen: far more than the 64 times a second that timers have, when it can do more.
+$rate = (Get-CimInstance Win32_VideoController | Measure-Object CurrentRefreshRate -Maximum).Maximum
+$process.Refresh(); $cpu = $process.TotalProcessorTime.TotalMilliseconds
+$from = Get-State Frames; $watch = [Diagnostics.Stopwatch]::StartNew()
+while ($watch.ElapsedMilliseconds -lt 2000) { foreach ($i in 1, 0) { Send-Command ($cmd.SelectTab + $i); Start-Sleep -Milliseconds 150 } }
+$fps = [math]::Round(((Get-State Frames) - $from) * 1000 / $watch.ElapsedMilliseconds)
+$process.Refresh(); $cpu = [math]::Round(($process.TotalProcessorTime.TotalMilliseconds - $cpu) * 100 / $watch.ElapsedMilliseconds)
+Test-That 'things move as often as the screen is drawn' ($fps -gt [math]::Min(90, $rate * 0.7)) "$fps a second of $rate, $cpu% of a core"
+Start-Sleep -Seconds 2
+$from = Get-State Frames; Start-Sleep -Seconds 1
+Test-That 'and not at all when nothing does' ((Get-State Frames) -eq $from)
 
 'glass'
 # The column over the wallpaper: not one colour alone, unless Windows draws the acrylic.

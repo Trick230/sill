@@ -14,6 +14,7 @@
 
 #include "core/url_input.h"
 #include "ui/back_buffer.h"
+#include "ui/frame_clock.h"
 #include "ui/motion_allowed.h"
 
 namespace sill {
@@ -59,7 +60,6 @@ constexpr DWORD kSystemBackdropType = 38;
 constexpr int kAcrylicBackdrop = 3;
 constexpr UINT_PTR kMotionTimer = 100;  // below are the timers of Application
 constexpr UINT_PTR kCaretTimer = 101;
-constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr int kDragThreshold = 6;
 constexpr UINT kZoomMs = 1'500;
 constexpr UINT kRemoveNotice = WM_APP + 10;
@@ -307,7 +307,7 @@ void MainWindow::AnimatePanel() {
     panel_moved_ = true;
     in_motion_ = true;
     last_frame_ = Ticks();
-    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kMotionTimer);
   }
   const RECT page = PageRect();
   InvalidateRect(hwnd_, &page, FALSE);
@@ -360,7 +360,7 @@ void MainWindow::Animate() {
   if (motion && !in_motion_) {
     in_motion_ = true;
     last_frame_ = Ticks();
-    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kMotionTimer);
   }
   InvalidateSidebar();
 }
@@ -371,6 +371,11 @@ void MainWindow::OnMotionTimer() {
   const LONGLONG now = Ticks();
   const float seconds =
       static_cast<float>(now - last_frame_) / static_cast<float>(frequency.QuadPart);
+  // A ring turns for as long as a page loads: 60 times a second is enough for it.
+  if (sidebar_.only_rings() && seconds < 0.012f && !field_moved_ && !panel_moved_ && !rows_moved_ &&
+      !problem_moved_) {
+    return;
+  }
   last_frame_ = now;
   const bool column = sidebar_.Step(seconds);
   const bool field = field_.Step(seconds);
@@ -385,7 +390,7 @@ void MainWindow::OnMotionTimer() {
   }
   problem_moved_ = problem;
   if (!column && !field && !panel && !rows && !problem) {
-    KillTimer(hwnd_, kMotionTimer);
+    FrameClock::Stop(hwnd_, kMotionTimer);
     in_motion_ = false;
   }
   const bool draw_field = field || field_moved_;
@@ -1644,7 +1649,8 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     if (field_.in_column()) {
       InvalidateSidebar();
     } else {
-      InvalidateRect(hwnd_, nullptr, FALSE);
+      const RECT box = field_.box();
+      InvalidateRect(hwnd_, &box, FALSE);
     }
     return 0;
   }

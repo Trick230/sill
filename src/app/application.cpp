@@ -14,6 +14,7 @@
 #include "platform/crypto.h"
 #include "platform/file.h"
 #include "platform/shell.h"
+#include "ui/frame_clock.h"
 
 namespace sill {
 namespace {
@@ -47,7 +48,8 @@ enum TestQuery : WPARAM {
   kValues,
   kSpace,
   kExtension,
-  kPageButton
+  kPageButton,
+  kFrames
 };
 
 // Not one of those that are kept.
@@ -1024,7 +1026,11 @@ void Application::OpenInternal(const wchar_t* url) {
     }
   }
   const Tab* active = model_.Find(model_.active_id());
-  const TabId id = active && active->IsBlank() ? active->id : model_.Add({}, true);
+  // The settings are after all the tabs.
+  const bool last = std::wstring_view(url) == kSettingsUrl;
+  const bool here = active && active->IsBlank();
+  const TabId id = here ? active->id : model_.Add({}, true, last);
+  if (here && last) model_.Move(id, model_.tabs().size() - 1);
   host_.Navigate(id, url);
   window_.HideField();
 }
@@ -1075,19 +1081,11 @@ void Application::OnPopover(Popover::Part part, size_t index) {
 }
 
 void Application::OpenBookmark(std::wstring url, bool background) {
-  if (!background) {
-    for (const Tab& tab : model_.tabs()) {
-      if (tab.url == url) {
-        model_.Select(tab.id);
-        return;
-      }
-    }
-    const Tab* active = model_.Find(model_.active_id());
-    if (active && active->IsBlank()) {
-      host_.Navigate(active->id, std::move(url));
-      window_.HideField();
-      return;
-    }
+  // In the tab in front, also when another one has the page already.
+  if (const Tab* active = model_.Find(model_.active_id()); active && !background) {
+    host_.Navigate(active->id, std::move(url));
+    window_.HideField();
+    return;
   }
   model_.Add(std::move(url), !background, true);
 }
@@ -1406,6 +1404,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kExtension:
       *result = window_.extension_visible();
+      break;
+    case kFrames:
+      *result = static_cast<LRESULT>(FrameClock::frames());
       break;
     case kPageButton:
       *result = window_.page_button_visible();

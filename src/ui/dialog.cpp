@@ -9,6 +9,7 @@
 
 #include "ui/back_buffer.h"
 #include "ui/fonts.h"
+#include "ui/frame_clock.h"
 
 namespace sill {
 namespace {
@@ -42,7 +43,6 @@ constexpr int kTravel = 12;
 
 constexpr UINT_PTR kMotionTimer = 1;
 constexpr UINT_PTR kHoverTimer = 2;
-constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphCheck[] = L"\uE73E";
@@ -188,7 +188,7 @@ void Dialog::Show(Question question, const RECT& page, UINT dpi, const Theme& th
   SetWindowTextW(hwnd_, question_.title.c_str());
   if (shown_ < 1) {
     last_frame_ = Ticks();
-    SetTimer(hwnd_, kMotionTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kMotionTimer);
   }
   ShowWindow(hwnd_, SW_SHOWNOACTIVATE);
   if (accessible_) accessible_->Changed();
@@ -241,7 +241,7 @@ void Dialog::OnFrame() {
   last_frame_ = now;
   if (shown_ >= 1) {
     shown_ = 1;
-    KillTimer(hwnd_, kMotionTimer);
+    FrameClock::Stop(hwnd_, kMotionTimer);
   }
   Arrange();
 }
@@ -258,13 +258,13 @@ void Dialog::SetHover(Spot spot) {
   if (motion_) {
     hover_tick_ = 0;
     SecondsSince(hover_tick_);
-    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+    FrameClock::Start(hwnd_, kHoverTimer);
   }
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
 void Dialog::OnHoverFrame() {
-  if (!fades_.Step(SecondsSince(hover_tick_))) KillTimer(hwnd_, kHoverTimer);
+  if (!fades_.Step(SecondsSince(hover_tick_))) FrameClock::Stop(hwnd_, kHoverTimer);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -322,8 +322,8 @@ void Dialog::DropFields() {
 void Dialog::Hide() {
   if (!visible_) return;
   visible_ = false;
-  KillTimer(hwnd_, kMotionTimer);
-  KillTimer(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kMotionTimer);
+  FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   // Otherwise Windows may give the focus to another program.
   if (GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
