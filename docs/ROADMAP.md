@@ -23,7 +23,7 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
 ## Order
-1. What was never tried: protected video, SmartScreen, passkeys, client certificates
+1. With the user: a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello
 2. More than one window
 3. Blocking: frames, procedural hiding and stand-ins
 4. Measurements, then a profile-guided build
@@ -32,7 +32,7 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 ## Interface
 Working: window, tabs (pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, pages of Sill, menus, find bar,
 developer tools beside the page, dialogs and permissions, sign-in and certificates, pages for errors, notifications,
-lists, calendars and colours of forms, the address of links, the zoom, screen readers. Pages are printed with the dialog of Windows.
+lists, calendars and colours of forms, the address of links, the zoom, screen readers, protected video (Widevine and PlayReady). Pages are printed with the dialog of Windows.
 
 | Priority | Left |
 | --- | --- |
@@ -69,9 +69,9 @@ other browsers; installing and being the default browser.
 
 | Priority | Left |
 | --- | --- |
-| Essential | Filling forms with addresses and cards, passkeys (not tested); asking for the PIN of Windows before a password is copied |
+| Essential | Filling forms with addresses and cards; making a passkey (the engine offers them, untried by hand); asking for the PIN of Windows before a password is copied |
 | Essential | Updates, which need releases that are public |
-| Essential | Protected video, and downloads that SmartScreen refuses (neither tested) |
+| Essential | Downloads that SmartScreen refuses (not tested) |
 | Important | Extensions: their shortcuts, side panels and clicks without a popup; opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |
 | Important | Screen readers: the find bar, notices, suggestions under the field, the lists of forms and the popups of extensions are not read yet; tabs are a flat list, not grouped |
