@@ -46,6 +46,9 @@ struct Theme {
 
   static Theme From(ThemeChoice choice, bool glass);
 };
+// Of a space. With no strength for the first one, which is none.
+Color SpaceTint(int colour);
+
 // Sizes in device-independent pixels.
 namespace metrics {
 inline constexpr int kCardGap = 8;

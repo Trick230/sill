@@ -49,7 +49,7 @@ class TabModel {
   // Where closing the active tab leads: to the last one that was in front, or to its neighbour.
   void SetCloseToLast(bool on) { close_to_last_ = on; }
 
-  void Restore(std::vector<Tab> tabs, size_t active);
+  void Restore(std::vector<Tab> tabs, size_t active, SpaceId space = kFirstSpace);
   // The tabs of a space that is not in front.
   void RestoreSpace(SpaceId space, std::vector<Tab> tabs, size_t active);
   // Another set of tabs comes in front; a space that has none yet gets a blank one.

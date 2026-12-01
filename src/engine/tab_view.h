@@ -31,7 +31,7 @@ class TabViewDelegate {
   virtual void OnViewContent(TabId id, std::wstring url, bool error) = 0;
   virtual void OnViewLoaded(TabId id, bool ok) = 0;
   virtual void OnViewMoved(TabId id) = 0;  // to another address of the same document
-  virtual void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) = 0;
+  virtual void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) = 0;
   virtual void OnViewSound() = 0;            // the page started to play
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;
@@ -51,7 +51,7 @@ class TabViewDelegate {
   virtual void OnViewOutside(const std::wstring& uri) = 0;  // the user lets it open elsewhere
   virtual void OnViewProblem(TabId id, std::optional<PageProblem> problem) = 0;
   // True when the user took the risk of this certificate, for this host.
-  virtual bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) = 0;
+  virtual bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) = 0;
   virtual void OnViewPick(TabId id, long long context, PickRequest request) = 0;
   virtual void OnViewPickClosed(TabId id) = 0;
   virtual void OnViewHeldKey(TabId id, const std::wstring& key) = 0;

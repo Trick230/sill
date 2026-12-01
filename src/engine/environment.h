@@ -10,8 +10,13 @@
 
 namespace sill {
 
-// With dates and numbers as Windows has them, whatever the language of the engine.
+// The store of the pages that are private: nothing of it is kept.
+inline constexpr wchar_t kPrivateStore[] = L"private";
+
+// With dates and numbers as Windows has them, whatever the language of the engine. A store holds
+// the cookies and the rest of its pages apart from those of the others; empty for the first.
 HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
+                         const std::wstring& store,
                          ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler);
 
 class Environment {

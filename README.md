@@ -22,8 +22,8 @@ window is native C++ and the pages run on WebView2, the engine Windows already s
 there is no second copy of Chromium to download, patch or keep in memory.
 
 > [!IMPORTANT]
-> Sill is in early development. There are no releases yet, and it has no password manager, extensions or
-> private windows.
+> Sill is in early development. There are no releases yet, and it has no password manager and no
+> extensions.
 
 ## Highlights
 
@@ -37,6 +37,8 @@ there is no second copy of Chromium to download, patch or keep in memory.
   Peter Lowe's list become rules the engine matches itself: no request passes through Sill and no extension process runs.
 - **One look.** Menus, dialogs, permissions, errors, the find bar, downloads, bookmarks, history and settings
   are drawn by Sill, and the developer tools open beside the page.
+- **Profiles and spaces.** Each profile has its own sign-ins, history and bookmarks, and holds sets of tabs. Private
+  tabs leave nothing behind.
 - **Self-contained build.** Every tool and library is pinned by hash inside the project folder.
 
 ## Benchmarks

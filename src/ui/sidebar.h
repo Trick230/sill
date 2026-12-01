@@ -37,14 +37,28 @@ struct SidebarHit {
     kDownloads,
     kBookmarks,
     kSettings,
+    kProfile,
+    kSpace,
     kTab,
     kTabClose,
   };
   Kind kind = Kind::kNone;
   TabId tab = kNoTab;
-  size_t tile = 0;  // the bookmark
+  size_t tile = 0;  // the bookmark, or the space
 
   bool operator==(const SidebarHit&) const = default;
+};
+
+// Of a set of tabs, at the bottom of the column.
+struct SpaceTile {
+  const wchar_t* glyph = L"";
+  Color tint;  // with no strength for none
+  bool active = false;
+};
+
+struct SpaceStrip {
+  std::wstring profile;          // its first letter
+  std::vector<SpaceTile> tiles;  // none when there is only one
 };
 
 class Sidebar {
@@ -66,6 +80,10 @@ class Sidebar {
   void SetBookmarks(std::function<const std::vector<Visit>&()> bookmarks) {
     bookmarks_ = std::move(bookmarks);
   }
+  void SetSpaces(SpaceStrip spaces) { spaces_ = std::move(spaces); }
+  const SpaceStrip& spaces() const { return spaces_; }
+  RECT SpaceRect(size_t index) const;
+  RECT ProfileRect() const;
   // While a bookmark is dragged the grid is drawn as it would be.
   void SetTileDrag(size_t from, size_t to) {
     tile_from_ = from;
@@ -130,6 +148,9 @@ class Sidebar {
   };
   static constexpr size_t kKinds = static_cast<size_t>(SidebarHit::Kind::kTabClose) + 1;
 
+  int SpaceColumns() const;
+  int StripHeight() const;  // with the gap over it, 0 when there is none
+  void PaintSpaces(Painter& painter, const Theme& theme) const;
   RECT NavigationRect(int from_left) const;
   RECT StarRect() const;  // in the address
   bool HasStar() const;
@@ -164,6 +185,7 @@ class Sidebar {
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
   std::function<const std::vector<Visit>&()> bookmarks_;
+  SpaceStrip spaces_;
   size_t tile_from_ = 0;
   size_t tile_to_ = 0;
   UINT dpi_ = 96;

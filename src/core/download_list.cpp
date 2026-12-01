@@ -58,10 +58,15 @@ float DownloadList::ActiveProgress() const {
   return count == 0 ? -1.0f : static_cast<float>(sum / static_cast<double>(count));
 }
 
+void DownloadList::RemoveTransient() {
+  std::erase_if(items_, [](const Download& item) { return item.transient; });
+}
+
 std::string DownloadList::Encode() const {
   std::string out(kHeader);
   out += '\n';
   for (const Download& d : items_) {
+    if (d.transient) continue;
     out += std::to_string(d.time) + '\t' + std::to_string(static_cast<int>(d.state)) + '\t' +
            std::to_string(d.received) + '\t' + std::to_string(d.total) + '\t' + ToField(d.url) +
            '\t' + ToField(d.path) + '\n';

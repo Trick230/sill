@@ -9,6 +9,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 #include "core/discard_policy.h"
@@ -46,7 +47,8 @@ class TabHostDelegate {
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
   virtual void OnHostLoading(TabId id, bool loading) = 0;
-  virtual void OnHostIcon(const std::wstring& url, const std::string& png) = 0;
+  // One that is not kept is of a private page.
+  virtual void OnHostIcon(const std::wstring& url, const std::string& png, bool keep) = 0;
 
  protected:
   ~TabHostDelegate() = default;
@@ -62,8 +64,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::vector<std::wstring> filter_lists;
     DiscardLimits limits;
     std::function<uint64_t()> clock;
-    std::function<void(const std::wstring& url, const std::wstring& title)> on_visit;
-    std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download;
+    std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;
+    // That holds the cookies and the rest of a tab.
+    std::function<std::wstring(TabId id)> store_of;
+    std::function<void(ICoreWebView2DownloadStartingEventArgs*, bool is_private)> on_download;
     std::function<void()> on_engine_gone;
     SiteZoom zoom;
     std::function<void(const SiteZoom&)> on_zoom;
@@ -111,7 +115,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   const PageProblem* Problem() const;  // of the active page
   void IgnoreProblem();                // the user takes the risk
   // What sites were allowed and refused, as far as it is known.
-  const std::vector<SitePermission>& permissions() const { return permissions_; }
+  const std::vector<SitePermission>& permissions() const;
   void RefreshPermissions();
   void ForgetPermission(const SitePermission& permission);
   void GoBack();
@@ -124,6 +128,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetStrict(bool strict) { blocker_.SetStrict(strict); }
   // Cookies, cache and the rest, of every site. False when the engine does not run.
   bool ClearBrowsingData();
+  // With everything in it. Its pages are gone already. `done` once the engine did.
+  void DeleteStore(const std::wstring& store, std::function<void()> done);
+  void ForgetPrivate();   // once its tabs are closed
   void ToggleBlocking();  // on the site of the active page, which is loaded again
   // Sites where blocking is off.
   std::vector<std::wstring> AllowedSites() const;
@@ -162,7 +169,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewContent(TabId id, std::wstring url, bool error) override;
   void OnViewLoaded(TabId id, bool ok) override;
   void OnViewMoved(TabId id) override;
-  void OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) override;
+  void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) override;
   void OnViewSound() override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
@@ -178,7 +185,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewPermission(TabId id) override;
   void OnViewOutside(const std::wstring& uri) override;
   void OnViewProblem(TabId id, std::optional<PageProblem> problem) override;
-  bool OnViewCertificate(const std::wstring& host, const std::wstring& pem) override;
+  bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) override;
   void OnViewPick(TabId id, long long context, PickRequest request) override;
   void OnViewPickClosed(TabId id) override;
   void OnViewHeldKey(TabId id, const std::wstring& key) override;
@@ -191,6 +198,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
  private:
   struct Page {
     std::unique_ptr<TabView> view;
+    std::wstring store;       // of its view
     uint32_t generation = 0;  // rejects a view created for an earlier request
     double restore_scroll = 0;
     uint64_t probe_started_ms = 0;               // non-zero while a discard probe is in flight
@@ -230,23 +238,27 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void RemoveAllPages();
   void TakeBack(std::deque<Pending> questions);
   void ShowProblem(TabId id);
-  ICoreWebView2* AnyView() const;
+  ICoreWebView2* AnyView(const std::wstring& store) const;
+  std::wstring StoreOf(TabId id) const { return store_of_ ? store_of_(id) : std::wstring(); }
+  std::wstring ActiveStore() const { return StoreOf(model_.active_id()); }
   bool MayCapture(const Tab& tab) const;
+  void RefreshPermissionsOf(const std::wstring& store);
   bool IsBusy(TabId id) const;  // closing it now would lose something
 
   TabModel& model_;
   UiThread& ui_thread_;
   DiscardLimits limits_;
   std::function<uint64_t()> clock_;
-  std::function<void(const std::wstring&, const std::wstring&)> on_visit_;
-  std::function<void(ICoreWebView2DownloadStartingEventArgs*)> on_download_;
+  std::function<void(TabId, const std::wstring&, const std::wstring&)> on_visit_;
+  std::function<std::wstring(TabId)> store_of_;
+  std::function<void(ICoreWebView2DownloadStartingEventArgs*, bool)> on_download_;
   std::function<void()> on_engine_gone_;
   SiteZoom zoom_;
   bool zoom_saving_ = false;
   std::function<void(const SiteZoom&)> on_zoom_;
-  std::vector<SitePermission> permissions_;
-  // Of hosts, that the user accepted until Sill closes.
-  std::set<std::pair<std::wstring, std::wstring>> certificates_;
+  std::map<std::wstring, std::vector<SitePermission>> permissions_;  // of each store
+  // Of stores and hosts, that the user accepted until Sill closes.
+  std::set<std::tuple<std::wstring, std::wstring, std::wstring>> certificates_;
   TabId pick_tab_ = kNoTab;  // whose control is being chosen from
   long long pick_context_ = 0;
   int pick_turn_ = 0;

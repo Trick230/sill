@@ -69,6 +69,7 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       limits_(config.limits),
       clock_(std::move(config.clock)),
       on_visit_(std::move(config.on_visit)),
+      store_of_(std::move(config.store_of)),
       on_download_(std::move(config.on_download)),
       on_engine_gone_(std::move(config.on_engine_gone)),
       zoom_(std::move(config.zoom)),
@@ -78,7 +79,7 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
                {.dir = std::move(config.blocker_dir),
                 .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
                 .lists = std::move(config.filter_lists)},
-               [this] { return AnyView(); }) {}
+               [this](const std::wstring& store) { return AnyView(store); }) {}
 
 TabHost::~TabHost() { RemoveAllPages(); }
 
@@ -351,7 +352,8 @@ void TabHost::ResetZoom() {
 void TabHost::OnViewZoom(TabId id, double factor) {
   TabView* view = ViewOf(id);
   if (!view) return;
-  if (zoom_.Set(view->SourceSite(), factor) && !std::exchange(zoom_saving_, true)) {
+  if (StoreOf(id) != kPrivateStore && zoom_.Set(view->SourceSite(), factor) &&
+      !std::exchange(zoom_saving_, true)) {
     ui_thread_.PostDelayed(kZoomSaveMs, [this, alive = std::weak_ptr<int>(alive_)] {
       if (alive.expired() || !std::exchange(zoom_saving_, false)) return;
       if (on_zoom_) on_zoom_(zoom_);
@@ -449,42 +451,52 @@ void TabHost::TakeBack(std::deque<Pending> questions) {
   for (const Pending& pending : questions) pending.done(std::nullopt);
 }
 
-void TabHost::OnViewPermission(TabId) { RefreshPermissions(); }
+void TabHost::OnViewPermission(TabId id) { RefreshPermissionsOf(StoreOf(id)); }
 
-void TabHost::RefreshPermissions() {
-  ICoreWebView2* view = AnyView();
+const std::vector<SitePermission>& TabHost::permissions() const {
+  static const std::vector<SitePermission> none;
+  const auto it = permissions_.find(ActiveStore());
+  return it == permissions_.end() ? none : it->second;
+}
+
+void TabHost::RefreshPermissions() { RefreshPermissionsOf(ActiveStore()); }
+
+void TabHost::RefreshPermissionsOf(const std::wstring& store) {
+  ICoreWebView2* view = AnyView(store);
   if (!view) return;
-  ListPermissions(view,
-                  [this, alive = std::weak_ptr<int>(alive_)](std::vector<SitePermission> all) {
-                    if (alive.expired()) return;
-                    permissions_ = std::move(all);
-                    if (delegate_) delegate_->OnHostPermissions();
-                  });
+  ListPermissions(
+      view, [this, alive = std::weak_ptr<int>(alive_), store](std::vector<SitePermission> all) {
+        if (alive.expired() || !AnyView(store)) return;
+        permissions_[store] = std::move(all);
+        if (delegate_) delegate_->OnHostPermissions();
+      });
 }
 
 void TabHost::ForgetPermission(const SitePermission& permission) {
-  if (ICoreWebView2* view = AnyView()) {
+  if (ICoreWebView2* view = AnyView(ActiveStore())) {
     sill::ForgetPermission(view, permission, [this, alive = std::weak_ptr<int>(alive_)] {
       if (!alive.expired()) RefreshPermissions();
     });
   }
 }
 
-ICoreWebView2* TabHost::AnyView() const {
+ICoreWebView2* TabHost::AnyView(const std::wstring& store) const {
   for (const auto& [id, page] : pages_) {
-    if (page.view) return page.view->core();
+    if (page.view && page.store == store) return page.view->core();
   }
   return nullptr;
 }
 
 bool TabHost::MayCapture(const Tab& tab) const {
   // The engine does not say when a page that was allowed before uses them.
-  return std::ranges::any_of(permissions_, [&tab](const SitePermission& one) {
-    return one.allowed &&
-           (one.kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
-            one.kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE) &&
-           Host(one.origin) == Host(tab.url);
-  });
+  const auto it = permissions_.find(StoreOf(tab.id));
+  return it != permissions_.end() &&
+         std::ranges::any_of(it->second, [&tab](const SitePermission& one) {
+           return one.allowed &&
+                  (one.kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
+                   one.kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE) &&
+                  Host(one.origin) == Host(tab.url);
+         });
 }
 
 bool TabHost::IsBusy(TabId id) const {
@@ -614,18 +626,20 @@ void TabHost::IgnoreProblem() {
   TabView* view = ViewOf(model_.active_id());
   const PageProblem* problem = Problem();
   if (!view || !problem || !problem->can_continue || view->bad_certificate().empty()) return;
-  certificates_.emplace(view->bad_certificate_host(), view->bad_certificate());
+  certificates_.emplace(ActiveStore(), view->bad_certificate_host(), view->bad_certificate());
   view->Reload();
 }
 
-bool TabHost::OnViewCertificate(const std::wstring& host, const std::wstring& pem) {
-  return certificates_.contains({host, pem});
+bool TabHost::OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) {
+  return certificates_.contains({StoreOf(id), host, pem});
 }
 
 bool TabHost::IsCertificateIgnored(std::wstring_view url) const {
   if (!url.starts_with(L"https://")) return false;
   const std::wstring host = Host(url);
-  return std::ranges::any_of(certificates_, [&host](const auto& one) { return one.first == host; });
+  return std::ranges::any_of(certificates_, [&host, store = ActiveStore()](const auto& one) {
+    return std::get<0>(one) == store && std::get<1>(one) == host;
+  });
 }
 
 void TabHost::OnViewStatus(TabId id, std::wstring text) {
@@ -670,7 +684,7 @@ void TabHost::CloseAll() {
 void TabHost::ToggleBlocking() {
   const TabId id = model_.active_id();
   const Tab* tab = model_.Find(id);
-  if (!tab || !ViewOf(id)) return;
+  if (!tab || !ViewOf(id) || StoreOf(id) == kPrivateStore) return;  // it would be written down
   blocker_.ToggleSite(DisplayHost(tab->url), [this, id] {
     if (TabView* view = ViewOf(id)) view->Reload();
     if (delegate_) delegate_->OnHostPageChanged();
@@ -707,10 +721,11 @@ void TabHost::CreateView(TabId id, ViewReady ready) {
   Page& page = pages_[id];
   const uint32_t generation = next_generation_++;
   page.generation = generation;
+  page.store = StoreOf(id);
   page.stopped = false;
   page.failed = false;
   const std::weak_ptr<int> alive = alive_;
-  environment_.Get([this, alive, id, generation,
+  environment_.Get([this, alive, id, generation, store = page.store,
                     ready = std::move(ready)](ICoreWebView2Environment* environment) {
     if (alive.expired()) return;
     if (!environment) {
@@ -726,7 +741,7 @@ void TabHost::CreateView(TabId id, ViewReady ready) {
             OnControllerCreated(id, generation, SUCCEEDED(result) ? controller : nullptr, ready);
           }
         });
-    if (FAILED(CreateController(environment, parent_, handler.get()))) {
+    if (FAILED(CreateController(environment, parent_, store, handler.get()))) {
       FailPage(id, generation);
     }
   });
@@ -753,8 +768,8 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   }
   it->second.view = std::move(view);
   ApplyScheme(it->second.view->core());
-  if (live_count() == 1) RefreshPermissions();
-  blocker_.OnViewCreated();
+  if (!permissions_.contains(it->second.store)) RefreshPermissionsOf(it->second.store);
+  blocker_.OnViewCreated(it->second.store);
   ready(*it->second.view);
   ShowIfActive(id);
   if (delegate_) delegate_->OnHostPageChanged();
@@ -791,10 +806,7 @@ void TabHost::SetColorScheme(ThemeChoice choice) {
   if (scheme_ == choice) return;
   scheme_ = choice;
   for (const auto& [id, page] : pages_) {
-    if (page.view) {
-      ApplyScheme(page.view->core());  // it is of the profile, so one is enough
-      return;
-    }
+    if (page.view) ApplyScheme(page.view->core());
   }
 }
 
@@ -895,7 +907,7 @@ void TabHost::OnViewUrl(TabId id, std::wstring url) {
 
 void TabHost::OnViewIcon(TabId id, const std::string& png) {
   const Tab* tab = model_.Find(id);
-  if (delegate_ && tab) delegate_->OnHostIcon(tab->url, png);
+  if (delegate_ && tab) delegate_->OnHostIcon(tab->url, png, StoreOf(id) != kPrivateStore);
 }
 
 bool TabHost::OnViewNavigating(TabId id, const std::wstring& url) {
@@ -965,8 +977,8 @@ void TabHost::OnViewContent(TabId id, std::wstring url, bool error) {
 
 void TabHost::OnViewMoved(TabId id) { NoteVisit(id); }
 
-void TabHost::OnViewDownload(ICoreWebView2DownloadStartingEventArgs* args) {
-  if (on_download_) on_download_(args);
+void TabHost::OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) {
+  if (on_download_) on_download_(args, StoreOf(id) == kPrivateStore);
 }
 
 void TabHost::NoteVisit(TabId id) {
@@ -979,20 +991,56 @@ void TabHost::NoteVisit(TabId id) {
         const Tab* tab = model_.Find(id);
         if (it == pages_.end() || !tab || tab->url != url || it->second.visited == url) return;
         it->second.visited = tab->url;
-        on_visit_(tab->url, tab->title);
+        on_visit_(id, tab->url, tab->title);
       });
 }
 
 bool TabHost::ClearBrowsingData() {
-  for (const auto& [id, page] : pages_) {
-    if (!page.view) continue;
-    const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(page.view->core()), ICoreWebView2_13);
-    ComPtr<ICoreWebView2Profile> profile;
-    if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return false;
-    const auto profile2 = SILL_AS(profile, ICoreWebView2Profile2);
-    return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
-  }
-  return false;
+  ICoreWebView2* view = AnyView(ActiveStore());
+  if (!view) return false;
+  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
+  ComPtr<ICoreWebView2Profile> profile;
+  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return false;
+  const auto profile2 = SILL_AS(profile, ICoreWebView2Profile2);
+  return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
+}
+
+void TabHost::ForgetPrivate() {
+  permissions_.erase(kPrivateStore);
+  blocker_.Forget(kPrivateStore);
+  std::erase_if(certificates_, [](const auto& one) { return std::get<0>(one) == kPrivateStore; });
+}
+
+void TabHost::DeleteStore(const std::wstring& store, std::function<void()> done) {
+  if (store.empty() || store == kPrivateStore || !parent_) return;
+  permissions_.erase(store);
+  blocker_.Forget(store);
+  // Only a view of it can name it to the engine.
+  environment_.Get([this, alive = std::weak_ptr<int>(alive_), store,
+                    done = std::move(done)](ICoreWebView2Environment* environment) {
+    if (alive.expired() || !environment) return;
+    CreateController(
+        environment, parent_, store,
+        SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                      [alive, done](HRESULT status, ICoreWebView2Controller* controller) {
+                        ComPtr<ICoreWebView2> view;
+                        ComPtr<ICoreWebView2Profile> profile;
+                        if (FAILED(status) || !controller) return;
+                        if (SUCCEEDED(controller->get_CoreWebView2(view.Out()))) {
+                          const auto view13 = SILL_AS(view, ICoreWebView2_13);
+                          if (view13) view13->get_Profile(profile.Out());
+                        }
+                        const auto profile8 = profile ? SILL_AS(profile, ICoreWebView2Profile8)
+                                                      : ComPtr<ICoreWebView2Profile8>();
+                        // Closes the view too, once the engine is done.
+                        if (!profile8 || FAILED(profile8->Delete())) {
+                          controller->Close();
+                        } else if (!alive.expired()) {
+                          done();
+                        }
+                      })
+            .get());
+  });
 }
 
 void TabHost::OnViewLoaded(TabId id, bool ok) {
@@ -1014,7 +1062,8 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
   CoString uri;
   args->get_Uri(uri.Out());
   const Tab* from = model_.Find(opener);
-  if (IsInternalUrl(uri.c_str()) ||
+  // In the space in front: that of another would be opened in the wrong one.
+  if (IsInternalUrl(uri.c_str()) || !model_.IsHere(opener) ||
       (from && blocker_.IsPopupBlocked(Host(from->url), Host(uri.c_str())))) {
     args->put_Handled(TRUE);
     return;
@@ -1030,11 +1079,12 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
   std::wstring url = uri.c_str();
   if (url.empty()) url = L"about:blank";
   // The new page must be handed to the opener, otherwise sign-in popups lose window.opener.
-  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), url = std::move(url), background,
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), opener, url = std::move(url),
+                   background,
                    request = std::make_shared<WindowRequest>(
                        ui_thread_.Poster(),
                        ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args), deferral)] {
-    if (alive.expired()) return;
+    if (alive.expired() || !model_.IsHere(opener)) return;
     const TabId id = model_.Add({}, false, link_last_);
     // Taken out when given, so that the page is told at once and not when the function goes.
     auto waiting = std::make_shared<std::shared_ptr<WindowRequest>>(request);
@@ -1099,7 +1149,7 @@ void TabHost::Maintain(bool low_memory) {
     state.visible = id == model_.active_id();
     state.suspended = page.view->suspended();
     const bool refused = page.refused_last_used_ms == tab->last_used_ms;
-    state.busy = !state.visible && (refused || IsBusy(id));
+    state.busy = !state.visible && (refused || page.store == kPrivateStore || IsBusy(id));
     states.push_back(state);
   }
   const DiscardDecision decision =

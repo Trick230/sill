@@ -26,15 +26,15 @@ void Downloads::Configure(std::wstring folder, bool ask_where) {
   ask_where_ = ask_where;
 }
 
-void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args) {
+void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
   args->put_Handled(TRUE);  // the engine shows no list of its own
   if (ask_where_) {
     ComPtr<ICoreWebView2Deferral> deferral;
     if (FAILED(args->GetDeferral(deferral.Out()))) return;
     // The dialog has a message loop of its own, which must not run inside the engine's call.
-    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), deferral,
+    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), deferral, is_private,
                      shared = ComPtr<ICoreWebView2DownloadStartingEventArgs>::Share(args)] {
-      if (!alive.expired()) Choose(shared, deferral);
+      if (!alive.expired()) Choose(shared, deferral, is_private);
     });
     return;
   }
@@ -49,11 +49,11 @@ void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args) {
     });
     args->put_ResultFilePath(path.c_str());
   }
-  Follow(args, path);
+  Follow(args, path, is_private);
 }
 
 void Downloads::Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
-                       ComPtr<ICoreWebView2Deferral> deferral) {
+                       ComPtr<ICoreWebView2Deferral> deferral, bool is_private) {
   CoString suggested;
   args->get_ResultFilePath(suggested.Out());
   std::wstring start = suggested.c_str();
@@ -62,14 +62,28 @@ void Downloads::Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
   const auto path = PickSaveName(parent_, start);
   if (path) {
     args->put_ResultFilePath(path->c_str());
-    if (!alive.expired()) Follow(args.get(), *path);
+    if (!alive.expired()) Follow(args.get(), *path, is_private);
   } else {
     args->put_Cancel(TRUE);
   }
   deferral->Complete();
 }
 
-void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path) {
+void Downloads::RemovePrivate() {
+  std::vector<uint32_t> ids;
+  for (const Download& item : list_.items()) {
+    if (item.transient) ids.push_back(item.id);
+  }
+  for (const uint32_t id : ids) {
+    Cancel(id);
+    operations_.erase(id);
+  }
+  list_.RemoveTransient();
+  if (!ids.empty()) Changed(true);
+}
+
+void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
+                       bool is_private) {
   ComPtr<ICoreWebView2DownloadOperation> operation;
   if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
   CoString url;
@@ -79,6 +93,7 @@ void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::
   // Not those that hold the data themselves.
   if (IsWebUrl(url.c_str()) && wcslen(url.c_str()) <= kMaxUrl) download.url = url.c_str();
   download.path = path;
+  download.transient = is_private;
   const uint32_t id = list_.Add(std::move(download));
   operations_[id] = operation;
   const std::weak_ptr<int> alive = alive_;

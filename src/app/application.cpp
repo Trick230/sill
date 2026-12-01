@@ -1,11 +1,14 @@
 #include "app/application.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
+#include <set>
 #include <utility>
 
 #include "core/session_codec.h"
 #include "core/url_input.h"
+#include "core/utf.h"
 #include "platform/file.h"
 #include "platform/shell.h"
 
@@ -38,8 +41,64 @@ enum TestQuery : WPARAM {
   kLink,
   kZoomSign,
   kNotices,
-  kValues
+  kValues,
+  kSpace
 };
+
+// Not one of those that are kept.
+constexpr SpaceId kPrivateSpace = 0xFFFFFFFF;
+constexpr wchar_t kGlyphPrivate[] = L"\uE727";
+
+struct SpaceIcon {
+  const wchar_t* glyph;
+  const wchar_t* name;
+};
+constexpr SpaceIcon kSpaceIcons[Spaces::kIcons] = {
+    {L"\uE80F", L"Home"},    {L"\uE821", L"Work"},     {L"\uE7BE", L"School"},
+    {L"\uE7FC", L"Games"},   {L"\uE719", L"Shopping"}, {L"\uE8D6", L"Music"},
+    {L"\uE714", L"Video"},   {L"\uE774", L"Web"},      {L"\uE716", L"People"},
+    {L"\uE8F1", L"Reading"}, {L"\uE943", L"Code"},     {L"\uE734", L"Star"}};
+constexpr const wchar_t* kSpaceColours[Spaces::kColours] = {L"None",  L"Blue", L"Green",
+                                                            L"Amber", L"Red",  L"Purple"};
+constexpr float kWash = 0.09f;
+constexpr UINT kEraseMs = 8'000;
+
+MenuItem Item(int id, std::wstring text, bool checked = false, bool enabled = true) {
+  MenuItem item;
+  item.id = id;
+  item.text = std::move(text);
+  item.checked = checked;
+  item.enabled = enabled;
+  return item;
+}
+
+Question NameQuestion(std::wstring title, std::wstring text, std::wstring name) {
+  Question question;
+  question.title = std::move(title);
+  question.text = std::move(text);
+  question.fields.push_back({.label = L"Name", .text = std::move(name)});
+  question.buttons = {L"OK", L"Cancel"};
+  return question;
+}
+
+std::vector<std::wstring> LinesOf(const std::wstring& path) {
+  std::vector<std::wstring> lines;
+  const std::wstring text = FromUtf8(ReadWholeFile(path).value_or(""));
+  for (size_t from = 0; from < text.size();) {
+    const size_t end = std::min(text.find(L'\n', from), text.size());
+    if (end > from) lines.push_back(text.substr(from, end - from));
+    from = end + 1;
+  }
+  return lines;
+}
+
+void WriteLines(const std::wstring& path, const std::vector<std::wstring>& lines) {
+  std::wstring text;
+  for (const std::wstring& line : lines) text += line + L'\n';
+  WriteFileAtomic(path, ToUtf8(text));
+}
+
+bool IsYes(const std::optional<Answer>& answer) { return answer && answer->button == 0; }
 
 uint64_t Now() { return GetTickCount64(); }
 
@@ -66,11 +125,12 @@ Application::Application(Options options)
     : options_(std::move(options)),
       settings_path_(options_.data_dir + L"\\settings.txt"),
       settings_(DecodeSettings(ReadWholeFile(settings_path_).value_or(""))),
-      session_path_(options_.data_dir + L"\\session.txt"),
+      spaces_path_(options_.data_dir + L"\\spaces.txt"),
+      next_path_(options_.data_dir + L"\\spaces-next.txt"),
+      erase_path_(options_.data_dir + L"\\spaces-erase.txt"),
       instance_(options_.data_dir),
       downloads_(ui_thread_, options_.data_dir + L"\\downloads.txt"),
-      pages_(settings_, downloads_, options_.data_dir + L"\\history.txt",
-             options_.data_dir + L"\\bookmarks.txt"),
+      pages_(settings_, downloads_),
       model_(Now),
       host_(model_, ui_thread_, HostConfig()),
       window_(model_, host_, options_.data_dir + L"\\Icons") {}
@@ -81,11 +141,12 @@ TabHost::Config Application::HostConfig() {
   config.blocker_dir = options_.data_dir + L"\\Blocker";
   config.limits = LimitsFrom(options_, settings_);
   config.clock = Now;
-  config.on_visit = [this](const std::wstring& url, const std::wstring& title) {
-    pages_.Record(url, title);
+  config.on_visit = [this](TabId id, const std::wstring& url, const std::wstring& title) {
+    pages_.Record(HistoryPathOf(id), url, title);
   };
-  config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args) {
-    downloads_.OnStarting(args);
+  config.store_of = [this](TabId id) { return StoreOfTab(id); };
+  config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
+    downloads_.OnStarting(args, is_private);
   };
   config.on_engine_gone = [this] { downloads_.OnEngineGone(); };
   const std::wstring zoom_path = options_.data_dir + L"\\zoom.txt";
@@ -120,7 +181,10 @@ int Application::Run(HINSTANCE instance, int show_command) {
   MainWindow::Callbacks callbacks;
   callbacks.on_command = [this](Command command) { OnCommand(command); };
   callbacks.on_input = [this](const std::wstring& text) { OnInput(text); };
-  callbacks.on_remote_url = [this](std::wstring remote) { model_.Add(std::move(remote), true); };
+  callbacks.on_remote_url = [this](std::wstring remote) {
+    SwitchSpace(spaces_.active().id);  // not among the private ones
+    model_.Add(std::move(remote), true);
+  };
   callbacks.on_closing = [this] { OnCloseAsked(); };
   callbacks.on_ending = [this] { OnClosing(); };
   callbacks.on_page_shown = [this] { OnPageShown(); };
@@ -130,6 +194,13 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_bookmark = [this](const std::wstring& address, bool background) {
     OpenBookmark(address, background);
   };
+  callbacks.on_space = [this](size_t index) {
+    const std::vector<SpaceId> strip = Strip();
+    if (index < strip.size()) SwitchSpace(strip[index]);
+  };
+  callbacks.on_space_menu = [this](size_t index, POINT point) { OnSpaceMenu(index, point); };
+  callbacks.on_profile_menu = [this](POINT point) { OnProfileMenu(point); };
+  callbacks.on_show_tab = [this](TabId id) { ShowTab(id); };
   callbacks.on_bookmark_moved = [this](size_t from, size_t to) { pages_.MoveBookmark(from, to); };
   callbacks.on_bookmark_removed = [this](const std::wstring& address) {
     pages_.RemoveBookmark(address);
@@ -161,6 +232,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
   pages.permissions = [this] { return host_.permissions(); };
+  pages.spaces = [this]() -> const Spaces& { return spaces_; };
+  pages.open_settings = [this] { OpenInternal(kSettingsUrl); };
+  pages.space_action = [this](SpaceAction action, uint32_t id) { OnSpaceAction(action, id); };
   pages.refresh_permissions = [this] { host_.RefreshPermissions(); };
   pages.forget_permission = [this](const SitePermission& one) { host_.ForgetPermission(one); };
   pages.window = [this] { return window_.hwnd(); };
@@ -187,7 +261,19 @@ int Application::Run(HINSTANCE instance, int show_command) {
   host_.SetColorScheme(settings_.look.theme);
   host_.SetLinkLast(settings_.link_last);
   model_.SetCloseToLast(settings_.close_to_last);
-  pages_.TidyHistoryFile();
+  LoadSpaces();
+  UseStore();
+  std::set<std::wstring> stores;
+  for (const Space& space : spaces_.spaces()) stores.insert(spaces_.StoreOf(space));
+  for (const std::wstring& store : stores) pages_.TidyHistoryFile(StorePath(L"history", store));
+  ShowSpaces();
+  // What was deleted while the engine could not.
+  if (!LinesOf(erase_path_).empty()) {
+    ui_thread_.PostDelayed(kEraseMs, [this] {
+      if (!running_) return;
+      for (const std::wstring& store : LinesOf(erase_path_)) EraseStore(store);
+    });
+  }
 
   // The host reacts first, so the window draws what the engine is already doing.
   model_.AddObserver(&host_);
@@ -216,15 +302,361 @@ int Application::Run(HINSTANCE instance, int show_command) {
   return static_cast<int>(message.wParam);
 }
 
-void Application::RestoreSession() {
-  auto session = LoadSession(session_path_);
+Session Application::ReadSession(SpaceId space) const {
+  const std::wstring path = SessionPath(space);
+  auto session = LoadSession(path);
   if (!session) {
     // Keep what could not be read: the next save must not destroy it.
-    CopyFileW(session_path_.c_str(), (session_path_ + L".unreadable").c_str(), FALSE);
-    session = LoadSession(session_path_ + L".bak");
+    CopyFileW(path.c_str(), (path + L".unreadable").c_str(), FALSE);
+    session = LoadSession(path + L".bak");
   }
   if (!session || !settings_.restore_session) session.emplace();
-  model_.Restore(std::move(session->tabs), session->active);
+  return std::move(*session);
+}
+
+void Application::RestoreSession() {
+  const SpaceId space = spaces_.active().id;
+  Session session = ReadSession(space);
+  sessions_[space];
+  model_.Restore(std::move(session.tabs), session.active, space);
+}
+
+std::wstring Application::SessionPath(SpaceId space) const {
+  return options_.data_dir + (space == kFirstSpace
+                                  ? std::wstring(L"\\session.txt")
+                                  : L"\\session-" + std::to_wstring(space) + L".txt");
+}
+
+std::wstring Application::StorePath(const wchar_t* name, const std::wstring& store) const {
+  return options_.data_dir + L'\\' + name + (store.empty() ? L"" : L"-") + store + L".txt";
+}
+
+std::wstring Application::StoreOfTab(TabId id) const {
+  const SpaceId space = model_.SpaceOf(id);
+  if (space == kPrivateSpace) return kPrivateStore;
+  const Space* found = spaces_.FindSpace(space);
+  return found ? spaces_.StoreOf(*found) : std::wstring();
+}
+
+std::wstring Application::HistoryPathOf(TabId id) const {
+  const std::wstring store = StoreOfTab(id);
+  return store == kPrivateStore ? std::wstring() : StorePath(L"history", store);
+}
+
+void Application::LoadSpaces() {
+  // A number that was used is never given again, so a file that cannot be read is not the end.
+  const auto read = [](const std::wstring& path) {
+    const auto data = ReadWholeFile(path);
+    return data && data->starts_with("sill-spaces 1") ? data : std::nullopt;
+  };
+  auto data = read(spaces_path_);
+  if (!data && FileExists(spaces_path_)) {
+    CopyFileW(spaces_path_.c_str(), (spaces_path_ + L".unreadable").c_str(), FALSE);
+  }
+  if (!data) data = read(spaces_path_ + L".bak");
+  if (data) spaces_ = Spaces::Decode(*data);
+  const std::string highest = ReadWholeFile(next_path_).value_or("");
+  spaces_.SkipTo(static_cast<uint32_t>(std::strtoul(highest.c_str(), nullptr, 10)));
+}
+
+void Application::SaveSpaces() {
+  // Apart, as the version before of the other file would give a number again.
+  const std::string next = std::to_string(spaces_.next_id());
+  if (ReadWholeFile(next_path_) != next) WriteFileAtomic(next_path_, next);
+  WriteFileAtomic(spaces_path_, spaces_.Encode());
+  ShowSpaces();
+  pages_.OnSpacesChanged();
+}
+
+void Application::UseStore() {
+  const Space& space = spaces_.active();
+  const bool is_private = model_.space() == kPrivateSpace;
+  pages_.SetStore(is_private ? std::wstring() : StorePath(L"history", spaces_.StoreOf(space)),
+                  StorePath(L"bookmarks", spaces_.StoreOf(space.profile)));
+  window_.OnBookmarksChanged();
+}
+
+std::vector<SpaceId> Application::Strip() const {
+  std::vector<SpaceId> strip;
+  for (const Space& space : spaces_.SpacesOf(spaces_.active().profile)) strip.push_back(space.id);
+  if (has_private_) strip.push_back(kPrivateSpace);
+  return strip;
+}
+
+void Application::ShowSpaces() {
+  SpaceStrip strip;
+  const Space& active = spaces_.active();
+  const Profile* profile = spaces_.FindProfile(active.profile);
+  if (profile && !profile->name.empty()) {
+    strip.profile = profile->name.substr(0, 1);
+    CharUpperBuffW(strip.profile.data(), 1);
+  }
+  const bool is_private = model_.space() == kPrivateSpace;
+  const std::vector<SpaceId> ids = Strip();
+  for (const SpaceId id : ids) {
+    if (ids.size() < 2) break;
+    SpaceTile tile;
+    if (const Space* space = spaces_.FindSpace(id)) {
+      tile.glyph = kSpaceIcons[space->icon].glyph;
+      tile.tint = SpaceTint(space->colour);
+      tile.active = !is_private && id == active.id;
+    } else {
+      tile.glyph = kGlyphPrivate;
+      tile.tint = SpaceTint(Spaces::kColours - 1);
+      tile.active = is_private;
+    }
+    strip.tiles.push_back(tile);
+  }
+  const Color tint = SpaceTint(is_private ? Spaces::kColours - 1 : active.colour);
+  window_.SetSpaces(std::move(strip), Faded(tint, kWash));
+}
+
+void Application::SwitchSpace(SpaceId space) {
+  if (space == model_.space()) return;
+  if (space != kPrivateSpace) {
+    if (!spaces_.SetActive(space)) return;
+    if (!sessions_.contains(space)) {
+      Session session = ReadSession(space);
+      sessions_[space];
+      model_.RestoreSpace(space, std::move(session.tabs), session.active);
+    }
+  }
+  SaveSession();
+  model_.SwitchSpace(space);
+  UseStore();
+  SaveSpaces();
+}
+
+void Application::ShowTab(TabId id) {
+  if (!model_.Find(id)) return;
+  SwitchSpace(model_.SpaceOf(id));
+  model_.Select(id);
+}
+
+void Application::TogglePrivate() {
+  if (!std::exchange(has_private_, !has_private_)) {
+    SwitchSpace(kPrivateSpace);
+    return;
+  }
+  // With its tabs goes everything they left.
+  SwitchSpace(spaces_.active().id);
+  model_.RemoveSpace(kPrivateSpace);
+  downloads_.RemovePrivate();
+  host_.ForgetPrivate();
+  ShowSpaces();
+}
+
+void Application::OnProfileMenu(POINT point) {
+  enum { kNewSpace = 1, kNewProfile, kPrivateTabs, kManage, kProfileFirst };
+  std::vector<MenuItem> items;
+  for (const Profile& profile : spaces_.profiles()) {
+    items.push_back(Item(kProfileFirst + static_cast<int>(profile.id), profile.name,
+                         profile.id == spaces_.active().profile));
+  }
+  items.push_back(MenuLine());
+  items.push_back(Item(kNewSpace, L"New space"));
+  items.push_back(Item(kNewProfile, L"New profile"));
+  items.push_back(Item(kPrivateTabs, !has_private_ ? L"Private tabs" : L"Close the private tabs"));
+  items.back().keys = L"Ctrl+Shift+N";
+  items.push_back(MenuLine());
+  items.push_back(Item(kManage, L"Profiles and spaces"));
+  window_.ShowMenu(std::move(items), point, [this](std::optional<int> chosen) {
+    if (!chosen) return;
+    if (*chosen == kNewSpace) AskNewSpace();
+    if (*chosen == kNewProfile) AskNewProfile();
+    if (*chosen == kPrivateTabs) TogglePrivate();
+    if (*chosen == kManage) pages_.OpenSpaces();
+    if (*chosen >= kProfileFirst) {
+      const auto profile = static_cast<ProfileId>(*chosen - kProfileFirst);
+      if (spaces_.FindProfile(profile)) SwitchSpace(spaces_.LastOf(profile));
+    }
+  });
+}
+
+void Application::OnSpaceMenu(size_t index, POINT point) {
+  const std::vector<SpaceId> strip = Strip();
+  if (index >= strip.size()) return;
+  const SpaceId id = strip[index];
+  if (id == kPrivateSpace) {
+    window_.ShowMenu({Item(1, L"Close the private tabs")}, point,
+                     [this](std::optional<int> chosen) {
+                       if (chosen && has_private_) TogglePrivate();
+                     });
+    return;
+  }
+  const Space* space = spaces_.FindSpace(id);
+  if (!space) return;
+  constexpr int kIconFirst = 100;
+  constexpr int kColourFirst = 200;
+  enum { kRename = 1, kEarlier, kLater, kDelete, kIcons, kColours };
+  MenuItem icons = Item(kIcons, L"Icon");
+  for (int i = 0; i < Spaces::kIcons; ++i) {
+    icons.children.push_back(Item(kIconFirst + i, kSpaceIcons[i].name, space->icon == i));
+  }
+  MenuItem colours = Item(kColours, L"Colour");
+  for (int i = 0; i < Spaces::kColours; ++i) {
+    colours.children.push_back(Item(kColourFirst + i, kSpaceColours[i], space->colour == i));
+  }
+  const size_t count = spaces_.SpacesOf(space->profile).size();
+  window_.ShowMenu({Item(kRename, L"Rename"), icons, colours, MenuLine(),
+                    Item(kEarlier, L"Move before", false, index > 0),
+                    Item(kLater, L"Move after", false, index + 1 < count), MenuLine(),
+                    Item(kDelete, L"Delete", false, count > 1)},
+                   point, [this, id, index](std::optional<int> chosen) {
+                     const Space* current = spaces_.FindSpace(id);
+                     if (!chosen || !current) return;
+                     if (*chosen == kRename) AskRename(id);
+                     if (*chosen == kDelete) AskDeleteSpace(id);
+                     if (*chosen == kEarlier) spaces_.MoveSpace(id, index - 1);
+                     if (*chosen == kLater) spaces_.MoveSpace(id, index + 1);
+                     if (*chosen >= kColourFirst) {
+                       spaces_.SetLook(id, *chosen - kColourFirst, current->icon);
+                     } else if (*chosen >= kIconFirst) {
+                       spaces_.SetLook(id, current->colour, *chosen - kIconFirst);
+                     }
+                     SaveSpaces();
+                   });
+}
+
+void Application::AskNewSpace() {
+  Question question = NameQuestion(L"New space", L"A set of tabs of its own.", {});
+  question.check = L"Signed in apart from the rest of the profile";
+  question.buttons = {L"Create", L"Cancel"};
+  window_.Ask(std::move(question), [this](const std::optional<Answer>& answer) {
+    if (!IsYes(answer)) return;
+    const SpaceId id =
+        spaces_.AddSpace(spaces_.active().profile, answer->fields[0], answer->checked);
+    if (id == 0) return;
+    const size_t count = spaces_.SpacesOf(spaces_.active().profile).size();
+    spaces_.SetLook(id, 0, static_cast<int>(count - 1) % Spaces::kIcons);
+    SwitchSpace(id);
+  });
+}
+
+void Application::AskNewProfile() {
+  Question question =
+      NameQuestion(L"New profile", L"With sign-ins, history and bookmarks of its own.", {});
+  question.buttons = {L"Create", L"Cancel"};
+  window_.Ask(std::move(question), [this](const std::optional<Answer>& answer) {
+    if (!IsYes(answer)) return;
+    if (const SpaceId id = spaces_.AddProfile(answer->fields[0]); id != 0) SwitchSpace(id);
+  });
+}
+
+void Application::AskRename(SpaceId space) {
+  const Space* found = spaces_.FindSpace(space);
+  if (!found) return;
+  window_.Ask(NameQuestion(L"Rename the space", {}, found->name),
+              [this, space](const std::optional<Answer>& answer) {
+                if (!IsYes(answer)) return;
+                spaces_.RenameSpace(space, answer->fields[0]);
+                SaveSpaces();
+              });
+}
+
+void Application::AskRenameProfile(ProfileId profile) {
+  const Profile* found = spaces_.FindProfile(profile);
+  if (!found) return;
+  window_.Ask(NameQuestion(L"Rename the profile", {}, found->name),
+              [this, profile](const std::optional<Answer>& answer) {
+                if (!IsYes(answer)) return;
+                spaces_.RenameProfile(profile, answer->fields[0]);
+                SaveSpaces();
+              });
+}
+
+void Application::AskDeleteSpace(SpaceId space) {
+  const Space* found = spaces_.FindSpace(space);
+  if (!found || spaces_.SpacesOf(found->profile).size() < 2) return;
+  Question question;
+  question.title = L"Delete \"" + found->name + L"\"?";
+  question.text = found->apart ? L"Its tabs are closed, and its sign-ins and history erased."
+                               : L"Its tabs are closed.";
+  question.buttons = {L"Delete", L"Cancel"};
+  window_.Ask(std::move(question), [this, space](const std::optional<Answer>& answer) {
+    const Space* gone = spaces_.FindSpace(space);
+    if (!IsYes(answer) || !gone) return;
+    const Space copy = *gone;
+    if (spaces_.active().id == space) {
+      const std::vector<Space> own = spaces_.SpacesOf(copy.profile);
+      const auto other =
+          std::ranges::find_if(own, [space](const Space& s) { return s.id != space; });
+      if (other == own.end()) return;
+      SwitchSpace(other->id);
+    }
+    if (!spaces_.RemoveSpace(space)) return;
+    model_.RemoveSpace(space);
+    sessions_.erase(space);
+    EraseFile(SessionPath(space));
+    if (copy.apart) EraseStore(spaces_.StoreOf(copy));
+    SaveSpaces();
+  });
+}
+
+void Application::AskDeleteProfile(ProfileId profile) {
+  const Profile* found = spaces_.FindProfile(profile);
+  if (!found || profile == kFirstProfile) return;
+  Question question;
+  question.title = L"Delete \"" + found->name + L"\"?";
+  question.text = L"Its tabs are closed, and its sign-ins, history and bookmarks erased.";
+  question.buttons = {L"Delete", L"Cancel"};
+  window_.Ask(std::move(question), [this, profile](const std::optional<Answer>& answer) {
+    if (!IsYes(answer) || !spaces_.FindProfile(profile)) return;
+    if (spaces_.active().profile == profile) SwitchSpace(spaces_.LastOf(kFirstProfile));
+    const std::vector<Space> own = spaces_.SpacesOf(profile);
+    if (!spaces_.RemoveProfile(profile)) return;
+    for (const Space& space : own) {
+      model_.RemoveSpace(space.id);
+      sessions_.erase(space.id);
+      EraseFile(SessionPath(space.id));
+      if (space.apart) EraseStore(spaces_.StoreOf(space));
+    }
+    EraseStore(spaces_.StoreOf(profile));
+    EraseFile(StorePath(L"bookmarks", spaces_.StoreOf(profile)));
+    SaveSpaces();
+  });
+}
+
+void Application::EraseStore(const std::wstring& store) {
+  if (store.empty()) return;
+  EraseFile(StorePath(L"history", store));
+  // Written down until it is done: the engine may not run, or Sill may be closed first.
+  std::vector<std::wstring> stores = LinesOf(erase_path_);
+  if (std::ranges::find(stores, store) == stores.end()) {
+    stores.push_back(store);
+    WriteLines(erase_path_, stores);
+  }
+  host_.DeleteStore(store, [this, store] {
+    std::vector<std::wstring> left = LinesOf(erase_path_);
+    std::erase(left, store);
+    WriteLines(erase_path_, left);
+  });
+}
+
+void Application::OnSpaceAction(SpaceAction action, uint32_t id) {
+  switch (action) {
+    case SpaceAction::kOpen:
+      SwitchSpace(id);
+      break;
+    case SpaceAction::kRename:
+      AskRename(id);
+      break;
+    case SpaceAction::kDelete:
+      AskDeleteSpace(id);
+      break;
+    case SpaceAction::kNew:
+      AskNewSpace();
+      break;
+    case SpaceAction::kRenameProfile:
+      AskRenameProfile(id);
+      break;
+    case SpaceAction::kDeleteProfile:
+      AskDeleteProfile(id);
+      break;
+    case SpaceAction::kNewProfile:
+      AskNewProfile();
+      break;
+  }
 }
 
 void Application::ApplySettings() {
@@ -306,7 +738,13 @@ void Application::OpenBookmark(std::wstring url, bool background) {
 void Application::SaveSession() {
   if (save_pending_) KillTimer(window_.hwnd(), kSaveTimer);
   save_pending_ = false;
-  WriteFileAtomic(session_path_, EncodeSession(model_.tabs(), model_.active_index()));
+  for (auto& [space, saved] : sessions_) {
+    const std::vector<Tab>* tabs = model_.TabsOf(space);
+    if (!tabs) continue;
+    std::string data = EncodeSession(*tabs, model_.ActiveIndexOf(space));
+    if (data == saved) continue;
+    if (WriteFileAtomic(SessionPath(space), data)) saved = std::move(data);
+  }
 }
 
 void Application::OnTabsChanged() {
@@ -395,6 +833,9 @@ void Application::OnCommand(Command command) {
     case Command::kDevTools:
       host_.ToggleDevTools();
       break;
+    case Command::kPrivate:
+      TogglePrivate();
+      break;
     case Command::kZoomReset:
       host_.ResetZoom();
       break;
@@ -410,7 +851,12 @@ void Application::OnCommand(Command command) {
       model_.SelectIndex(model_.tabs().size() - 1);
       break;
     default:
-      if (command >= Command::kSelectTab1) {
+      if (command >= Command::kSelectSpace1 && command <= Command::kSelectSpaceLast) {
+        const std::vector<SpaceId> strip = Strip();
+        const size_t index =
+            static_cast<size_t>(command) - static_cast<size_t>(Command::kSelectSpace1);
+        if (index < strip.size()) SwitchSpace(strip[index]);
+      } else if (command >= Command::kSelectTab1) {
         model_.SelectIndex(static_cast<size_t>(command) -
                            static_cast<size_t>(Command::kSelectTab1));
       }
@@ -442,7 +888,7 @@ void Application::OnCloseAsked() {
       return;
     }
     if (std::ranges::find(unsaved, model_.active_id()) == unsaved.end()) {
-      model_.Select(unsaved.front());
+      ShowTab(unsaved.front());
     }
     Question question;
     question.title = L"Close Sill?";
@@ -555,6 +1001,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kValues:
       *result = window_.values_visible();
+      break;
+    case kSpace:
+      *result = static_cast<LRESULT>(model_.space());
       break;
     case kFieldVisible:
       *result = window_.field_visible();

@@ -355,6 +355,14 @@ void MainWindow::OnBookmarksChanged() {
   Animate();
 }
 
+void MainWindow::SetSpaces(SpaceStrip spaces, Color wash) {
+  sidebar_.SetSpaces(std::move(spaces));
+  wash_ = wash;
+  if (!hwnd_) return;
+  sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
+  Animate();
+}
+
 void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief) {
   if (fullscreen_ && !brief) OnHostFullscreen(false);
   if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
@@ -503,10 +511,9 @@ void MainWindow::OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice
   card.clicked = [this, id, notice] {
     notice->ReportClicked();
     notice->ReportClosed();
-    if (!model_.IsHere(id)) return;
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
     SetForegroundWindow(hwnd_);
-    model_.Select(id);
+    callbacks_.on_show_tab(id);
   };
   card.closed = [notice] { notice->ReportClosed(); };
   const uint32_t number = notices_.Show(std::move(card), dpi_, theme_);
@@ -729,6 +736,12 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
     command = Command::kToggleBlocking;
   } else if (control && !shift && (key == 'W' || key == VK_F4)) {
     command = Command::kCloseTab;
+  } else if (control && shift && key == 'N') {
+    if (repeated) return true;
+    command = Command::kPrivate;
+  } else if (control && shift && key >= '1' && key <= '9') {
+    command = static_cast<Command>(static_cast<int>(Command::kSelectSpace1) +
+                                   static_cast<int>(key - '1'));
   } else if (control && !shift && key == 'H') {
     if (repeated) return true;
     command = Command::kShowHistory;
@@ -932,7 +945,8 @@ void MainWindow::OnHostLoading(TabId id, bool loading) {
   Animate();
 }
 
-void MainWindow::OnHostIcon(const std::wstring& url, const std::string& png) {
+void MainWindow::OnHostIcon(const std::wstring& url, const std::string& png, bool keep) {
+  if (!keep) return;
   icons_.Put(url, png);
   InvalidateSidebar();
 }
@@ -1055,6 +1069,14 @@ void MainWindow::OnClick(POINT point, bool middle) {
     case Kind::kBookmarks:
       callbacks_.on_command(Command::kShowBookmarks);
       break;
+    case Kind::kSpace:
+      callbacks_.on_space(hit.tile);
+      break;
+    case Kind::kProfile: {
+      const RECT button = sidebar_.ProfileRect();
+      callbacks_.on_profile_menu({button.left, button.top});
+      break;
+    }
     case Kind::kStar:
       callbacks_.on_command(Command::kToggleBookmark);
       break;
@@ -1151,6 +1173,7 @@ void MainWindow::Paint() {
     const BackBuffer buffer(dc, area);
     if (buffer && painter_.Begin(buffer.dc(), area, dpi_)) {
       painter_.Clear(theme_.tint);
+      if (wash_.a > 0 && !fullscreen_) painter_.Fill(sidebar_.Bounds(), wash_);
       if (!live) PaintPageArea(painter_, page);
       if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
       field_.Paint(painter_);
@@ -1341,6 +1364,8 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       } else if (!fullscreen_ && !(field_.visible() && suggestions_.Contains(PointFrom(lparam)))) {
         const SidebarHit hit = sidebar_.HitTest(PointFrom(lparam));
         if (hit.kind == Kind::kTile) OnTileMenu(hit.tile, PointFrom(lparam));
+        if (hit.kind == Kind::kSpace) callbacks_.on_space_menu(hit.tile, PointFrom(lparam));
+        if (hit.kind == Kind::kProfile) callbacks_.on_profile_menu(PointFrom(lparam));
         if (hit.tab != kNoTab) OnTabMenu(hit.tab, PointFrom(lparam));
       }
       return 0;

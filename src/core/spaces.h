@@ -50,6 +50,12 @@ class Spaces {
   // Where a profile was left.
   SpaceId LastOf(ProfileId profile) const;
 
+  // Numbers below are not given again.
+  void SkipTo(uint32_t next) {
+    next_id_ = next > next_id_ && next < 1'000'000'000 ? next : next_id_;
+  }
+  uint32_t next_id() const { return next_id_; }
+
   // With its first space, which is returned.
   SpaceId AddProfile(std::wstring name);
   SpaceId AddSpace(ProfileId profile, std::wstring name, bool apart);

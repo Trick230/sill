@@ -95,6 +95,16 @@ first; a second Ctrl+W closes it anyway. So does closing the window.
 A page that cannot be opened is replaced by one that says why. When its certificate is not valid the user may go on,
 for that certificate and until Sill closes; the address then says that it is not safe.
 
+## Profiles, spaces and private tabs
+The button at the bottom right of the column has them. A profile has sign-ins, history and bookmarks of its own. A space
+is a set of tabs inside a profile, signed in with it unless it was made apart; those of the profile are icons over the
+buttons, with a menu for their name, icon, colour and place. Ctrl+Shift+1 to Ctrl+Shift+9 go to them.
+
+Ctrl+Shift+N opens private tabs, and closes them all the second time. Nothing of them is written down: no history,
+session, icons, zoom or downloads, only the files that were downloaded. Blocking cannot be turned off for a site there.
+
+In a test with one page in each, a second profile and two more pages took the engine from 153-155 MB to 207-211 MB.
+
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
@@ -107,7 +117,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
-`%LOCALAPPDATA%\Sill`. It holds `session.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
+`%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
 in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `Icons` with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.

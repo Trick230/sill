@@ -23,12 +23,11 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
 ## Order
-1. Profiles and spaces
-2. Extensions
-3. Passwords and private windows
-4. Blocking: frames, procedural hiding and stand-ins
-5. Measurements, then a profile-guided build
-6. Default browser, installer, updates and accessibility
+1. Extensions
+2. Passwords
+3. Blocking: frames, procedural hiding and stand-ins
+4. Measurements, then a profile-guided build
+5. Default browser, installer, updates and accessibility
 
 ## Interface
 Working: window, tabs, field, suggestions, bookmarks, cards, pages of Sill, menus, find bar, developer tools beside
@@ -45,7 +44,7 @@ zoom. Pages are printed with the dialog of Windows.
 To measure first:
 - Blocking on against off, on real pages
 - The page as a card, while a video plays
-- The developer tools while open, and each further profile
+- The developer tools while open
 - Asking a page for its icon at 64 pixels
 
 Then, none of them measured yet: a profile-guided build; suspending sooner, which needs to notice uploads made with
@@ -67,11 +66,10 @@ The eleven kinds of script filters cover 78% of those in the lists; twenty kinds
 ## Functions
 | Priority | Left |
 | --- | --- |
-| In progress | Profiles that hold spaces: the data is done, the engine and the interface are not connected |
 | In progress | Extensions: installing from the Chrome and Edge stores, managing, popups. Most of the interfaces work in a test; opening its own popup and user scripts do not exist in the engine |
 | Essential | Passwords, form filling, passkeys (not tested) |
 | Essential | Default browser, installer, updates |
-| Essential | Private windows, importing from another browser |
+| Essential | Importing from another browser |
 | Essential | Protected video, and downloads that SmartScreen refuses (neither tested) |
 | Important | More than one window; muting, pinning and grouping tabs |
 | Important | Folders and editing of bookmarks |

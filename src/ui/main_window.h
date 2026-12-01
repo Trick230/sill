@@ -57,6 +57,9 @@ enum class Command {
   kDevTools,
   kZoomReset,
   kIgnoreProblem,
+  kPrivate,
+  kSelectSpace1,  // and on, up to 8
+  kSelectSpaceLast = kSelectSpace1 + 8,
   kSelectTab1,  // kSelectTab1 + n selects the tab at index n, up to 7
 };
 
@@ -73,6 +76,11 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
     std::function<const std::vector<Visit>&()> bookmarks;
     std::function<void(const std::wstring& url, bool background)> on_bookmark;
+    std::function<void(size_t index)> on_space;
+    // At a point of the window.
+    std::function<void(size_t index, POINT point)> on_space_menu;
+    std::function<void(POINT point)> on_profile_menu;
+    std::function<void(TabId id)> on_show_tab;  // in whatever space
     std::function<void(size_t from, size_t to)> on_bookmark_moved;
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;
@@ -109,6 +117,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void StepFind(bool forward);
   int found() const { return found_; }
   void OnBookmarksChanged();
+  void SetSpaces(SpaceStrip spaces, Color wash);
+  void ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done);
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
   void HideMenu() { menu_.Hide(); }
@@ -155,7 +165,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
   void OnHostLoading(TabId id, bool loading) override;
-  void OnHostIcon(const std::wstring& url, const std::string& png) override;
+  void OnHostIcon(const std::wstring& url, const std::string& png, bool keep) override;
 
  private:
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -167,7 +177,6 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnClick(POINT point, bool middle);
   void DragTo(POINT point);
   void EndTilePress(bool released);
-  void ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done);
   void OnTileMenu(size_t tile, POINT point);
   void OnTabMenu(TabId id, POINT point);
   void OnFieldMenu(POINT point);
@@ -219,8 +228,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   FindBar find_{painter_};
   Menu menu_{painter_};
   Dialog dialog_{painter_};
-  uint32_t question_ = 0;  // that the dialog shows
-  bool asking_ = false;    // it is of the window itself
+  uint32_t question_ = 0;   // that the dialog shows
+  Color wash_{0, 0, 0, 0};  // over the column, of the space
+  bool asking_ = false;     // it is of the window itself
   Tip link_{painter_};
   Tip zoom_{painter_};
   ValuePicker values_{painter_};

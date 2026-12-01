@@ -10,7 +10,8 @@ constexpr size_t kMaxClosed = 50;
 
 }  // namespace
 
-void TabModel::Restore(std::vector<Tab> tabs, size_t active) {
+void TabModel::Restore(std::vector<Tab> tabs, size_t active, SpaceId space) {
+  space_ = space;
   tabs_ = std::move(tabs);
   Prepare(tabs_);
   Activate(std::min(active, tabs_.size() - 1), kNoTab);

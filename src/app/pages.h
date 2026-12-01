@@ -10,6 +10,7 @@
 #include "core/history.h"
 #include "core/internal_pages.h"
 #include "core/settings.h"
+#include "core/spaces.h"
 #include "core/suggestions.h"
 #include "engine/downloads.h"
 #include "engine/permissions.h"
@@ -17,6 +18,16 @@
 #include "ui/popover.h"
 
 namespace sill {
+
+enum class SpaceAction {
+  kOpen,
+  kRename,
+  kDelete,
+  kNew,
+  kRenameProfile,
+  kDeleteProfile,
+  kNewProfile
+};
 
 class Pages {
  public:
@@ -29,14 +40,19 @@ class Pages {
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
+    std::function<const Spaces&()> spaces;
+    std::function<void(SpaceAction action, uint32_t id)> space_action;
+    std::function<void()> open_settings;
     std::function<std::vector<SitePermission>()> permissions;
     std::function<void()> refresh_permissions;
     std::function<void(const SitePermission& permission)> forget_permission;
     std::function<HWND()> window;
   };
 
-  Pages(Settings& settings, Downloads& downloads, std::wstring history_path,
-        std::wstring bookmarks_path);
+  Pages(Settings& settings, Downloads& downloads) : settings_(settings), downloads_(downloads) {}
+
+  // Whose history and bookmarks they are about. Without a history nothing is written down.
+  void SetStore(std::wstring history_path, std::wstring bookmarks_path);
 
   void SetCallbacks(Callbacks callbacks) { callbacks_ = std::move(callbacks); }
 
@@ -46,14 +62,16 @@ class Pages {
   void OnQuery(const std::wstring& query);
   void OnDownloadsChanged();
   void OnPermissionsChanged();
+  void OnSpacesChanged() { OnPermissionsChanged(); }
+  void OpenSpaces();  // the settings of them
 
   // The card with the latest of a page, and what was clicked in it.
   PopoverPage MakePopover(InternalPage page);
   void OnPopover(bool side, size_t index);
   InternalPage popover_page() const { return popover_page_; }
 
-  // A page was visited.
-  void Record(const std::wstring& url, const std::wstring& title);
+  // A page was visited, whose history is in that file.
+  void Record(const std::wstring& history_path, const std::wstring& url, const std::wstring& title);
   const std::vector<Visit>& bookmarks() const { return bookmarks_.items(); }
   void MoveBookmark(size_t from, size_t to);
   void RemoveBookmark(const std::wstring& url);
@@ -65,7 +83,7 @@ class Pages {
   void ForgetSuggestions() { suggestions_.reset(); }
 
   // Rewrites the file without what is too old. Once, at the start.
-  void TidyHistoryFile();
+  void TidyHistoryFile(std::wstring path);
 
  private:
   struct Target {  // what a row is about
@@ -77,6 +95,8 @@ class Pages {
   };
 
   void Refresh(bool fresh);
+  void TidyOwnHistory();
+  void LoadBookmarks();
   std::vector<PanelRow> HistoryRows();
   std::vector<PanelRow> BookmarkRows();
   std::vector<PanelRow> DownloadRows();

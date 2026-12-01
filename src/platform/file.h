@@ -22,6 +22,8 @@ bool AppendFile(const std::wstring& path, std::string_view data);
 // Milliseconds since the file was written. Empty when it does not exist.
 std::optional<uint64_t> FileAgeMs(const std::wstring& path);
 
+// With the version before.
+void EraseFile(const std::wstring& path);
 bool EnsureDirectory(const std::wstring& path);
 
 std::wstring ExecutablePath();

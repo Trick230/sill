@@ -27,6 +27,13 @@ enum Action {
   kStrict,
   kBlockAgain,
   kForgetPermission,
+  kOpenSpace,
+  kRenameSpace,
+  kDeleteSpace,
+  kNewSpace,
+  kRenameProfile,
+  kDeleteProfile,
+  kNewProfile,
   kBudget,
   kSuspend,
   kDiscard,
@@ -56,6 +63,7 @@ enum Category {
   kGeneral,
   kAppearance,
   kTabsCategory,
+  kSpacesCategory,
   kMemory,
   kDownloadsCategory,
   kBlockingCategory,
@@ -69,9 +77,16 @@ struct CategoryLook {
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"}, {L"\uE790", L"Appearance"},         {L"\uE737", L"Tabs"},
-    {L"\uE950", L"Memory"},  {L"\uE896", L"Downloads"},          {L"\uEA18", L"Blocking"},
-    {L"\uE72E", L"Privacy"}, {L"\uE765", L"Keyboard and mouse"}, {L"\uE946", L"About"},
+    {L"\uE713", L"General"},
+    {L"\uE790", L"Appearance"},
+    {L"\uE737", L"Tabs"},
+    {L"\uE716", L"Profiles and spaces"},
+    {L"\uE950", L"Memory"},
+    {L"\uE896", L"Downloads"},
+    {L"\uEA18", L"Blocking"},
+    {L"\uE72E", L"Privacy"},
+    {L"\uE765", L"Keyboard and mouse"},
+    {L"\uE946", L"About"},
 };
 
 constexpr size_t kMaxRows = 3'000;
@@ -179,12 +194,21 @@ std::wstring StateText(const Download& d, bool exists) {
 
 }  // namespace
 
-Pages::Pages(Settings& settings, Downloads& downloads, std::wstring history_path,
-             std::wstring bookmarks_path)
-    : settings_(settings),
-      downloads_(downloads),
-      history_path_(std::move(history_path)),
-      bookmarks_path_(std::move(bookmarks_path)) {
+void Pages::SetStore(std::wstring history_path, std::wstring bookmarks_path) {
+  suggestions_.reset();
+  visits_.reset();
+  history_path_ = std::move(history_path);
+  if (bookmarks_path != bookmarks_path_) {
+    bookmarks_path_ = std::move(bookmarks_path);
+    LoadBookmarks();
+  }
+  asked_ = 0;
+  // What is in front was of the one before.
+  if (page_ == InternalPage::kHistory || page_ == InternalPage::kBookmarks) Refresh(true);
+}
+
+void Pages::LoadBookmarks() {
+  bookmarks_ = {};
   const bool exists = FileExists(bookmarks_path_);
   const auto data = ReadWholeFile(bookmarks_path_);
   bookmarks_read_ = data || !exists;
@@ -285,7 +309,7 @@ void Pages::OnDownloadsChanged() {
 // History
 
 std::optional<std::vector<Visit>> Pages::ReadHistory() const {
-  if (!FileExists(history_path_)) return std::vector<Visit>();
+  if (history_path_.empty() || !FileExists(history_path_)) return std::vector<Visit>();
   const auto data = ReadWholeFile(history_path_);
   if (!data) return std::nullopt;
   return DecodeHistory(*data);
@@ -293,25 +317,36 @@ std::optional<std::vector<Visit>> Pages::ReadHistory() const {
 
 void Pages::WriteHistory(const std::vector<Visit>& visits) {
   suggestions_.reset();  // it would offer what was taken out
+  if (history_path_.empty()) return;
   // Without the version before, which has what was taken out.
   if (WriteFileAtomic(history_path_, EncodeHistory(visits))) {
     DeleteFileW((history_path_ + L".bak").c_str());
   }
 }
 
-void Pages::Record(const std::wstring& url, const std::wstring& title) {
+void Pages::Record(const std::wstring& history_path, const std::wstring& url,
+                   const std::wstring& title) {
+  if (history_path.empty()) return;
   // Kept while it was loading, under the title of the page before.
   const auto& kept = bookmarks_.items();
   const auto mark = std::ranges::find(kept, url, &Visit::url);
-  if (mark != kept.end() && UnixNow() - mark->time < kNewBookmarkSeconds) {
+  if (history_path == history_path_ && mark != kept.end() &&
+      UnixNow() - mark->time < kNewBookmarkSeconds) {
     Bookmarks changed = bookmarks_;
     if (changed.Retitle(url, title)) SaveBookmarks(std::move(changed));
   }
   if (settings_.history_days == 0 || !IsWorthKeeping(url)) return;
-  AppendFile(history_path_, EncodeVisit({UnixNow(), url, title}));
+  AppendFile(history_path, EncodeVisit({UnixNow(), url, title}));
 }
 
-void Pages::TidyHistoryFile() {
+void Pages::TidyHistoryFile(std::wstring path) {
+  // As if it were the one in front.
+  std::swap(path, history_path_);
+  TidyOwnHistory();
+  std::swap(path, history_path_);
+}
+
+void Pages::TidyOwnHistory() {
   const auto visits = ReadHistory();
   if (!visits || visits->empty()) return;
   std::vector<Visit> tidy =
@@ -707,6 +742,36 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   add(kTabsCategory, Switch(kBookmarksOver, L"\uE734", L"Bookmarks over the tabs",
                             L"As icons. They stay on their page either way", s.look.bookmarks));
 
+  const Spaces& spaces = callbacks_.spaces();
+  const auto space_row = [&out](PanelRow row, uint32_t id) {
+    out.push_back({.category = kSpacesCategory,
+                   .row = std::move(row),
+                   .target = {.time = static_cast<int64_t>(id), .url = {}}});
+  };
+  for (const Profile& profile : spaces.profiles()) {
+    PanelRow row = Card(L"\uE77B", profile.name, L"Profile");
+    row.buttons.push_back({.action = kRenameProfile, .text = L"Rename"});
+    if (profile.id != kFirstProfile) {
+      row.buttons.push_back({.action = kDeleteProfile, .text = L"Delete"});
+    }
+    space_row(std::move(row), profile.id);
+    const std::vector<Space> own = spaces.SpacesOf(profile.id);
+    for (const Space& space : own) {
+      PanelRow one =
+          Card(L"\uE8A9", space.name, space.apart ? L"Space, signed in apart" : L"Space");
+      one.buttons.push_back({.action = kOpenSpace, .text = L"Open"});
+      one.buttons.push_back({.action = kRenameSpace, .text = L"Rename"});
+      if (own.size() > 1) one.buttons.push_back({.action = kDeleteSpace, .text = L"Delete"});
+      space_row(std::move(one), space.id);
+    }
+  }
+  PanelRow more = Card(L"\uE710", L"New",
+                       L"A space is a set of tabs. A profile has sign-ins, history "
+                       L"and bookmarks of its own");
+  more.buttons.push_back({.action = kNewSpace, .text = L"Space"});
+  more.buttons.push_back({.action = kNewProfile, .text = L"Profile"});
+  space_row(std::move(more), 0);
+
   // Choices that are shown as they look.
   const auto pictures = [&add](int action, const wchar_t* glyph, std::wstring text,
                                std::wstring detail, std::vector<PanelButton> buttons) {
@@ -818,6 +883,8 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"Ctrl+P", L"Print"},
       {L"Ctrl+S", L"Save the page"},
       {L"Ctrl+Shift+B", L"Blocking on this site"},
+      {L"Ctrl+Shift+N", L"Private tabs, or no longer"},
+      {L"Ctrl+Shift+1 to Ctrl+Shift+9", L"Space by its place"},
       {L"Ctrl+D", L"Bookmark the page, or no longer"},
       {L"Ctrl+Shift+O", L"Bookmarks"},
       {L"Ctrl+H", L"History"},
@@ -834,6 +901,12 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   };
   for (const Shortcut& use : kMouse) add(kKeyboard, Card(L"\uE962", use.what, use.keys));
   return out;
+}
+
+void Pages::OpenSpaces() {
+  category_ = kSpacesCategory;
+  callbacks_.open_settings();
+  if (page_ == InternalPage::kSettings) Refresh(true);
 }
 
 void Pages::OnPermissionsChanged() {
@@ -895,6 +968,27 @@ void Pages::OnSettingsAction(const Target& target, int action) {
     case kBlockAgain:
       callbacks_.block_again(target.url);
       break;
+    case kOpenSpace:
+      callbacks_.space_action(SpaceAction::kOpen, static_cast<uint32_t>(target.time));
+      return;
+    case kRenameSpace:
+      callbacks_.space_action(SpaceAction::kRename, static_cast<uint32_t>(target.time));
+      return;
+    case kDeleteSpace:
+      callbacks_.space_action(SpaceAction::kDelete, static_cast<uint32_t>(target.time));
+      return;
+    case kNewSpace:
+      callbacks_.space_action(SpaceAction::kNew, 0);
+      return;
+    case kRenameProfile:
+      callbacks_.space_action(SpaceAction::kRenameProfile, static_cast<uint32_t>(target.time));
+      return;
+    case kDeleteProfile:
+      callbacks_.space_action(SpaceAction::kDeleteProfile, static_cast<uint32_t>(target.time));
+      return;
+    case kNewProfile:
+      callbacks_.space_action(SpaceAction::kNewProfile, 0);
+      return;
     case kForgetPermission:
       for (const SitePermission& one : callbacks_.permissions()) {
         if (one.origin == target.url && static_cast<int64_t>(one.kind) == target.time) {

@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -23,25 +24,23 @@ class Blocker {
     std::wstring marker_path;         // inside the engine profile, so both are lost together
     std::vector<std::wstring> lists;  // addresses of filter lists; none turns blocking off
   };
-  // A live page, or null when there is none.
-  using ViewProvider = std::function<ICoreWebView2*()>;
+  // A live page of a store, or null when there is none.
+  using ViewProvider = std::function<ICoreWebView2*(const std::wstring& store)>;
 
   Blocker(UiThread& ui_thread, Config config, ViewProvider any_view);
   Blocker(const Blocker&) = delete;
   Blocker& operator=(const Blocker&) = delete;
 
   bool enabled() const { return !config_.lists.empty(); }
-  bool rules_installed() const { return !installed_.empty(); }
+  bool rules_installed() const;
 
   // The engine's own tracking prevention, for every site.
   void SetStrict(bool strict);
 
   // The engine runs: installs rules it does not have yet, and refreshes old lists.
-  void OnViewCreated();
-  void OnEngineGone() {
-    installing_ = false;
-    protected_ = false;
-  }
+  void OnViewCreated(const std::wstring& store);
+  void OnEngineGone();
+  void Forget(const std::wstring& store);  // it is gone
 
   bool IsSiteAllowed(std::wstring_view host) const;
   const std::set<std::string, std::less<>>& allowed_sites() const { return allowed_sites_; }
@@ -65,10 +64,17 @@ class Blocker {
   // The allowed entry that covers the host, which may be a parent domain.
   std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
   bool ListsAreOld() const;
-  void Protect();
+  struct Store {
+    std::string installed;  // generation the engine has
+    bool installing = false;
+    bool is_protected = false;  // the engine's own tracking prevention is set
+  };
+  Store& Of(const std::wstring& store);
+  std::wstring MarkerPath(const std::wstring& store) const;
+  void Protect(const std::wstring& store);
   void StartUpdate();
-  void Install();
-  void FinishInstall(const std::string& generation, bool ok);
+  void Install(const std::wstring& store);
+  void FinishInstall(const std::wstring& store, const std::string& generation, bool ok);
   std::string Manifest() const;
   std::string Generation() const;  // of the rules on disk, empty when there are none
 
@@ -78,12 +84,10 @@ class Blocker {
   std::wstring extension_dir_;
   std::set<std::string, std::less<>> allowed_sites_;
   std::vector<std::function<void()>> waiting_;
-  std::string installed_;  // generation the engine has
+  std::map<std::wstring, Store> stores_;
   uint64_t last_attempt_ms_ = 0;
   bool updating_ = false;
-  bool installing_ = false;
   bool strict_ = true;
-  bool protected_ = false;  // the engine's own tracking prevention is set
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

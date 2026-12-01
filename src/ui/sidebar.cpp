@@ -185,6 +185,63 @@ RECT Sidebar::FooterRect(int from_left) const {
   return {left, top, left + size, top + size};
 }
 
+RECT Sidebar::ProfileRect() const {
+  const RECT button = FooterRect(0);
+  const int size = static_cast<int>(button.right - button.left);
+  const int right = left_ + width() - Scale(metrics::kMargin - 2, dpi_);
+  return {right - size, button.top, right, button.bottom};
+}
+
+int Sidebar::SpaceColumns() const {
+  const int room = width() - 2 * Scale(metrics::kMargin - 2, dpi_);
+  return std::max(1, room / Scale(metrics::kNavButton + metrics::kRowGap, dpi_));
+}
+
+int Sidebar::StripHeight() const {
+  if (spaces_.tiles.empty()) return 0;
+  const int columns = SpaceColumns();
+  const int rows = (static_cast<int>(spaces_.tiles.size()) + columns - 1) / columns;
+  return rows * Scale(metrics::kNavButton + metrics::kRowGap, dpi_) + Scale(metrics::kGap, dpi_);
+}
+
+RECT Sidebar::SpaceRect(size_t index) const {
+  const int columns = SpaceColumns();
+  const int pitch = Scale(metrics::kNavButton + metrics::kRowGap, dpi_);
+  const int size = Scale(metrics::kNavButton, dpi_);
+  const int top = static_cast<int>(FooterRect(0).top) - StripHeight() +
+                  static_cast<int>(index) / columns * pitch;
+  const int left =
+      left_ + Scale(metrics::kMargin - 2, dpi_) + static_cast<int>(index) % columns * pitch;
+  return {left, top, left + size, top + size};
+}
+
+void Sidebar::PaintSpaces(Painter& painter, const Theme& theme) const {
+  const auto radius = static_cast<float>(Scale(metrics::kButtonRadius, dpi_));
+  for (size_t i = 0; i < spaces_.tiles.size(); ++i) {
+    const SpaceTile& tile = spaces_.tiles[i];
+    const RECT rect = SpaceRect(i);
+    const bool lit = hover_.kind == Kind::kSpace && hover_.tile == i;
+    if (tile.active) {
+      painter.FillRound(rect, radius, theme.selected);
+    } else if (lit) {
+      painter.FillRound(rect, radius, theme.hover);
+    }
+    const Color plain = tile.active || lit ? theme.text : theme.text_muted;
+    painter.Text(tile.glyph, rect, TextStyle::kIcon,
+                 tile.tint.a > 0 ? Faded(tile.tint, tile.active || lit ? 1.0f : 0.75f) : plain,
+                 TextAlign::kCenter);
+  }
+  const RECT button = ProfileRect();
+  if (const float hover = HoverOf(Kind::kProfile); hover > 0) {
+    painter.FillRound(button, radius, Faded(theme.selected, hover));
+  }
+  RECT disc = button;
+  InflateRect(&disc, -Scale(5, dpi_), -Scale(5, dpi_));
+  painter.FillRound(disc, static_cast<float>(disc.right - disc.left) / 2, theme.selected);
+  painter.Text(spaces_.profile, disc, TextStyle::kTile,
+               hover_.kind == Kind::kProfile ? theme.text : theme.text_muted, TextAlign::kCenter);
+}
+
 const std::vector<Visit>& Sidebar::Marks() const {
   static const std::vector<Visit> none;
   return bookmarks_ ? bookmarks_() : none;
@@ -242,7 +299,7 @@ RECT Sidebar::ListRect() const {
   const RECT above = AddressRect();
   const LONG top = above.bottom + Scale(metrics::kGap, dpi_) + GridHeight();
   return {above.left, top, above.right,
-          std::max(top, FooterRect(0).top - Scale(metrics::kGap, dpi_))};
+          std::max(top, FooterRect(0).top - Scale(metrics::kGap, dpi_) - StripHeight())};
 }
 
 int Sidebar::RowPitch() const { return Scale(metrics::kRowHeight + metrics::kRowGap, dpi_); }
@@ -279,6 +336,10 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   for (size_t i = 0; i < TileCount(); ++i) {
     if (Contains(TileRect(i), point)) return {.kind = Kind::kTile, .tile = i};
   }
+  for (size_t i = 0; i < spaces_.tiles.size(); ++i) {
+    if (Contains(SpaceRect(i), point)) return {.kind = Kind::kSpace, .tile = i};
+  }
+  if (Contains(ProfileRect(), point)) return {Kind::kProfile, kNoTab};
   if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
   if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
   if (Contains(FooterRect(2), point)) return {Kind::kBookmarks, kNoTab};
@@ -550,6 +611,7 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   PaintAddress(painter, theme);
   PaintTiles(painter, theme);
   PaintFooter(painter, theme);
+  PaintSpaces(painter, theme);
   if (!divider_) return;
   const int edge = at_right_ ? left_ : left_ + width() - 1;
   painter.Fill({edge, 0, edge + 1, height_}, theme.divider);

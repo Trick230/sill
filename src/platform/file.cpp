@@ -92,6 +92,11 @@ std::optional<uint64_t> FileAgeMs(const std::wstring& path) {
   return now > written ? (now - written) / 10'000 : 0;
 }
 
+void EraseFile(const std::wstring& path) {
+  DeleteFileW(path.c_str());
+  DeleteFileW((path + L".bak").c_str());
+}
+
 bool EnsureDirectory(const std::wstring& path) {
   const int result = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
   return result == ERROR_SUCCESS || IsDirectory(path);

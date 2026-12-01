@@ -18,6 +18,7 @@ struct Download {
   int64_t received = 0;
   int64_t total = -1;  // negative when the server does not say
   DownloadState state = DownloadState::kRunning;
+  bool transient = false;  // of a private tab: never written down
 
   bool IsActive() const {
     return state == DownloadState::kRunning || state == DownloadState::kPaused;
@@ -34,6 +35,7 @@ class DownloadList {
   Download* Find(uint32_t id);
   void Remove(uint32_t id);  // only from the list: the file stays
   void RemoveFinished();
+  void RemoveTransient();
 
   const std::vector<Download>& items() const { return items_; }
   size_t active_count() const;

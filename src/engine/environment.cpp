@@ -25,19 +25,27 @@ void Environment::Get(ReadyCallback callback) {
 }
 
 HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
+                         const std::wstring& store,
                          ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler) {
   const auto environment10 =
       SILL_AS(ComPtr<ICoreWebView2Environment>::Share(environment), ICoreWebView2Environment10);
   ComPtr<ICoreWebView2ControllerOptions> options;
   wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
   if (environment10 &&
-      SUCCEEDED(environment10->CreateCoreWebView2ControllerOptions(options.Out())) &&
-      GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0) {
+      SUCCEEDED(environment10->CreateCoreWebView2ControllerOptions(options.Out()))) {
+    // Never in the store of others.
+    if (store == kPrivateStore) {
+      if (FAILED(options->put_IsInPrivateModeEnabled(TRUE))) return E_FAIL;
+    } else if (!store.empty() && FAILED(options->put_ProfileName(store.c_str()))) {
+      return E_FAIL;
+    }
+    GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH);
     if (const auto options2 = SILL_AS(options, ICoreWebView2ControllerOptions2)) {
-      options2->put_ScriptLocale(locale);
+      if (*locale) options2->put_ScriptLocale(locale);
     }
     return environment10->CreateCoreWebView2ControllerWithOptions(parent, options.get(), handler);
   }
+  if (!store.empty()) return E_NOINTERFACE;
   return environment->CreateCoreWebView2Controller(parent, handler);
 }
 

@@ -1,5 +1,7 @@
 #include "ui/theme.h"
 
+#include <iterator>
+
 namespace sill {
 namespace {
 
@@ -12,6 +14,13 @@ bool PersonalizeFlag(const wchar_t* name) {
   return value != 0;
 }
 }  // namespace
+
+Color SpaceTint(int colour) {
+  constexpr Color kTints[] = {Color(0, 0, 0, 0),        Color(86, 156, 255, 255),
+                              Color(72, 187, 120, 255), Color(237, 160, 60, 255),
+                              Color(240, 98, 98, 255),  Color(167, 123, 245, 255)};
+  return colour > 0 && colour < static_cast<int>(std::size(kTints)) ? kTints[colour] : kTints[0];
+}
 
 Theme Theme::From(ThemeChoice choice, bool glass) {
   Theme t;

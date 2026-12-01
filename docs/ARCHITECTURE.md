@@ -58,6 +58,12 @@ events come back the same way. The view may not go anywhere else, as another pag
 The engine only gives the icon of a site at 16 pixels on a screen of 96 dpi, so the page is asked to draw it at 64, and
 the small one is used when it cannot.
 
+## Profiles and spaces
+A tab belongs to a space, and a space to a store: that of its profile, or its own. The name of the store is that of the
+profile of the engine its views are made in, and is part of the names of the history and bookmarks files. `Blocker`,
+permissions and certificates are kept for each store. Private tabs are a space that is never saved, in the private mode
+of the engine. Numbers of profiles and spaces are never given again, as a store that was deleted may not be gone yet.
+
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
 grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the

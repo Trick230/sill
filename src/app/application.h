@@ -3,12 +3,16 @@
 
 #include <windows.h>
 
+#include <map>
 #include <string>
+#include <vector>
 
 #include "app/options.h"
 #include "app/pages.h"
 #include "app/single_instance.h"
+#include "core/session_codec.h"
 #include "core/settings.h"
+#include "core/spaces.h"
 #include "core/tab_model.h"
 #include "engine/downloads.h"
 #include "engine/tab_host.h"
@@ -31,8 +35,31 @@ class Application : public TabModelObserver {
   void OnTabClosing(TabId) override {}
 
  private:
+  Session ReadSession(SpaceId space) const;
   void RestoreSession();
   void SaveSession();
+  std::wstring SessionPath(SpaceId space) const;
+  std::wstring StorePath(const wchar_t* name, const std::wstring& store) const;
+  std::wstring StoreOfTab(TabId id) const;
+  std::wstring HistoryPathOf(TabId id) const;
+  void LoadSpaces();
+  void SaveSpaces();
+  void UseStore();    // of the space in front
+  void ShowSpaces();  // in the column
+  void SwitchSpace(SpaceId space);
+  void ShowTab(TabId id);
+  std::vector<SpaceId> Strip() const;
+  void TogglePrivate();
+  void OnProfileMenu(POINT point);
+  void OnSpaceMenu(size_t index, POINT point);
+  void AskNewSpace();
+  void AskNewProfile();
+  void AskRename(SpaceId space);
+  void AskRenameProfile(ProfileId profile);
+  void AskDeleteSpace(SpaceId space);
+  void AskDeleteProfile(ProfileId profile);
+  void EraseStore(const std::wstring& store);
+  void OnSpaceAction(SpaceAction action, uint32_t id);
   void OnCommand(Command command);
   void OnInput(const std::wstring& text);
   // Asks first when a page has something that would be lost.
@@ -53,7 +80,12 @@ class Application : public TabModelObserver {
   Options options_;
   std::wstring settings_path_;
   Settings settings_;
-  std::wstring session_path_;
+  std::wstring spaces_path_;
+  std::wstring next_path_;
+  std::wstring erase_path_;
+  Spaces spaces_;
+  std::map<SpaceId, std::string> sessions_;  // of spaces that were opened, as they were saved
+  bool has_private_ = false;
   SingleInstance instance_;
   UiThread ui_thread_;
   Downloads downloads_;

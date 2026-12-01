@@ -27,7 +27,8 @@ class Downloads {
   void SetStarted(std::function<void()> started) { started_ = std::move(started); }
 
   // A page starts one. May ask the user where to.
-  void OnStarting(ICoreWebView2DownloadStartingEventArgs* args);
+  // Of a private one nothing is written down.
+  void OnStarting(ICoreWebView2DownloadStartingEventArgs* args, bool is_private);
 
   const DownloadList& list() const { return list_; }
 
@@ -38,11 +39,13 @@ class Downloads {
   void Cancel(uint32_t id);
   void Remove(uint32_t id);  // from the list only
   void RemoveFinished();
+  void RemovePrivate();
 
  private:
   void Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
-              ComPtr<ICoreWebView2Deferral> deferral);
-  void Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path);
+              ComPtr<ICoreWebView2Deferral> deferral, bool is_private);
+  void Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
+              bool is_private);
   void Update(uint32_t id);
   void Changed(bool save);
   ICoreWebView2DownloadOperation* OperationOf(uint32_t id) const;

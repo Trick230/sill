@@ -12,6 +12,7 @@
 #include "core/url_input.h"
 #include "core/url_skip.h"
 #include "core/utf.h"
+#include "engine/environment.h"
 #include "platform/file.h"
 #include "platform/http.h"
 #include "platform/mapped_file.h"
@@ -289,7 +290,6 @@ Blocker::Blocker(UiThread& ui_thread, Config config, ViewProvider any_view)
       any_view_(std::move(any_view)),
       extension_dir_(config_.dir + L"\\extension") {
   if (!enabled()) return;
-  installed_ = ReadWholeFile(config_.marker_path).value_or("");
   allowed_sites_ = ReadHosts(config_.dir + kSitesFile);
 }
 
@@ -341,28 +341,59 @@ bool Blocker::ListsAreOld() const {
 void Blocker::SetStrict(bool strict) {
   if (strict_ == strict) return;
   strict_ = strict;
-  protected_ = false;
-  Protect();
+  for (auto& [store, state] : stores_) {
+    state.is_protected = false;
+    Protect(store);
+  }
 }
 
-void Blocker::Protect() {
-  ICoreWebView2* view = any_view_();
-  if (protected_ || !view) return;
+std::wstring Blocker::MarkerPath(const std::wstring& store) const {
+  return store.empty() ? config_.marker_path : config_.marker_path + L'-' + store;
+}
+
+Blocker::Store& Blocker::Of(const std::wstring& store) {
+  const auto [it, added] = stores_.try_emplace(store);
+  if (added && enabled() && store != kPrivateStore) {
+    it->second.installed = ReadWholeFile(MarkerPath(store)).value_or("");
+  }
+  return it->second;
+}
+
+bool Blocker::rules_installed() const {
+  const auto it = stores_.find(L"");
+  return it != stores_.end() && !it->second.installed.empty();
+}
+
+void Blocker::OnEngineGone() {
+  for (auto& [store, state] : stores_) state.installing = state.is_protected = false;
+  stores_.erase(kPrivateStore);
+}
+
+void Blocker::Forget(const std::wstring& store) {
+  if (store.empty()) return;
+  stores_.erase(store);
+  if (store != kPrivateStore) DeleteFileW(MarkerPath(store).c_str());
+}
+
+void Blocker::Protect(const std::wstring& store) {
+  ICoreWebView2* view = any_view_(store);
+  Store& state = Of(store);
+  if (state.is_protected || !view) return;
   const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
   ComPtr<ICoreWebView2Profile> profile;
   if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
   if (const auto profile3 = SILL_AS(profile, ICoreWebView2Profile3)) {
-    protected_ = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
+    state.is_protected = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
         enabled() && strict_ ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
                              : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
   }
 }
 
-void Blocker::OnViewCreated() {
-  Protect();  // also back to the default, which the profile does not do by itself
+void Blocker::OnViewCreated(const std::wstring& store) {
+  Protect(store);  // also back to the default, which the profile does not do by itself
   if (!enabled()) return;
   const std::string generation = Generation();
-  if (!generation.empty() && generation != installed_) Install();
+  if (!generation.empty() && generation != Of(store).installed) Install(store);
   if (ListsAreOld()) StartUpdate();
 }
 
@@ -378,14 +409,18 @@ void Blocker::StartUpdate() {
     post([this, alive, ok] {
       if (alive.expired()) return;
       updating_ = false;
-      if (ok && Generation() != installed_) Install();
+      if (!ok) return;
+      for (auto& [store, state] : stores_) {
+        if (Generation() != state.installed) Install(store);
+      }
     });
   }).detach();
 }
 
-void Blocker::Install() {
-  ICoreWebView2* view = any_view_();
-  if (installing_ || !view) return;
+void Blocker::Install(const std::wstring& store) {
+  ICoreWebView2* view = any_view_(store);
+  Store& state = Of(store);
+  if (state.installing || !view) return;
   const auto shared = ComPtr<ICoreWebView2>::Share(view);
   const auto view13 = SILL_AS(shared, ICoreWebView2_13);
   ComPtr<ICoreWebView2Profile> profile;
@@ -400,29 +435,31 @@ void Blocker::Install() {
       !WriteFileAtomic(extension_dir_ + L"\\sites.json", AllowedSitesJson(allowed_sites_))) {
     return;
   }
-  installing_ = true;
+  state.installing = true;
   const HRESULT result = profile7->AddBrowserExtension(
-      extension_dir_.c_str(), SILL_CALLBACK(ProfileAddBrowserExtensionCompletedHandler,
-                                            [this, alive = std::weak_ptr<int>(alive_), generation](
-                                                HRESULT status, ICoreWebView2BrowserExtension*) {
-                                              if (!alive.expired())
-                                                FinishInstall(generation, SUCCEEDED(status));
-                                            })
-                                  .get());
-  if (FAILED(result)) installing_ = false;
+      extension_dir_.c_str(),
+      SILL_CALLBACK(ProfileAddBrowserExtensionCompletedHandler,
+                    [this, alive = std::weak_ptr<int>(alive_), store, generation](
+                        HRESULT status, ICoreWebView2BrowserExtension*) {
+                      if (!alive.expired()) FinishInstall(store, generation, SUCCEEDED(status));
+                    })
+          .get());
+  if (FAILED(result)) state.installing = false;
 }
 
-void Blocker::FinishInstall(const std::string& generation, bool ok) {
-  installing_ = false;
-  if (!ok) {
-    waiting_.clear();
-    return;
+void Blocker::FinishInstall(const std::wstring& store, const std::string& generation, bool ok) {
+  const auto found = stores_.find(store);
+  if (found != stores_.end()) found->second.installing = false;
+  if (ok && found != stores_.end()) {
+    found->second.installed = generation;
+    if (store != kPrivateStore) WriteFileAtomic(MarkerPath(store), generation);
+    if (Generation() != generation) {
+      Install(store);  // changed again meanwhile
+      return;
+    }
   }
-  installed_ = generation;
-  WriteFileAtomic(config_.marker_path, generation);
-  if (Generation() != generation) {
-    Install();  // changed again meanwhile
-    return;
+  for (const auto& [name, state] : stores_) {
+    if (state.installing) return;
   }
   const auto waiting = std::exchange(waiting_, {});
   for (const auto& callback : waiting) callback();
@@ -494,7 +531,7 @@ void Blocker::ToggleSite(std::wstring_view host, std::function<void()> done) {
   EnsureDirectory(config_.dir);
   WriteFileAtomic(config_.dir + kSitesFile, JoinLines(allowed_sites_));
   waiting_.push_back(std::move(done));
-  Install();
+  for (const auto& [store, state] : stores_) Install(store);
 }
 
 }  // namespace sill

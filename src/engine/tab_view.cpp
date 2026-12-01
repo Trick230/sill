@@ -490,7 +490,7 @@ void TabView::SubscribeProblems() {
               certificate->ToPemEncoding(pem.Out());
             }
             const std::wstring host = Host(uri.c_str());
-            if (*pem.c_str() && delegate_->OnViewCertificate(host, pem.c_str())) {
+            if (*pem.c_str() && delegate_->OnViewCertificate(id_, host, pem.c_str())) {
               args->put_Action(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW);
               return;
             }
@@ -603,7 +603,7 @@ void TabView::SubscribeDownloads() {
       SILL_CALLBACK(DownloadStartingEventHandler,
                     [this, alive = std::weak_ptr<int>(alive_), active = downloads_](
                         ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) {
-                      if (!alive.expired()) delegate_->OnViewDownload(args);
+                      if (!alive.expired()) delegate_->OnViewDownload(id_, args);
                       ComPtr<ICoreWebView2DownloadOperation> operation;
                       if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
                       ++*active;
