@@ -56,6 +56,7 @@ class Pages {
     std::function<void()> import_passwords;
     std::function<void(size_t browser)> import_browser;  // of OtherBrowsers()
     std::function<const Spaces&()> spaces;
+    std::function<const wchar_t*(const Space& space)> space_glyph;
     std::function<void(SpaceAction action, uint32_t id)> space_action;
     std::function<void()> open_settings;
     std::function<void(const std::wstring& url)> edit_bookmark;

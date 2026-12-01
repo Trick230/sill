@@ -61,6 +61,7 @@ enum Action {
   kClearData,
   kTheme,
   kPageCard,
+  kTabsPlace,
   kColumnSide,
   kColumnWidth,
   kScale,
@@ -69,7 +70,6 @@ enum Action {
   kNewTabPlace,
   kLinkPlace,
   kAfterClose,
-  kCloseAlways,
   kBookmarksOver,
   kCategory,  // and on, one for each
 };
@@ -841,10 +841,10 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
          L"At the end", s.link_last);
   either(kAfterClose, L"\uE8BB", L"Closing a tab goes to", L"", L"The one beside it",
          L"The last one used", s.close_to_last);
-  add(kTabsCategory, Switch(kCloseAlways, L"\uE711", L"A cross on every tab",
-                            L"Off, only under the pointer", s.look.close_always));
-  add(kTabsCategory, Switch(kBookmarksOver, L"\uE734", L"Bookmarks over the tabs",
-                            L"As icons. They stay on their page either way", s.look.bookmarks));
+  add(kTabsCategory,
+      Switch(kBookmarksOver, L"\uE734",
+             s.look.tabs_top ? L"Bookmarks under the tabs" : L"Bookmarks over the tabs",
+             L"They stay on their page either way", s.look.bookmarks));
 
   for (const ExtensionInfo& info : callbacks_.extensions()) {
     PanelRow row = Switch(kEnableExtension, L"\uEA86", info.manifest.name, FromUtf8(info.version),
@@ -899,27 +899,31 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
                    .target = {.time = static_cast<int64_t>(id), .url = {}}});
   };
   for (const Profile& profile : spaces.profiles()) {
-    PanelRow row = Card(L"\uE77B", profile.name, L"Profile");
-    row.buttons.push_back({.action = kRenameProfile, .text = L"Rename"});
+    // What can be done with it stands beside its name, over the frame of its spaces.
+    PanelRow head = Section(profile.name);
+    head.buttons.push_back({.action = kNewSpace, .text = L"New space"});
+    head.buttons.push_back({.action = kRenameProfile, .text = L"Rename"});
     if (profile.id != kFirstProfile) {
-      row.buttons.push_back({.action = kDeleteProfile, .text = L"Delete"});
+      head.buttons.push_back({.action = kDeleteProfile, .text = L"Delete"});
     }
-    space_row(std::move(row), profile.id);
+    space_row(std::move(head), profile.id);
     const std::vector<Space> own = spaces.SpacesOf(profile.id);
     for (const Space& space : own) {
-      PanelRow one =
-          Card(L"\uE8A9", space.name, space.apart ? L"Space, signed in apart" : L"Space");
-      one.buttons.push_back({.action = kOpenSpace, .text = L"Open"});
+      const bool here = space.id == spaces.active().id;
+      std::wstring detail = here ? L"Open now" : L"";
+      if (space.apart) detail += here ? L", signed in apart" : L"Signed in apart";
+      PanelRow one = Card(callbacks_.space_glyph(space), space.name, std::move(detail));
+      if (!here) one.buttons.push_back({.action = kOpenSpace, .text = L"Open"});
       one.buttons.push_back({.action = kRenameSpace, .text = L"Rename"});
       if (own.size() > 1) one.buttons.push_back({.action = kDeleteSpace, .text = L"Delete"});
       space_row(std::move(one), space.id);
     }
   }
-  PanelRow more = Card(L"\uE710", L"New",
-                       L"A space is a set of tabs. A profile has sign-ins, history "
-                       L"and bookmarks of its own");
-  more.buttons.push_back({.action = kNewSpace, .text = L"Space"});
-  more.buttons.push_back({.action = kNewProfile, .text = L"Profile"});
+  space_row(Section({}), 0);
+  PanelRow more =
+      Card(L"\uE77B", L"New profile",
+           L"With sign-ins, history and bookmarks of its own. A space is a set of its tabs");
+  more.buttons.push_back({.action = kNewProfile, .text = L"Create"});
   space_row(std::move(more), 0);
 
   // Choices that are shown as they look.
@@ -942,17 +946,25 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
            L"A little room around the page, with round corners",
            {{0, L"As a card", look.card, Picture::kCard},
             {0, L"Edge to edge", !look.card, Picture::kEdgeToEdge}});
-  pictures(kColumnSide, L"\uE89F", L"Column", L"Where the tabs are",
-           {{0, L"Left", !look.column_right, Picture::kColumnLeft},
-            {0, L"Right", look.column_right, Picture::kColumnRight}});
-  pictures(kColumnWidth, L"\uE8A0", L"Width of the column", L"",
-           {{0, L"Narrow", look.column_width == kColumnWidths[0], Picture::kNarrow},
-            {0, L"Normal", look.column_width == kColumnWidths[1], Picture::kNormal},
-            {0, L"Wide", look.column_width == kColumnWidths[2], Picture::kWide}});
+  pictures(kTabsPlace, L"\uE737", L"Tabs", L"Where they are",
+           {{0, L"In a column", !look.tabs_top, Picture::kColumnLeft},
+            {0, L"On top", look.tabs_top, Picture::kTabsTop}});
+  if (!look.tabs_top) {
+    pictures(kColumnSide, L"\uE89F", L"Column", L"At which side",
+             {{0, L"Left", !look.column_right, Picture::kColumnLeft},
+              {0, L"Right", look.column_right, Picture::kColumnRight}});
+    pictures(kColumnWidth, L"\uE8A0", L"Width of the column", L"",
+             {{0, L"Narrow", look.column_width == kColumnWidths[0], Picture::kNarrow},
+              {0, L"Normal", look.column_width == kColumnWidths[1], Picture::kNormal},
+              {0, L"Wide", look.column_width == kColumnWidths[2], Picture::kWide}});
+  }
   add(kAppearance, Choices(kScale, L"\uE8E9", L"Size", L"Of the interface, not of the pages",
                            kScales, look.scale, Percent));
-  add(kAppearance, Switch(kGlass, L"\uE81E", L"Glass",
-                          L"What is behind the window shows through the column", look.glass));
+  add(kAppearance,
+      Switch(kGlass, L"\uE81E", L"Glass",
+             L"What is behind shows through: the windows, or only the wallpaper while Windows has "
+             L"its transparency effects off",
+             look.glass));
   add(kAppearance,
       Switch(kMotion, L"\uE7C5", L"Animations", L"Off when Windows has them off", look.motion));
 
@@ -971,14 +983,15 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
     }
   }
 
-  add(kMemory, Choices(kBudget, L"\uE950", L"Close idle pages above",
-                       L"What all the pages may use together", kBudgets, s.budget_mb, Megabytes));
+  add(kMemory, Choices(kBudget, L"\uE950", L"Discard idle pages above",
+                       L"What all the pages may use together. Their tabs stay", kBudgets,
+                       s.budget_mb, Megabytes));
   add(kMemory, Choices(kSuspend, L"\uE769", L"Suspend a hidden page after",
                        L"It keeps its place, and stops working", kMinutesToSuspend,
                        s.suspend_minutes, Minutes));
-  add(kMemory,
-      Choices(kDiscard, L"\uE74D", L"Close a hidden page after",
-              L"It loads again when you come back", kMinutesToDiscard, s.discard_minutes, Minutes));
+  add(kMemory, Choices(kDiscard, L"\uE708", L"Discard a hidden page after",
+                       L"Its tab stays, and loads again when you come back", kMinutesToDiscard,
+                       s.discard_minutes, Minutes));
 
   PanelRow folder =
       Card(L"\uE8B7", L"Save to", s.download_dir.empty() ? DownloadsFolder() : s.download_dir);
@@ -1119,6 +1132,7 @@ void Pages::ShowSettings(bool fresh) {
     if (query_.empty()) {
       if (setting.category != category_) continue;
     } else {
+      if (setting.row.kind == PanelRow::Kind::kSection && setting.row.buttons.empty()) continue;
       const std::wstring name = kCategories[setting.category].name;
       const std::wstring text =
           LowerCase(setting.row.text + L' ' + setting.row.detail + L' ' + name);
@@ -1206,7 +1220,7 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       callbacks_.space_action(SpaceAction::kDelete, static_cast<uint32_t>(target.time));
       return;
     case kNewSpace:
-      callbacks_.space_action(SpaceAction::kNew, 0);
+      callbacks_.space_action(SpaceAction::kNew, static_cast<uint32_t>(target.time));
       return;
     case kRenameProfile:
       callbacks_.space_action(SpaceAction::kRenameProfile, static_cast<uint32_t>(target.time));
@@ -1263,6 +1277,9 @@ void Pages::OnSettingsAction(const Target& target, int action) {
     case kPageCard:
       s.look.card = choice == 0;
       break;
+    case kTabsPlace:
+      s.look.tabs_top = choice == 1;
+      break;
     case kColumnSide:
       s.look.column_right = choice == 1;
       break;
@@ -1286,9 +1303,6 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kAfterClose:
       s.close_to_last = choice == 1;
-      break;
-    case kCloseAlways:
-      s.look.close_always = !s.look.close_always;
       break;
     case kBookmarksOver:
       s.look.bookmarks = !s.look.bookmarks;

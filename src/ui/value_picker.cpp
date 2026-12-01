@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/motion_allowed.h"
 #include "ui/mouse_watch.h"
 
 namespace sill {
@@ -37,6 +38,10 @@ constexpr int kGap = 10;
 
 constexpr int kWeeks = 6;
 
+enum Timer : UINT_PTR { kFadeTimer = 1, kHoverTimer };
+constexpr UINT kFrameMs = 15;
+constexpr int kFadeStep = 40;  // of 255, for each frame
+
 constexpr wchar_t kGlyphEarlier[] = L"\uE76B";
 constexpr wchar_t kGlyphLater[] = L"\uE76C";
 
@@ -53,6 +58,10 @@ uint32_t Pixel(float hue, float saturation, float value) {
     return static_cast<uint32_t>(std::lround(c * 255));
   };
   return 0xFF000000u | (channel(5) << 16) | (channel(3) << 8) | channel(1);
+}
+
+uint64_t KeyOf(int part, int index) {
+  return (static_cast<uint64_t>(part) << 32) + static_cast<uint32_t>(index) + 1;
 }
 
 Day Today() {
@@ -76,8 +85,8 @@ bool ValuePicker::Create(HWND owner, HINSTANCE instance) {
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
   if (!RegisterClassExW(&wc)) return false;
-  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, kClass, L"", WS_POPUP, 0, 0, 0, 0,
-                       owner, nullptr, instance, this)) {
+  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED, kClass, L"", WS_POPUP,
+                       0, 0, 0, 0, owner, nullptr, instance, this)) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
@@ -93,6 +102,9 @@ void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi,
   dpi_ = dpi;
   theme_ = theme;
   hover_ = drag_ = {};
+  motion_ = MotionAllowed();
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   hex_.clear();
   cleared_ = touched_ = false;
   wchar_t first[2]{};
@@ -111,6 +123,9 @@ void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi,
   left = std::max(left, static_cast<int>(work.left));
   top = std::max(top, static_cast<int>(work.top));
   visible_ = true;
+  alpha_ = motion_ ? 0 : 255;
+  SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
+  if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
   SetWindowPos(hwnd_, HWND_TOP, left, top, size.cx, size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   WatchMouse(hwnd_, true);
   InvalidateRect(hwnd_, nullptr, FALSE);
@@ -142,6 +157,9 @@ void ValuePicker::Finish(bool changed) {
   if (!visible_) return;
   visible_ = false;
   tracking_ = false;
+  KillTimer(hwnd_, kFadeTimer);
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   if (GetCapture() == hwnd_) ReleaseCapture();
   WatchMouse(hwnd_, false);
   ShowWindow(hwnd_, SW_HIDE);
@@ -514,13 +532,28 @@ void ValuePicker::OnChar(wchar_t c) {
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void ValuePicker::SetHover(Spot spot) {
+  if (spot == hover_) return;
+  hover_ = spot;
+  fades_.Aim(spot.part == Part::kNone ? 0 : KeyOf(static_cast<int>(spot.part), spot.index),
+             motion_);
+  if (motion_) {
+    tick_ = 0;
+    SecondsSince(tick_);
+    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+  }
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void ValuePicker::PaintDays() {
   const auto radius = static_cast<float>(S(metrics::kButtonRadius));
   const bool months = request_.kind == Kind::kMonth;
   const auto arrow = [&](Part part, const wchar_t* glyph, bool twice) {
     const RECT rect = HeaderRect(part);
     const bool lit = hover_.part == part;
-    if (lit) painter_.FillRound(rect, radius, theme_.hover);
+    if (const float shown = fades_.Of(KeyOf(static_cast<int>(part), 0)); shown > 0) {
+      painter_.FillRound(rect, radius, Faded(theme_.hover, shown));
+    }
     const Color color = lit ? theme_.text : theme_.text_muted;
     if (!twice) {
       painter_.Text(glyph, rect, TextStyle::kIcon, color, TextAlign::kCenter);
@@ -566,8 +599,8 @@ void ValuePicker::PaintDays() {
     InflateRect(&cell, -S(2), -S(2));
     if (chosen) {
       painter_.FillRound(cell, radius, theme_.text);
-    } else if (hover_ == Spot{Part::kCell, i}) {
-      painter_.FillRound(cell, radius, theme_.hover);
+    } else if (const float shown = fades_.Of(KeyOf(static_cast<int>(Part::kCell), i)); shown > 0) {
+      painter_.FillRound(cell, radius, Faded(theme_.hover, shown));
     } else if (!months && day == today) {
       painter_.StrokeRound(cell, radius, theme_.text_faint);
     }
@@ -596,8 +629,9 @@ void ValuePicker::PaintTime(bool minutes) {
     const Spot spot{minutes ? Part::kMinute : Part::kHour, index};
     if (on) {
       painter_.FillRound(cell, radius, theme_.text);
-    } else if (hover_ == spot) {
-      painter_.FillRound(cell, radius, theme_.hover);
+    } else if (const float shown = fades_.Of(KeyOf(static_cast<int>(spot.part), spot.index));
+               shown > 0) {
+      painter_.FillRound(cell, radius, Faded(theme_.hover, shown));
     }
     const std::wstring text = TimeOfDayText(index).substr(3);
     painter_.Text(text, cell, TextStyle::kBody, on ? Color(theme_.solid) : theme_.text,
@@ -658,7 +692,10 @@ void ValuePicker::PaintFooter() {
   const auto button = [this](Part part, const wchar_t* text) {
     const RECT rect = FooterRect(part);
     const bool lit = hover_.part == part;
-    if (lit) painter_.FillRound(rect, static_cast<float>(S(metrics::kButtonRadius)), theme_.hover);
+    if (const float shown = fades_.Of(KeyOf(static_cast<int>(part), 0)); shown > 0) {
+      painter_.FillRound(rect, static_cast<float>(S(metrics::kButtonRadius)),
+                         Faded(theme_.hover, shown));
+    }
     painter_.Text(text, rect, TextStyle::kBody, lit ? theme_.text : theme_.text_muted,
                   TextAlign::kCenter);
   };
@@ -730,15 +767,21 @@ LRESULT ValuePicker::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
         tracking_ = TrackMouseEvent(&track) != FALSE;
       }
-      if (const Spot spot = HitTest(point); spot != hover_) {
-        hover_ = spot;
-        InvalidateRect(hwnd_, nullptr, FALSE);
-      }
+      SetHover(HitTest(point));
       return 0;
     case WM_MOUSELEAVE:
       tracking_ = false;
-      hover_ = {};
-      InvalidateRect(hwnd_, nullptr, FALSE);
+      SetHover({});
+      return 0;
+    case WM_TIMER:
+      if (wparam == kFadeTimer) {
+        alpha_ = std::min(alpha_ + kFadeStep, 255);
+        SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
+        if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+      } else if (wparam == kHoverTimer) {
+        if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+        InvalidateRect(hwnd_, nullptr, FALSE);
+      }
       return 0;
     case WM_MOUSEWHEEL: {
       POINT at = point;

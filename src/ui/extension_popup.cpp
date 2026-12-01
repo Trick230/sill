@@ -91,12 +91,13 @@ bool ExtensionPopup::Create(HWND owner, HINSTANCE instance, Callbacks callbacks)
   return true;
 }
 
-void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, int room, UINT dpi,
-                          const Theme& theme) {
+void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, bool below,
+                          int room, UINT dpi, const Theme& theme) {
   Hide();
   if (!hwnd_) return;
   corner_ = corner;
   at_right_ = at_right;
+  below_ = below;
   room_ = room;
   dpi_ = dpi;
   measured_ = 0;
@@ -212,8 +213,13 @@ void ExtensionPopup::SetSize(int width, int height) {
   const UINT dpi = GetDpiForWindow(hwnd_);
   const int wide = Scale(std::clamp(width, kMinSide, kMaxWidth), dpi);
   const int high = std::min(Scale(std::clamp(height, kMinSide, kMaxHeight), dpi), room_);
-  SetWindowPos(hwnd_, nullptr, static_cast<int>(corner_.x) - (at_right_ ? wide : 0),
-               static_cast<int>(corner_.y) - high, wide, high, SWP_NOACTIVATE | SWP_NOZORDER);
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  GetMonitorInfoW(MonitorFromPoint(corner_, MONITOR_DEFAULTTONEAREST), &monitor);
+  const int left = std::max(static_cast<int>(corner_.x) - (at_right_ ? wide : 0),
+                            static_cast<int>(monitor.rcWork.left));
+  SetWindowPos(hwnd_, nullptr, left, static_cast<int>(corner_.y) - (below_ ? 0 : high), wide, high,
+               SWP_NOACTIVATE | SWP_NOZORDER);
   if (controller_) controller_->put_Bounds({0, 0, wide, high});
 }
 

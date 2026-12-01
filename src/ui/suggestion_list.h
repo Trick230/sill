@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/suggestions.h"
+#include "ui/hover_fades.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -29,8 +30,10 @@ class SuggestionList {
 
   bool visible() const { return !items_.empty() && RowCount() > 0; }
   bool Contains(POINT point) const;
-  bool OnMouseMove(POINT point);  // true when a repaint is needed
-  bool Move(int step);            // past either end nothing is selected
+  bool OnMouseMove(POINT point, bool motion);  // true when a repaint is needed
+  bool Step(float seconds) { return fades_.Step(seconds); }
+  RECT Box() const;
+  bool Move(int step);  // past either end nothing is selected
 
   // The address under the point, or of the selected row.
   std::optional<std::wstring> At(POINT point) const;
@@ -40,7 +43,6 @@ class SuggestionList {
   static constexpr size_t kNone = static_cast<size_t>(-1);
 
   size_t RowCount() const;
-  RECT Box() const;
   RECT RowRect(size_t index) const;
   size_t RowAt(POINT point) const;
   int S(int size) const { return Scale(size, dpi_); }
@@ -51,6 +53,7 @@ class SuggestionList {
   int bottom_ = 0;
   UINT dpi_ = 96;
   bool in_column_ = false;
+  HoverFades fades_;
   size_t hover_ = kNone;
   size_t selected_ = kNone;
 };

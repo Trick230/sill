@@ -1,5 +1,5 @@
-// The tab column: navigation, window buttons, address, tabs. Drawn by the main window; not a window
-// itself.
+// The tab column: navigation, window buttons, address, tabs. Or the same as a bar over the page.
+// Drawn by the main window; not a window itself.
 #pragma once
 
 #include <windows.h>
@@ -14,6 +14,7 @@
 #include "core/motion.h"
 #include "core/tab_model.h"
 #include "ui/accessible.h"
+#include "ui/hover_fades.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -102,10 +103,7 @@ class Sidebar {
   static constexpr size_t kNoBookmark = static_cast<size_t>(-1);
   size_t TileBookmark(size_t tile) const;
   const std::wstring* TileFolder(size_t tile) const;  // nothing for a bookmark
-  void SetShown(bool bookmarks, bool close_always) {
-    show_bookmarks_ = bookmarks;
-    close_always_ = close_always;
-  }
+  void SetShown(bool bookmarks) { show_bookmarks_ = bookmarks; }
   void SetDivider(bool divider) { divider_ = divider; }
   void SetEditing(bool editing) { editing_ = editing; }
   // From 0 to 1 while files come in, negative otherwise.
@@ -118,8 +116,20 @@ class Sidebar {
     left_ = left;
     width_ = width;
     at_right_ = at_right;
+    bar_ = 0;
   }
-  RECT Bounds() const { return {left_, 0, left_ + width(), height_}; }
+  // A bar over a window that is so many pixels wide.
+  void SetBar(int width) {
+    left_ = 0;
+    bar_ = width;
+  }
+  bool is_bar() const { return bar_ > 0; }
+  // How wide a text is, in pixels, for the bookmarks of the bar.
+  void SetMeasure(std::function<int(const std::wstring& text)> measure) {
+    measure_ = std::move(measure);
+  }
+  RECT Bounds() const;
+  int LeastWidth() const;  // of the window, for what stands in a bar; 0 for a column
 
   void Paint(Painter& painter, const Theme& theme, bool maximized) const;
   SidebarHit HitTest(POINT point) const;  // client coordinates
@@ -137,10 +147,12 @@ class Sidebar {
   bool Scroll(int wheel_delta);   // true when a repaint is needed
   void RevealActive();
 
+  // Along the tabs: how far from the top, or from the left in a bar.
+  int Along(POINT point) const { return static_cast<int>(is_bar() ? point.x : point.y); }
   // While a tab is dragged its row follows the pointer.
-  int RowTop(TabId id) const;
-  void SetDrag(TabId id, int row_top);  // kNoTab ends it
-  size_t DropIndex() const;             // where the dragged row would land
+  int RowStart(TabId id) const;
+  void SetDrag(TabId id, int start);  // kNoTab ends it
+  size_t DropIndex() const;           // where the dragged row would land
 
  private:
   struct Row {
@@ -151,7 +163,7 @@ class Sidebar {
     float loading_seconds = -1;  // negative when the page is not loading
   };
   struct RowLook {
-    float top = 0;
+    float start = 0;  // along the tabs
     float presence = 1;
     float hover = 0;
     bool active = false;
@@ -177,11 +189,18 @@ class Sidebar {
   RECT RowRect(size_t index) const;  // one past the last tab is the new-tab row
   RECT RowCloseRect(const RECT& row) const;
   RECT RowSoundRect(const RECT& row) const;
+  RECT NewTabRect() const;
+  RECT ShownRow(float start) const;  // as wide as the rows are now
+  bool IsInList(float start) const;
+  int Right() const { return is_bar() ? bar_ : left_ + width(); }
+  int ListLength() const;
+  void ArrangeTiles();
+  std::wstring TileText(size_t tile) const;
   int RowPitch() const;
   int MaxScroll() const;
   float Radius() const { return static_cast<float>(Scale(metrics::kRadius, dpi_)); }
   bool ActiveIsBlank() const;
-  float ShownTop(float content_y) const;
+  float ShownStart(float content) const;
   float HoverOf(SidebarHit::Kind kind) const { return hovers_[static_cast<size_t>(kind)].value(); }
   void PaintCaption(Painter& painter, const Theme& theme, bool maximized) const;
   void PaintButton(Painter& painter, const Theme& theme, SidebarHit::Kind kind,
@@ -198,7 +217,12 @@ class Sidebar {
   std::function<std::wstring(const Tab&)> note_;
   std::function<Navigation()> navigation_;
   std::function<const Bookmarks&()> bookmarks_;
+  std::function<int(const std::wstring& text)> measure_;
   SpaceStrip spaces_;
+  std::map<std::wstring, int> text_widths_;  // of the bookmarks, at this density
+  std::vector<RECT> bar_tiles_;              // of the bar: those outside folders, then the folders
+  size_t bar_loose_ = 0;
+  int bar_ = 0;  // how wide the bar is, 0 for a column
   size_t tile_from_ = 0;
   size_t tile_to_ = 0;
   UINT dpi_ = 96;
@@ -207,22 +231,27 @@ class Sidebar {
   bool at_right_ = false;
   bool divider_ = true;
   bool show_bookmarks_ = true;
-  bool close_always_ = false;
   int height_ = 0;
   int scroll_ = 0;
   float downloading_ = -1;
   bool editing_ = false;  // the field stands in the address row
   SidebarHit hover_;
   TabId drag_ = kNoTab;
-  int drag_top_ = 0;
+  int drag_start_ = 0;
 
-  // What is on screen, on its way to where it should be. Heights are from the top of the list.
+  // What is on screen, on its way to where it should be. Places are from the start of the list.
   std::map<TabId, Row> rows_;
   std::vector<Row> leaving_;
   Spring selection_;
   Spring shown_scroll_;
   Spring new_tab_;
+  Spring pitch_;  // of the tabs in a bar, which make room for each other
   std::array<Fade, kKinds> hovers_;
+  HoverFades tiles_lit_;  // by kind and place, as there are several of a kind
+  float TileLit(SidebarHit::Kind kind, size_t tile) const { return tiles_lit_.Of(Key(kind, tile)); }
+  static uint64_t Key(SidebarHit::Kind kind, size_t tile) {
+    return static_cast<uint64_t>(kind) << 32 | tile;
+  }
   float turn_ = 0;  // of the loading rings
 };
 

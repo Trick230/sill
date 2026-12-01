@@ -71,9 +71,11 @@ add_library(sill_ui STATIC
   ui/popover.cpp
   ui/sidebar.cpp
   ui/suggestion_list.cpp
+  ui/suggestion_window.cpp
   ui/theme.cpp
   ui/tip.cpp
-  ui/value_picker.cpp)
+  ui/value_picker.cpp
+  ui/wallpaper.cpp)
 target_link_libraries(sill_ui PUBLIC sill_core sill_engine
   PRIVATE advapi32 d2d1 dwmapi dwrite gdi32 imm32 oleaut32 shell32 uiautomationcore user32 uuid
   windowscodecs)

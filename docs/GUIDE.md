@@ -4,6 +4,8 @@
 - The column holds back, forward and reload, the window buttons, the address and the tabs, with a
   new-tab row after them. Drag a tab to move it. A ring in place of the icon means the page is loading. Drag its top to move
   the window; scroll it with the wheel.
+- The tabs may stand on top instead, in the settings: a bar with the address in the middle, the tabs under it and
+  then the bookmarks with their names. Its empty parts move the window, and the wheel scrolls tabs that do not fit.
 - Click the address, or press Ctrl+L, and type right there. It shows the address without
   https://, and copying all of it copies the full one. Enter opens it; Esc or a click on the page
   leaves it as it was.
@@ -14,8 +16,9 @@
   Inspect. The page keeps the focus until the arrows are used.
 - A tab can be pinned, muted or put in a group of a colour, in its menu. Those that are pinned stay first and have no
   cross; links opened from a tab of a group join it. The sign of one that plays mutes it.
-- The theme follows Windows unless the settings say otherwise, and so do transparency and animations. Animations also
-  stop while the battery saver is on.
+- The theme follows Windows unless the settings say otherwise, and so do animations, which also stop while the battery
+  saver is on. Glass shows the windows behind; while the transparency effects of Windows are off it shows the wallpaper,
+  blurred by Sill.
 - Sill and the menus of the engine are in English. Sites are asked for the languages of Windows, and their dates and
   numbers follow it.
 
@@ -77,9 +80,9 @@ hold, the middle button opens all of it, and their menu renames or removes them 
 | Category | What it has |
 | --- | --- |
 | General | Search engine |
-| Appearance | Theme, the page as a card, side and width of the column, size, glass, animations |
-| Tabs | Opening the tabs of the last time, where new tabs and links open, where closing one leads, crosses, bookmarks over the tabs |
-| Memory | When idle pages are suspended and closed |
+| Appearance | Theme, the page as a card, tabs in a column or on top, side and width of the column, size, glass, animations |
+| Tabs | Opening the tabs of the last time, where new tabs and links open, where closing one leads, bookmarks beside the tabs |
+| Memory | When idle pages are suspended and discarded |
 | Downloads | Folder, asking for each file |
 | Blocking | Ads and trackers, tracking prevention, sites where it is off |
 | Privacy | How long history is kept, clearing it, clearing the data of sites, what sites were allowed or refused |
@@ -183,8 +186,8 @@ ads from the data of the player.
 ## Discarding
 Background pages are suspended after a minute, which stops their scripts. So is the page in front while
 the window is minimized, unless it plays sound, captures or downloads. The least recently used one
-is closed when the engine is over its budget (pages used in the last minute are spared), after 5
-minutes idle, or when Windows reports low memory. Selecting the tab loads it again at the same scroll
+is discarded when the engine is over its budget (pages used in the last minute are spared), after 5
+minutes idle, or when Windows reports low memory. Its tab stays, always; selecting it loads the page again at the same scroll
 position.
 
 Never discarded: the page on screen, sound, pages that asked for microphone or camera, downloads in

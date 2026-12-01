@@ -12,6 +12,7 @@
 
 #include "core/menu_item.h"
 #include "ui/accessible.h"
+#include "ui/hover_fades.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -100,6 +101,8 @@ class Menu {
   bool tracking_ = false;
   bool pressed_ = false;  // in here: the button that opened it may still be down
   int alpha_ = 255;
+  HoverFades fades_;
+  LONGLONG tick_ = 0;  // of the last step of the fades
   std::unique_ptr<Accessible> accessible_;
 };
 

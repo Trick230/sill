@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ui/hover_fades.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -45,6 +46,9 @@ class Notices {
     Notice notice;
     bool on_close = false;
     bool tracking = false;
+    int alpha = 255;
+    HoverFades fades;
+    LONGLONG tick = 0;  // of the last step of the fades
   };
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -52,6 +56,7 @@ class Notices {
   Card* Find(HWND hwnd);
   void End(HWND hwnd, bool clicked);
   void Arrange();
+  void AimClose(HWND hwnd, Card& card);
   void Paint(HWND hwnd, const Card& card);
   RECT CloseRect() const;
   int S(int size) const { return Scale(size, dpi_); }
@@ -61,6 +66,7 @@ class Notices {
   HINSTANCE instance_ = nullptr;
   std::vector<Card> cards_;  // the oldest first
   bool always_ = false;
+  bool motion_ = false;
   uint32_t next_ = 1;
   Theme theme_;
   UINT dpi_ = 96;

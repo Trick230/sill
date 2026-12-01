@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "ui/back_buffer.h"
+#include "ui/motion_allowed.h"
 
 namespace sill {
 namespace {
@@ -21,6 +22,9 @@ constexpr int kHeight = 28;
 constexpr int kLead = 10;
 
 constexpr UINT_PTR kLeaveTimer = 1;
+constexpr UINT_PTR kFadeTimer = 2;
+constexpr UINT kFrameMs = 15;
+constexpr int kFadeStep = 40;  // of 255, for each frame
 
 }  // namespace
 
@@ -59,6 +63,11 @@ void Tip::Show(std::wstring text, POINT corner, bool at_top, int max_width, UINT
   const int width = std::min(static_cast<int>(std::ceil(wide)) + 1 + 2 * Scale(kLead, dpi_),
                              std::max(max_width, 1));
   const int height = Scale(kHeight, dpi_);
+  if (!visible_) {
+    alpha_ = MotionAllowed() ? 0 : 255;
+    SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
+    if (alpha_ < 255) SetTimer(hwnd_, kFadeTimer, kFrameMs, nullptr);
+  }
   SetWindowPos(hwnd_, HWND_TOP, static_cast<int>(corner.x) - (at_top ? width : 0),
                static_cast<int>(corner.y) - (at_top ? 0 : height), width, height,
                SWP_NOACTIVATE | SWP_SHOWWINDOW);
@@ -75,6 +84,7 @@ void Tip::Hide() {
   if (!visible_) return;
   visible_ = false;
   KillTimer(hwnd_, kLeaveTimer);
+  KillTimer(hwnd_, kFadeTimer);
   ShowWindow(hwnd_, SW_HIDE);
 }
 
@@ -115,7 +125,13 @@ LRESULT CALLBACK Tip::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
     case WM_ERASEBKGND:
       return 1;
     case WM_TIMER:
-      self->Hide();
+      if (wparam == kFadeTimer) {
+        self->alpha_ = std::min(self->alpha_ + kFadeStep, 255);
+        SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(self->alpha_), LWA_ALPHA);
+        if (self->alpha_ == 255) KillTimer(hwnd, kFadeTimer);
+      } else {
+        self->Hide();
+      }
       return 0;
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;

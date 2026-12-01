@@ -26,9 +26,11 @@
 #include "ui/problem_view.h"
 #include "ui/sidebar.h"
 #include "ui/suggestion_list.h"
+#include "ui/suggestion_window.h"
 #include "ui/theme.h"
 #include "ui/tip.h"
 #include "ui/value_picker.h"
+#include "ui/wallpaper.h"
 
 namespace sill {
 
@@ -239,6 +241,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   std::wstring FindPage() const;  // the address, without what is after '#'
   void FollowFind();
   void LayoutSuggestions();
+  bool SuggestsOverPage() const;
   void InvalidateSuggestions();
 
   TabModel& model_;
@@ -255,6 +258,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Panel panel_{painter_, icons_};
   std::unique_ptr<Accessible> accessible_;  // after the window, before it goes
   SuggestionList suggestions_{icons_};
+  SuggestionWindow suggestion_window_{painter_};
+  Wallpaper wallpaper_;  // behind the glass, when Windows draws none
   Popover popover_{painter_, icons_};
   FindBar find_{painter_};
   Menu menu_{painter_};
@@ -295,12 +300,14 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   bool column_moved_ = false;
   bool field_moved_ = false;
   bool panel_moved_ = false;
+  bool rows_moved_ = false;  // the suggestions
+  bool problem_moved_ = false;
   LONGLONG last_frame_ = 0;
   // The tab under the pressed button.
   struct Press {
     TabId tab = kNoTab;
-    int start_y = 0;
-    int grab = 0;  // from the top of the row to the pointer
+    int start = 0;  // along the tabs
+    int grab = 0;   // from the start of the row to the pointer
     bool dragging = false;
   };
   Press press_;

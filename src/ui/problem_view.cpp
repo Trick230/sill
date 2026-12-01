@@ -29,6 +29,7 @@ void ProblemView::Set(const PageProblem* problem, bool can_leave) {
   if (!problem) {
     main_ = second_ = {};
     hover_ = Button::kNone;
+    fades_.Clear();
   }
 }
 
@@ -44,10 +45,11 @@ ProblemView::Button ProblemView::HitTest(POINT point) const {
   return Button::kNone;
 }
 
-bool ProblemView::SetHover(POINT point) {
+bool ProblemView::SetHover(POINT point, bool motion) {
   const Button button = HitTest(point);
   if (button == hover_) return false;
   hover_ = button;
+  fades_.Aim(static_cast<uint64_t>(button), motion);
   return true;
 }
 
@@ -82,12 +84,15 @@ void ProblemView::Paint(Painter& painter, const Theme& theme) {
   };
   const wchar_t* main = leaves() ? L"Go back" : L"Try again";
   main_ = button(main, left);
-  painter.FillRound(main_, radius, hover_ == Button::kMain ? Faded(theme.text, 0.85f) : theme.text);
+  const auto lit = [this](Button which) { return fades_.Of(static_cast<uint64_t>(which)); };
+  painter.FillRound(main_, radius, Faded(theme.text, 1 - 0.15f * lit(Button::kMain)));
   painter.Text(main, main_, TextStyle::kBody, Color(theme.solid), TextAlign::kCenter);
   if (!problem_.can_continue) return;
   constexpr wchar_t kContinue[] = L"Continue anyway (not safe)";
   second_ = button(kContinue, static_cast<int>(main_.right) + S(kGap));
-  if (hover_ == Button::kSecond) painter.FillRound(second_, radius, theme.hover);
+  if (lit(Button::kSecond) > 0) {
+    painter.FillRound(second_, radius, Faded(theme.hover, lit(Button::kSecond)));
+  }
   painter.Text(kContinue, second_, TextStyle::kBody,
                hover_ == Button::kSecond ? theme.text : theme.text_muted, TextAlign::kCenter);
 }

@@ -10,6 +10,7 @@
 
 #include "core/calendar.h"
 #include "core/pick.h"
+#include "ui/hover_fades.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -65,6 +66,7 @@ class ValuePicker {
   void OnKey(UINT key);
   void OnChar(wchar_t c);
   void Click(Spot spot);
+  void SetHover(Spot spot);
   void DragColor(POINT point);
   void Change();              // what is chosen is told to the page
   void Finish(bool changed);  // told as the last
@@ -100,6 +102,10 @@ class ValuePicker {
   UINT dpi_ = 96;
   bool visible_ = false;
   bool tracking_ = false;
+  bool motion_ = false;
+  int alpha_ = 255;
+  HoverFades fades_;
+  LONGLONG tick_ = 0;  // of the last step of the fades
   int first_weekday_ = 0;
   Spot hover_;
   Spot drag_;

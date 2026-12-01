@@ -22,14 +22,14 @@ enum class ThemeChoice { kSystem, kLight, kDark };
 
 struct Appearance {
   ThemeChoice theme = ThemeChoice::kSystem;
-  bool card = false;  // room around the page, and round corners
+  bool card = false;      // room around the page, and round corners
+  bool tabs_top = false;  // in a bar over the page, not in a column
   bool column_right = false;
   int column_width = 232;  // device-independent pixels
   int scale = 108;         // per cent
   bool glass = true;       // what is behind the window shows through
   bool motion = true;
-  bool bookmarks = true;      // over the tabs
-  bool close_always = false;  // the cross of every tab, not only under the pointer
+  bool bookmarks = true;  // over the tabs
 
   bool operator==(const Appearance&) const = default;
 };

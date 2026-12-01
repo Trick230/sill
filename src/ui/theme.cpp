@@ -53,8 +53,14 @@ Theme Theme::From(ThemeChoice choice, bool glass) {
     t.field = RGB(255, 255, 255);
     t.field_border = RGB(226, 226, 226);
     t.selection = Color(0, 0, 0, 31);
-  }  // Windows would replace the backdrop with a plain grey.
-  if (!glass || !PersonalizeFlag(L"EnableTransparency")) t.tint = t.solid;
+  }
+  if (!glass) {
+    t.tint = t.solid;
+  } else if (!PersonalizeFlag(L"EnableTransparency")) {
+    // Windows would replace the backdrop with a plain grey.
+    t.wallpaper = true;
+    t.tint = t.dark ? Color(22, 22, 22, 190) : Color(255, 255, 255, 178);
+  }
   return t;
 }
 

@@ -25,6 +25,7 @@ enum class Picture {
   kEdgeToEdge,
   kColumnLeft,
   kColumnRight,
+  kTabsTop,
   kThemeSystem,
   kThemeLight,
   kThemeDark,

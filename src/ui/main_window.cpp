@@ -14,6 +14,7 @@
 
 #include "core/url_input.h"
 #include "ui/back_buffer.h"
+#include "ui/motion_allowed.h"
 
 namespace sill {
 namespace {
@@ -88,14 +89,6 @@ RECT ClientRect(HWND hwnd) {
   RECT rect;
   GetClientRect(hwnd, &rect);
   return rect;
-}
-
-// Follows the Windows setting, and stays still while the battery saver is on.
-bool MotionAllowed() {
-  BOOL animations = TRUE;
-  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
-  SYSTEM_POWER_STATUS power{};
-  return animations && !(GetSystemPowerStatus(&power) && power.SystemStatusFlag == 1);
 }
 
 LONGLONG Ticks() {
@@ -214,6 +207,19 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   find.on_step = [this](bool forward) { StepFind(forward); };
   find.on_close = [this] { HideFind(); };
   if (!find_.Create(hwnd_, instance, std::move(find))) return false;
+  SuggestionWindow::Callbacks rows;
+  rows.paint = [this](Painter& painter) { suggestions_.Paint(painter, theme_); };
+  rows.moved = [this](POINT point) {
+    if (!suggestions_.OnMouseMove(point, HasMotion())) return;
+    rows_moved_ = true;
+    Animate();
+    InvalidateSuggestions();
+  };
+  rows.clicked = [this](POINT point, bool middle) { OnClick(point, middle); };
+  if (!suggestion_window_.Create(hwnd_, instance, std::move(rows))) return false;
+  sidebar_.SetMeasure([this](const std::wstring& text) {
+    return static_cast<int>(std::ceil(painter_.Line(text, TextStyle::kBody, dpi_).width));
+  });
   if (!menu_.Create(hwnd_, instance)) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
   if (!dialog_.Create(hwnd_, instance) || !link_.Create(hwnd_, instance) ||
@@ -251,6 +257,17 @@ void MainWindow::Show(int show_command) {
 RECT MainWindow::PageRect() const {
   RECT rect = ClientRect(hwnd_);
   if (fullscreen_) return rect;
+  if (sidebar_.is_bar()) {
+    rect.top = std::min(sidebar_.Bounds().bottom, rect.bottom);
+    if (look_.card) {
+      // Under the bar there is already room.
+      const int gap = Scale(metrics::kCardGap, dpi_);
+      rect.left += gap;
+      rect.right = std::max(rect.left, rect.right - gap);
+      rect.bottom = std::max(rect.top, rect.bottom - gap);
+    }
+    return rect;
+  }
   (look_.column_right ? rect.right : rect.left) +=
       look_.column_right ? -sidebar_.width() : sidebar_.width();
   if (look_.card) {
@@ -272,6 +289,7 @@ RECT MainWindow::PageRect() const {
 void MainWindow::SetAppearance(const Appearance& look) {
   const bool same = look == look_;
   look_ = look;
+  motion_wanted = look.motion;
   if (!hwnd_ || same) return;
   dpi_ = UiDpi(GetDpiForWindow(hwnd_), look_.scale);
   OnThemeChanged();
@@ -279,7 +297,7 @@ void MainWindow::SetAppearance(const Appearance& look) {
 }
 
 bool MainWindow::HasMotion() const {
-  return look_.motion && MotionAllowed() && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
+  return MotionAllowed() && IsWindowVisible(hwnd_) && !IsIconic(hwnd_);
 }
 
 void MainWindow::AnimatePanel() {
@@ -303,11 +321,16 @@ void MainWindow::ExtendBackdrop() {
 
 void MainWindow::Layout() {
   ExtendBackdrop();
+  const bool was_bar = sidebar_.is_bar();
   const int width = Scale(look_.column_width, dpi_);
-  sidebar_.SetPlace(look_.column_right ? static_cast<int>(ClientRect(hwnd_).right) - width : 0,
-                    look_.column_width, look_.column_right);
+  if (look_.tabs_top) {
+    sidebar_.SetBar(std::max(1, static_cast<int>(ClientRect(hwnd_).right)));
+  } else {
+    sidebar_.SetPlace(look_.column_right ? static_cast<int>(ClientRect(hwnd_).right) - width : 0,
+                      look_.column_width, look_.column_right);
+  }
   sidebar_.SetDivider(!look_.card);
-  sidebar_.SetShown(look_.bookmarks, look_.close_always);
+  sidebar_.SetShown(look_.bookmarks);
   const int corners = IsCard() ? Scale(metrics::kRadius, dpi_) : 0;
   host_.SetCorners(corners);
   panel_.SetCorners(corners);
@@ -323,6 +346,8 @@ void MainWindow::Layout() {
   field_.Layout(FieldArea(), dpi_);
   LayoutSuggestions();
   panel_.SetLayout(page, dpi_);
+  if (sidebar_.is_bar() || was_bar) sidebar_.RevealActive();
+  if (SuggestsOverPage()) InvalidateSuggestions();
   sidebar_.Sync(false);  // sizes changed: nothing to animate
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -350,7 +375,16 @@ void MainWindow::OnMotionTimer() {
   const bool column = sidebar_.Step(seconds);
   const bool field = field_.Step(seconds);
   const bool panel = panel_.Step(seconds);
-  if (!column && !field && !panel) {
+  const bool rows = suggestions_.Step(seconds);
+  const bool problem = problem_.Step(seconds);
+  if (rows || rows_moved_) InvalidateSuggestions();
+  rows_moved_ = rows;
+  if ((problem || problem_moved_) && host_.ActiveStatus() == PageStatus::kProblem) {
+    const RECT page = PageRect();
+    InvalidateRect(hwnd_, &page, FALSE);
+  }
+  problem_moved_ = problem;
+  if (!column && !field && !panel && !rows && !problem) {
     KillTimer(hwnd_, kMotionTimer);
     in_motion_ = false;
   }
@@ -384,6 +418,7 @@ void MainWindow::ShowField() {
   sidebar_.SetEditing(!blank);
   field_.Show(blank ? PageRect() : sidebar_.AddressRect(), dpi_, !blank, std::move(content));
   suggestions_.Clear();  // what stands there was not typed
+  InvalidateSuggestions();
   Animate();
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -393,7 +428,9 @@ void MainWindow::SetDownloading(float progress) {
 }
 
 void MainWindow::OnBookmarksChanged() {
+  const LONG before = sidebar_.Bounds().bottom;
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
+  if (sidebar_.Bounds().bottom != before) Layout();  // the bar has their row, or no longer
   Animate();
 }
 
@@ -414,7 +451,7 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
 void MainWindow::ShowExtension(const std::wstring& url) {
   if (fullscreen_) OnHostFullscreen(false);
   const Popover::Place place = CardPlace(InternalPage::kExtensions);
-  extension_.Show(url, place.corner, place.at_right, place.room, dpi_, theme_);
+  extension_.Show(url, place.corner, place.at_right, place.below, place.room, dpi_, theme_);
 }
 
 void MainWindow::CopySecret(const std::wstring& text) {
@@ -476,6 +513,15 @@ Popover::Place MainWindow::CardPlace(InternalPage page) const {
                                           : page == InternalPage::kExtensions ? 3
                                                                               : 2);
   Popover::Place place;
+  if (sidebar_.is_bar()) {
+    place.at_right = place.below = true;
+    place.corner = {button.right, button.bottom + Scale(metrics::kGap, dpi_)};
+    place.room =
+        static_cast<int>(ClientRect(hwnd_).bottom - place.corner.y) - Scale(metrics::kGap, dpi_);
+    place.dpi = dpi_;
+    ClientToScreen(hwnd_, &place.corner);
+    return place;
+  }
   place.at_right = look_.column_right;
   place.corner = {place.at_right ? sidebar_.AddressRect().right : button.left,
                   button.top - Scale(metrics::kGap, dpi_)};
@@ -742,10 +788,22 @@ void MainWindow::OnHostFound(int index, int count) {
 
 void MainWindow::LayoutSuggestions() {
   suggestions_.SetLayout(field_.box(), static_cast<int>(ClientRect(hwnd_).bottom), dpi_,
-                         field_.in_column());
+                         field_.in_column() && !sidebar_.is_bar());
 }
 
+// Under the bar is the page, which would cover them.
+bool MainWindow::SuggestsOverPage() const { return sidebar_.is_bar() && field_.in_column(); }
+
 void MainWindow::InvalidateSuggestions() {
+  if (SuggestsOverPage()) {
+    if (field_.visible() && suggestions_.visible()) {
+      suggestion_window_.Show(suggestions_.Box(), dpi_, theme_);
+    } else {
+      suggestion_window_.Hide();
+    }
+    return;
+  }
+  suggestion_window_.Hide();
   if (field_.in_column()) {
     InvalidateSidebar();
   } else {
@@ -764,6 +822,7 @@ void MainWindow::HideField() {
   const bool focused = field_.HasFocus();
   field_.Hide();
   suggestions_.Clear();
+  suggestion_window_.Hide();
   if (callbacks_.on_field_closed) callbacks_.on_field_closed();
   sidebar_.SetEditing(false);
   Animate();
@@ -838,6 +897,7 @@ void MainWindow::OnHostFullscreen(bool on) {
   if (on) {
     field_.Hide();
     suggestions_.Clear();
+    suggestion_window_.Hide();
     if (callbacks_.on_field_closed) callbacks_.on_field_closed();
     placement_.length = sizeof(placement_);
     GetWindowPlacement(hwnd_, &placement_);
@@ -1022,7 +1082,7 @@ void MainWindow::InvokeAccessible(const AccessibleItem& item) {
       break;
     case Kind::kProfile: {
       const RECT button = sidebar_.ProfileRect();
-      callbacks_.on_profile_menu({button.left, button.top});
+      callbacks_.on_profile_menu({button.left, sidebar_.is_bar() ? button.bottom : button.top});
       break;
     }
     case Kind::kAddress:
@@ -1057,7 +1117,7 @@ void MainWindow::OnTileMenu(size_t tile, POINT point) {
     ShowMenu(
         {{.id = kOpen, .text = L"Show", .keys = {}, .children = {}},
          {.id = kOpenAll, .text = L"Open all in new tabs", .keys = {}, .children = {}},
-         {.id = kRename, .text = L"Rename folder…", .keys = {}, .children = {}},
+         {.id = kRename, .text = L"Rename folder\u2026", .keys = {}, .children = {}},
          MenuLine(),
          {.id = kRemove, .text = L"Remove folder, keep bookmarks", .keys = {}, .children = {}}},
         point, [this, name = *folder](std::optional<int> chosen) {
@@ -1073,7 +1133,7 @@ void MainWindow::OnTileMenu(size_t tile, POINT point) {
   ShowMenu({{.id = kOpen, .text = L"Open", .keys = {}, .children = {}},
             {.id = kOpenBehind, .text = L"Open in a new tab", .keys = {}, .children = {}},
             {.id = kCopy, .text = L"Copy address", .keys = {}, .children = {}},
-            {.id = kEdit, .text = L"Edit…", .keys = {}, .children = {}},
+            {.id = kEdit, .text = L"Edit\u2026", .keys = {}, .children = {}},
             MenuLine(),
             {.id = kRemove, .text = L"Remove bookmark", .keys = {}, .children = {}}},
            point,
@@ -1205,11 +1265,11 @@ void MainWindow::SetHover(SidebarHit hit) {
 
 void MainWindow::DragTo(POINT point) {
   if (!press_.dragging) {
-    const int distance = static_cast<int>(point.y) - press_.start_y;
+    const int distance = sidebar_.Along(point) - press_.start;
     if (std::abs(distance) < Scale(kDragThreshold, dpi_)) return;
     press_.dragging = true;
   }
-  sidebar_.SetDrag(press_.tab, static_cast<int>(point.y) - press_.grab);
+  sidebar_.SetDrag(press_.tab, sidebar_.Along(point) - press_.grab);
   model_.Move(press_.tab, sidebar_.DropIndex());
   Animate();
 }
@@ -1264,10 +1324,16 @@ void MainWindow::OnMouseMove(POINT point) {
     return;
   }
   const bool over = field_.visible() && suggestions_.Contains(point);
-  if (field_.visible() && suggestions_.OnMouseMove(point)) InvalidateSuggestions();
+  if (field_.visible() && suggestions_.OnMouseMove(point, HasMotion())) {
+    rows_moved_ = true;
+    Animate();
+    InvalidateSuggestions();
+  }
   SetHover(over ? SidebarHit{} : sidebar_.HitTest(point));
   if (panel_visible()) panel_.OnMouseMove(point);
-  if (host_.ActiveStatus() == PageStatus::kProblem && problem_.SetHover(point)) {
+  if (host_.ActiveStatus() == PageStatus::kProblem && problem_.SetHover(point, HasMotion())) {
+    problem_moved_ = true;
+    Animate();
     const RECT page = PageRect();
     InvalidateRect(hwnd_, &page, FALSE);
   }
@@ -1325,8 +1391,8 @@ void MainWindow::OnClick(POINT point, bool middle) {
       model_.Select(hit.tab);
       host_.ReloadStopped();
       press_ = {.tab = hit.tab,
-                .start_y = static_cast<int>(point.y),
-                .grab = static_cast<int>(point.y) - sidebar_.RowTop(hit.tab)};
+                .start = sidebar_.Along(point),
+                .grab = sidebar_.Along(point) - sidebar_.RowStart(hit.tab)};
       SetCapture(hwnd_);
       break;
     case Kind::kTile:
@@ -1371,7 +1437,7 @@ void MainWindow::OnClick(POINT point, bool middle) {
       break;
     case Kind::kProfile: {
       const RECT button = sidebar_.ProfileRect();
-      callbacks_.on_profile_menu({button.left, button.top});
+      callbacks_.on_profile_menu({button.left, sidebar_.is_bar() ? button.bottom : button.top});
       break;
     }
     case Kind::kStar:
@@ -1414,10 +1480,16 @@ void MainWindow::OnThemeChanged() {
   theme_ = Theme::From(look_.theme, look_.glass);
   const BOOL dark = theme_.dark;
   DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+  if (theme_.wallpaper) {
+    wallpaper_.Load();
+  } else {
+    wallpaper_.Clear();
+  }
   // Acrylic, drawn by Windows. It turns solid by itself when transparency effects are off.
   const int backdrop = kAcrylicBackdrop;
   DwmSetWindowAttribute(hwnd_, kSystemBackdropType, &backdrop, sizeof(backdrop));
   field_.SetTheme(theme_);
+  if (SuggestsOverPage()) InvalidateSuggestions();
   host_.SetBackground(theme_.solid);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
@@ -1470,12 +1542,18 @@ void MainWindow::Paint() {
   if (area.right > area.left && area.bottom > area.top) {
     const BackBuffer buffer(dc, area);
     if (buffer && painter_.Begin(buffer.dc(), area, dpi_)) {
-      painter_.Clear(theme_.tint);
+      if (theme_.wallpaper && !fullscreen_) {
+        painter_.Clear(Color(theme_.solid));
+        wallpaper_.Paint(painter_, hwnd_);
+        painter_.Fill(area, theme_.tint);
+      } else {
+        painter_.Clear(theme_.wallpaper ? Color(theme_.solid) : theme_.tint);
+      }
       if (wash_.a > 0 && !fullscreen_) painter_.Fill(sidebar_.Bounds(), wash_);
       if (!live) PaintPageArea(painter_, page);
       if (!fullscreen_) sidebar_.Paint(painter_, theme_, IsZoomed(hwnd_) != FALSE);
       field_.Paint(painter_);
-      if (field_.visible()) suggestions_.Paint(painter_, theme_);
+      if (field_.visible() && !SuggestsOverPage()) suggestions_.Paint(painter_, theme_);
       painter_.End();
       GdiFlush();
       buffer.Present();
@@ -1596,12 +1674,19 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       extension_.Hide();
       popover_.Hide();
       host_.NotifyMoved();
+      if (theme_.wallpaper) InvalidateRect(hwnd_, nullptr, FALSE);  // another part of it
+      if (SuggestsOverPage()) InvalidateSuggestions();
       return 0;
     case WM_SETFOCUS:
       OnFocus();
       return 0;
+    case WM_SHOWWINDOW:
+      if (!wparam) suggestion_window_.Hide();  // Windows leaves it there
+      break;
     case WM_ACTIVATE:
+      if (LOWORD(wparam) != WA_INACTIVE && SuggestsOverPage()) InvalidateSuggestions();
       if (LOWORD(wparam) == WA_INACTIVE) {
+        suggestion_window_.Hide();
         link_.Hide();
         values_.Hide();
         menu_.OnOwnerInactive(reinterpret_cast<HWND>(lparam));
@@ -1648,7 +1733,11 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       tracking_mouse_ = false;
       SetHover({});
       if (panel_visible()) panel_.OnMouseLeave();
-      if (field_.visible() && suggestions_.OnMouseMove({-1, -1})) InvalidateSuggestions();
+      if (field_.visible() && suggestions_.OnMouseMove({-1, -1}, HasMotion())) {
+        rows_moved_ = true;
+        Animate();
+        InvalidateSuggestions();
+      }
       return 0;
     case WM_LBUTTONDOWN:
       on_suggestion_ = false;
@@ -1713,7 +1802,9 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     case WM_GETMINMAXINFO: {
       auto& info = *reinterpret_cast<MINMAXINFO*>(lparam);
-      info.ptMinTrackSize = {Scale(kMinWidth, dpi_), Scale(kMinHeight, dpi_)};
+      // In a bar there is always room for the address.
+      const int wide = std::max(Scale(kMinWidth, dpi_), sidebar_.LeastWidth());
+      info.ptMinTrackSize = {wide, Scale(kMinHeight, dpi_)};
       return 0;
     }
     case WM_DPICHANGED: {
@@ -1727,6 +1818,9 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_SETTINGCHANGE:
       if (lparam && lstrcmpW(reinterpret_cast<LPCWSTR>(lparam), L"ImmersiveColorSet") == 0) {
         OnThemeChanged();
+      } else if (wparam == SPI_SETDESKWALLPAPER && theme_.wallpaper) {
+        wallpaper_.Load();
+        InvalidateRect(hwnd_, nullptr, FALSE);
       }
       break;
     case WM_COPYDATA:

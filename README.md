@@ -114,7 +114,7 @@ powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Sanitize
 | `src/core` | Tabs, session, history, bookmarks, settings, discard policy, filter rules |
 | `src/platform` | Files, handles, UI thread |
 | `src/engine` | WebView2 pages and their lifetime, blocking, downloads, developer tools |
-| `src/ui` | Window, tab column, field, menus, cards, drawing |
+| `src/ui` | Window, tab column or bar, field, menus, cards, drawing |
 | `src/app` | Start-up, commands, session |
 | `tests` | Unit and end-to-end tests |
 

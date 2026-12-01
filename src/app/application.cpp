@@ -346,6 +346,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.spaces = [this]() -> const Spaces& { return spaces_; };
   pages.open_settings = [this] { OpenInternal(kSettingsUrl); };
   pages.edit_bookmark = [this](const std::wstring& address) { AskEditBookmark(address); };
+  pages.space_glyph = [](const Space& space) { return kSpaceIcons[space.icon].glyph; };
   pages.space_action = [this](SpaceAction action, uint32_t id) { OnSpaceAction(action, id); };
   pages.refresh_permissions = [this] { host_.RefreshPermissions(); };
   pages.forget_permission = [this](const SitePermission& one) { host_.ForgetPermission(one); };
@@ -796,7 +797,7 @@ void Application::OnProfileMenu(POINT point) {
   items.push_back(Item(kManage, L"Profiles and spaces"));
   window_.ShowMenu(std::move(items), point, [this](std::optional<int> chosen) {
     if (!chosen) return;
-    if (*chosen == kNewSpace) AskNewSpace();
+    if (*chosen == kNewSpace) AskNewSpace(spaces_.active().profile);
     if (*chosen == kNewProfile) AskNewProfile();
     if (*chosen == kPrivateTabs) TogglePrivate();
     if (*chosen == kManage) pages_.OpenSpaces();
@@ -852,16 +853,15 @@ void Application::OnSpaceMenu(size_t index, POINT point) {
                    });
 }
 
-void Application::AskNewSpace() {
+void Application::AskNewSpace(ProfileId profile) {
   Question question = NameQuestion(L"New space", L"A set of tabs of its own.", {});
   question.check = L"Signed in apart from the rest of the profile";
   question.buttons = {L"Create", L"Cancel"};
-  window_.Ask(std::move(question), [this](const std::optional<Answer>& answer) {
+  window_.Ask(std::move(question), [this, profile](const std::optional<Answer>& answer) {
     if (!IsYes(answer)) return;
-    const SpaceId id =
-        spaces_.AddSpace(spaces_.active().profile, answer->fields[0], answer->checked);
+    const SpaceId id = spaces_.AddSpace(profile, answer->fields[0], answer->checked);
     if (id == 0) return;
-    const size_t count = spaces_.SpacesOf(spaces_.active().profile).size();
+    const size_t count = spaces_.SpacesOf(profile).size();
     spaces_.SetLook(id, 0, static_cast<int>(count - 1) % Spaces::kIcons);
     SwitchSpace(id);
   });
@@ -980,7 +980,7 @@ void Application::OnSpaceAction(SpaceAction action, uint32_t id) {
       AskDeleteSpace(id);
       break;
     case SpaceAction::kNew:
-      AskNewSpace();
+      AskNewSpace(id);
       break;
     case SpaceAction::kRenameProfile:
       AskRenameProfile(id);

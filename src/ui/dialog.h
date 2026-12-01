@@ -10,6 +10,7 @@
 
 #include "core/question.h"
 #include "ui/accessible.h"
+#include "ui/hover_fades.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -50,6 +51,9 @@ class Dialog {
   // Too soon for it to have been meant for what is shown.
   bool IsFresh() const;
   void OnFrame();
+  void SetHover(Spot spot);
+  void OnHoverFrame();
+  uint64_t KeyOf(Spot spot) const;  // of its fade, 0 for none
   void Arrange();
   void PlaceFields();
   void PaintLabel(HWND edit);
@@ -106,6 +110,9 @@ class Dialog {
   float shown_ = 0;  // from 0 to 1, as it comes
   LONGLONG last_frame_ = 0;
   uint64_t shown_at_ = 0;
+  bool motion_ = false;
+  HoverFades fades_;
+  LONGLONG hover_tick_ = 0;  // of the last step of the fades
 };
 
 }  // namespace sill

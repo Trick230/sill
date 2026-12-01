@@ -41,6 +41,7 @@ constexpr int kClose = 28;
 constexpr int kTravel = 12;
 
 constexpr UINT_PTR kMotionTimer = 1;
+constexpr UINT_PTR kHoverTimer = 2;
 constexpr UINT kFrameMs = USER_TIMER_MINIMUM;
 constexpr float kMotionSeconds = 0.16f;
 
@@ -170,6 +171,8 @@ void Dialog::Show(Question question, const RECT& page, UINT dpi, const Theme& th
   done_ = std::move(done);
   theme_ = theme;
   hover_ = pressed_ = focus_ = {};
+  motion_ = motion;
+  fades_.Clear();
   show_focus_ = false;
   choice_ = 0;
   checked_ = false;
@@ -243,6 +246,28 @@ void Dialog::OnFrame() {
   Arrange();
 }
 
+uint64_t Dialog::KeyOf(Spot spot) const {
+  if (spot.part == Part::kNone) return 0;
+  return (static_cast<uint64_t>(spot.part) << 32) + spot.index + 1;
+}
+
+void Dialog::SetHover(Spot spot) {
+  if (spot == hover_) return;
+  hover_ = spot;
+  fades_.Aim(KeyOf(spot), motion_);
+  if (motion_) {
+    hover_tick_ = 0;
+    SecondsSince(hover_tick_);
+    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+  }
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Dialog::OnHoverFrame() {
+  if (!fades_.Step(SecondsSince(hover_tick_))) KillTimer(hwnd_, kHoverTimer);
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void Dialog::MakeFields() {
   if (font_) DeleteObject(font_);
   font_ = nullptr;
@@ -298,6 +323,8 @@ void Dialog::Hide() {
   if (!visible_) return;
   visible_ = false;
   KillTimer(hwnd_, kMotionTimer);
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   // Otherwise Windows may give the focus to another program.
   if (GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
   ShowWindow(hwnd_, SW_HIDE);
@@ -539,11 +566,17 @@ void Dialog::PaintButton(size_t index) {
   const Spot spot{Part::kButton, index};
   const auto radius = static_cast<float>(S(metrics::kButtonRadius));
   const bool main = index == 0;
-  const bool lit = hover_ == spot;
+  const float shown = fades_.Of(KeyOf(spot));
   if (main) {
-    painter_.FillRound(rect, radius, lit ? Faded(theme_.text, 0.85f) : theme_.text);
+    painter_.FillRound(rect, radius, Faded(theme_.text, 1 - 0.15f * shown));
   } else {
-    painter_.FillRound(rect, radius, lit ? theme_.selected : theme_.hover);
+    painter_.FillRound(rect, radius, theme_.hover);
+    if (shown > 0) {
+      // What selected has more than hover, so that together they are as strong as selected.
+      Color more = theme_.selected;
+      more.a = static_cast<BYTE>(std::max(theme_.selected.a - theme_.hover.a, 0));
+      painter_.FillRound(rect, radius, Faded(more, shown));
+    }
   }
   if (show_focus_ && focus_ == spot) {
     RECT ring = rect;
@@ -591,8 +624,10 @@ void Dialog::Paint() {
       }
       for (size_t i = 0; i < question_.choices.size(); ++i) {
         const RECT row = ChoiceRect(i);
-        if (choice_ == i || hover_ == Spot{Part::kChoice, i}) {
-          painter_.FillRound(row, radius, choice_ == i ? theme_.selected : theme_.hover);
+        if (const float shown = fades_.Of(KeyOf({Part::kChoice, i})); choice_ == i) {
+          painter_.FillRound(row, radius, theme_.selected);
+        } else if (shown > 0) {
+          painter_.FillRound(row, radius, Faded(theme_.hover, shown));
         }
         painter_.Text(question_.choices[i],
                       {row.left + S(10), row.top, row.right - S(10), row.bottom}, TextStyle::kBody,
@@ -618,7 +653,9 @@ void Dialog::Paint() {
       for (size_t i = 0; i < question_.buttons.size(); ++i) PaintButton(i);
       if (!question_.urgent) {
         const bool lit = hover_.part == Part::kClose;
-        if (lit) painter_.FillRound(CloseRect(), radius, theme_.hover);
+        if (const float shown = fades_.Of(KeyOf({Part::kClose, 0})); shown > 0) {
+          painter_.FillRound(CloseRect(), radius, Faded(theme_.hover, shown));
+        }
         painter_.Text(kGlyphClose, CloseRect(), TextStyle::kIcon,
                       lit ? theme_.text : theme_.text_muted, TextAlign::kCenter);
       }
@@ -642,7 +679,11 @@ LRESULT Dialog::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_ERASEBKGND:
       return 1;
     case WM_TIMER:
-      OnFrame();
+      if (wparam == kHoverTimer) {
+        OnHoverFrame();
+      } else {
+        OnFrame();
+      }
       return 0;
     case WM_CTLCOLOREDIT:
       return OnEditColor(reinterpret_cast<HDC>(wparam));
@@ -661,15 +702,11 @@ LRESULT Dialog::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
         tracking_ = TrackMouseEvent(&track) != FALSE;
       }
-      if (const Spot spot = HitTest(point); spot != hover_) {
-        hover_ = spot;
-        InvalidateRect(hwnd_, nullptr, FALSE);
-      }
+      SetHover(HitTest(point));
       return 0;
     case WM_MOUSELEAVE:
       tracking_ = false;
-      hover_ = {};
-      InvalidateRect(hwnd_, nullptr, FALSE);
+      SetHover({});
       return 0;
     case WM_MOUSEWHEEL: {
       const int most = TextHeight() - TextRoom();

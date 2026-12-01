@@ -29,7 +29,7 @@ constexpr int kMinWidth = 180;
 constexpr int kMaxWidth = 420;
 constexpr int kMaxList = 380;  // high
 
-enum Timer : UINT_PTR { kFadeTimer = 1, kChildTimer };
+enum Timer : UINT_PTR { kFadeTimer = 1, kChildTimer, kHoverTimer };
 constexpr UINT kFrameMs = 15;
 constexpr int kFadeStep = 48;  // of 255, for each frame
 constexpr UINT kChildMs = 200;
@@ -246,6 +246,8 @@ void Menu::OnOwnerInactive(HWND next) {
 void Menu::Open(std::vector<MenuItem> items, const RECT& beside, bool is_child) {
   items_ = std::move(items);
   hover_ = kNone;
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   pressed_ = false;
   scroll_ = 0;
   room_ = 0;
@@ -308,6 +310,8 @@ void Menu::Close() {
   if (!parent_) WatchMouse(hwnd_, false);
   KillTimer(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kChildTimer);
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   ShowWindow(hwnd_, SW_HIDE);
   items_.clear();
 }
@@ -386,6 +390,12 @@ void Menu::SetHover(size_t index) {
   if (index != kNone && !IsChoice(index)) index = kNone;
   if (hover_ == index) return;
   hover_ = index;
+  fades_.Aim(index == kNone ? 0 : index + 1, motion_);
+  if (motion_) {
+    tick_ = 0;
+    SecondsSince(tick_);
+    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+  }
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (accessible_ && index != kNone) accessible_->FocusChanged();
 }
@@ -494,6 +504,9 @@ void Menu::OnTimer(UINT_PTR timer) {
     alpha_ = std::min(alpha_ + kFadeStep, 255);
     SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
     if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+  } else if (timer == kHoverTimer) {
+    if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+    InvalidateRect(hwnd_, nullptr, FALSE);
   } else if (timer == kChildTimer) {
     KillTimer(hwnd_, kChildTimer);
     if (hover_ == kNone || hover_ == child_row_) return;
@@ -511,9 +524,11 @@ void Menu::PaintRow(size_t index) {
     painter_.Fill({row.left + S(4), middle, row.right - S(4), middle + 1}, theme_.divider);
     return;
   }
-  const bool lit = item.enabled && (hover_ == index || child_row_ == index);
-  if (lit) {
-    painter_.FillRound(row, static_cast<float>(S(metrics::kButtonRadius)), theme_.hover);
+  // The row of an open submenu stays lit.
+  const float shown = item.enabled && child_row_ == index ? 1.0f : fades_.Of(index + 1);
+  if (shown > 0) {
+    painter_.FillRound(row, static_cast<float>(S(metrics::kButtonRadius)),
+                       Faded(theme_.hover, shown));
   }
   const bool marks = std::ranges::any_of(items_, &MenuItem::checked);
   int left = static_cast<int>(row.left) + S(kLead);

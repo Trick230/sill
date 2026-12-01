@@ -359,6 +359,7 @@ RECT Panel::ButtonRect(size_t row, size_t button) const {
     for (size_t i = rows_[row].buttons.size(); i-- > button + 1;) right -= widths_[row][i] + gap;
     left = right - widths_[row][button];
     middle = static_cast<int>(r.top + r.bottom) / 2;
+    if (rows_[row].kind == PanelRow::Kind::kSection) middle += S(3);  // beside its text
   }
   return {left, middle - S(kButtonHeight) / 2, left + widths_[row][button],
           middle + S(kButtonHeight) / 2};
@@ -510,6 +511,7 @@ std::vector<AccessibleItem> Panel::AccessibleItems() const {
   }
   for (size_t i = 0; i < rows_.size(); ++i) {
     const PanelRow& row = rows_[i];
+    if (row.text.empty() && row.buttons.empty()) continue;  // only room
     const RECT rect = RowRect(i);
     const bool hidden = rect.bottom <= ViewTop() || rect.top >= area_.bottom;
     AccessibleItem item{.kind = kRowPart,
@@ -727,41 +729,55 @@ void Panel::PaintPicture(Painter& painter, const Theme& theme, const PanelButton
                     : button.picture == Picture::kWide ? S(38)
                                                        : S(26);
   const int inset = S(6);
-  RECT column{frame.left + inset, frame.top + inset, frame.left + inset + width,
-              frame.bottom - inset};
-  if (right) {
-    column.right = frame.right - inset;
-    column.left = column.right - width;
-  }
-  const auto line_height = static_cast<float>(S(3));
-  for (int i = 0; i < 3; ++i) {
-    const auto y = static_cast<float>(column.top + S(4) + i * S(8));
-    const auto end = static_cast<float>(column.right - S(i == 1 ? 8 : 4));
-    painter.FillRoundF(static_cast<float>(column.left + S(2)), y, end, y + line_height,
-                       line_height / 2, i == 0 ? ink : Faded(ink, 0.5f));
-  }
-  const bool edge = button.picture == Picture::kEdgeToEdge;
-  const int gap = edge ? 0 : inset;
-  RECT page{column.right + S(3), frame.top + gap, frame.right - gap, frame.bottom - gap};
-  if (right) {
-    page.left = frame.left + gap;
-    page.right = column.left - S(3);
-  }
-  if (edge) {
-    // Only the corners on the outside are round.
-    const RECT longer{page.left - 2 * S(metrics::kRadius), page.top, page.right, page.bottom};
-    painter.PushClip(page);
-    painter.FillRound(longer, radius, sheet);
-    painter.PopClip();
+  if (button.picture == Picture::kTabsTop) {
+    // A bar with the tabs, and the page under it.
+    const auto line = static_cast<float>(S(3));
+    const auto y = static_cast<float>(frame.top + inset + S(3));
+    for (int i = 0; i < 3; ++i) {
+      const auto x = static_cast<float>(frame.left + inset + S(2) + i * S(22));
+      painter.FillRoundF(x, y, x + static_cast<float>(S(17)), y + line, line / 2,
+                         i == 0 ? ink : Faded(ink, 0.5f));
+    }
+    const RECT under{frame.left + inset, frame.top + inset + S(11), frame.right - inset,
+                     frame.bottom - inset};
+    painter.FillRound(under, static_cast<float>(S(5)), sheet);
   } else {
-    painter.FillRound(page, static_cast<float>(S(5)), sheet);
-  }
-  if (split) {
-    const RECT half{(frame.left + frame.right) / 2, frame.top, frame.right, frame.bottom};
-    painter.PushClip(half);
-    painter.FillRound(frame, radius, Color(RGB(246, 246, 246)));
-    painter.FillRound(page, static_cast<float>(S(5)), Color(RGB(255, 255, 255)));
-    painter.PopClip();
+    RECT column{frame.left + inset, frame.top + inset, frame.left + inset + width,
+                frame.bottom - inset};
+    if (right) {
+      column.right = frame.right - inset;
+      column.left = column.right - width;
+    }
+    const auto line_height = static_cast<float>(S(3));
+    for (int i = 0; i < 3; ++i) {
+      const auto y = static_cast<float>(column.top + S(4) + i * S(8));
+      const auto end = static_cast<float>(column.right - S(i == 1 ? 8 : 4));
+      painter.FillRoundF(static_cast<float>(column.left + S(2)), y, end, y + line_height,
+                         line_height / 2, i == 0 ? ink : Faded(ink, 0.5f));
+    }
+    const bool edge = button.picture == Picture::kEdgeToEdge;
+    const int gap = edge ? 0 : inset;
+    RECT page{column.right + S(3), frame.top + gap, frame.right - gap, frame.bottom - gap};
+    if (right) {
+      page.left = frame.left + gap;
+      page.right = column.left - S(3);
+    }
+    if (edge) {
+      // Only the corners on the outside are round.
+      const RECT longer{page.left - 2 * S(metrics::kRadius), page.top, page.right, page.bottom};
+      painter.PushClip(page);
+      painter.FillRound(longer, radius, sheet);
+      painter.PopClip();
+    } else {
+      painter.FillRound(page, static_cast<float>(S(5)), sheet);
+    }
+    if (split) {
+      const RECT half{(frame.left + frame.right) / 2, frame.top, frame.right, frame.bottom};
+      painter.PushClip(half);
+      painter.FillRound(frame, radius, Color(RGB(246, 246, 246)));
+      painter.FillRound(page, static_cast<float>(S(5)), Color(RGB(255, 255, 255)));
+      painter.PopClip();
+    }
   }
 
   const auto it = pictures_.find(button.action);
@@ -782,9 +798,16 @@ void Panel::PaintRow(Painter& painter, const Theme& theme, size_t index) const {
   const RECT rect = RowRect(index);
   if (row.kind == PanelRow::Kind::kSection) {
     const bool over_card = index + 1 < rows_.size() && rows_[index + 1].card;
-    const RECT text{rect.left + (over_card ? S(4) : 0), rect.top + S(14), rect.right, rect.bottom};
-    painter.Text(row.text, text, over_card ? TextStyle::kSmall : TextStyle::kBody, theme.text_muted,
-                 TextAlign::kLeft);
+    const bool does = !row.buttons.empty();
+    const LONG end = does ? ButtonRect(index, 0).left - S(kPad) : rect.right;
+    const RECT text{rect.left + (over_card ? S(4) : 0), rect.top + S(does ? 6 : 14), end,
+                    rect.bottom};
+    painter.Text(row.text, text,
+                 does        ? TextStyle::kStrong
+                 : over_card ? TextStyle::kSmall
+                             : TextStyle::kBody,
+                 does ? theme.text : theme.text_muted, TextAlign::kLeft);
+    PaintButtons(painter, theme, index);
     return;
   }
   if (row.kind == PanelRow::Kind::kNote) {

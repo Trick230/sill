@@ -67,7 +67,7 @@ class Application : public TabModelObserver {
   void TogglePrivate();
   void OnProfileMenu(POINT point);
   void OnSpaceMenu(size_t index, POINT point);
-  void AskNewSpace();
+  void AskNewSpace(ProfileId profile);
   void AskNewProfile();
   void AskRename(SpaceId space);
   void AskRenameProfile(ProfileId profile);

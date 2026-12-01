@@ -26,7 +26,7 @@ constexpr int kItem = 46;
 constexpr int kFooter = 34;
 constexpr int kSide = 34;
 
-enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer };
+enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer, kHoverTimer };
 constexpr UINT kFrameMs = 15;
 constexpr int kFadeStep = 40;  // of 255, for each frame
 constexpr UINT kBriefMs = 5'000;
@@ -128,7 +128,10 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
   place_ = place;
   theme_ = theme;
   brief_ = brief;
+  motion_ = motion;
   hover_ = pressed_ = {};
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   if (!visible_) alpha_ = motion ? 0 : 255;
   SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
@@ -150,7 +153,7 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
 void Popover::Update(PopoverPage page) {
   if (!visible_) return;
   page_ = std::move(page);
-  if (hover_.index >= ItemCount()) hover_ = {};
+  if (hover_.index >= ItemCount()) SetHover({});
   if (accessible_) accessible_->Changed();
   Arrange(0);
 }
@@ -158,9 +161,13 @@ void Popover::Update(PopoverPage page) {
 void Popover::Arrange(UINT flags) {
   const int width = S(kWidth);
   const int height = Height();
-  const int left = static_cast<int>(place_.corner.x) - (place_.at_right ? width : 0);
-  SetWindowPos(hwnd_, nullptr, left, static_cast<int>(place_.corner.y) - height, width, height,
-               SWP_NOACTIVATE | SWP_NOZORDER | flags);
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  GetMonitorInfoW(MonitorFromWindow(owner_, MONITOR_DEFAULTTONEAREST), &monitor);
+  const int left = std::max(static_cast<int>(place_.corner.x) - (place_.at_right ? width : 0),
+                            static_cast<int>(monitor.rcWork.left));
+  const int top = static_cast<int>(place_.corner.y) - (place_.below ? 0 : height);
+  SetWindowPos(hwnd_, nullptr, left, top, width, height, SWP_NOACTIVATE | SWP_NOZORDER | flags);
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -170,6 +177,8 @@ void Popover::Hide(bool focus_owner) {
   hidden_at_ = GetTickCount64();
   KillTimer(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kLeaveTimer);
+  KillTimer(hwnd_, kHoverTimer);
+  fades_.Clear();
   // Otherwise Windows may give the focus to another program.
   if (focus_owner && GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
   ShowWindow(hwnd_, SW_HIDE);
@@ -221,6 +230,15 @@ Popover::Hit Popover::HitTest(POINT point) const {
 void Popover::SetHover(Hit hit) {
   if (hover_ == hit) return;
   hover_ = hit;
+  // A button at the side lights its item too, so they are one fade.
+  const bool none = hit.part == Part::kNone;
+  fades_.Aim(none ? 0 : (uint64_t{hit.part == Part::kAll ? 2u : 1u} << 32) + hit.index + 1,
+             motion_);
+  if (motion_) {
+    tick_ = 0;
+    SecondsSince(tick_);
+    SetTimer(hwnd_, kHoverTimer, kFrameMs, nullptr);
+  }
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (accessible_ && hit.part != Part::kNone) accessible_->FocusChanged();
 }
@@ -271,6 +289,9 @@ void Popover::OnTimer(UINT_PTR timer) {
     alpha_ = std::min(alpha_ + kFadeStep, 255);
     SetLayeredWindowAttributes(hwnd_, 0, static_cast<BYTE>(alpha_), LWA_ALPHA);
     if (alpha_ == 255) KillTimer(hwnd_, kFadeTimer);
+  } else if (timer == kHoverTimer) {
+    if (!fades_.Step(SecondsSince(tick_))) KillTimer(hwnd_, kHoverTimer);
+    InvalidateRect(hwnd_, nullptr, FALSE);
   } else if (timer == kLeaveTimer) {
     if (pointer_inside_) {
       SetTimer(hwnd_, kLeaveTimer, kAgainMs, nullptr);
@@ -285,7 +306,9 @@ void Popover::PaintItem(size_t index) {
   const RECT rect = ItemRect(index);
   const auto radius = static_cast<float>(S(metrics::kButtonRadius));
   const bool lit = hover_.part != Part::kAll && hover_.part != Part::kNone && hover_.index == index;
-  if (lit) painter_.FillRound(rect, radius, theme_.hover);
+  if (const float shown = fades_.Of((uint64_t{1} << 32) + index + 1); shown > 0) {
+    painter_.FillRound(rect, radius, Faded(theme_.hover, shown));
+  }
   const int size = S(metrics::kIcon);
   const int left = static_cast<int>(rect.left) + S(metrics::kRowLead);
   const int middle = static_cast<int>(rect.top + rect.bottom) / 2;
@@ -344,8 +367,9 @@ void Popover::Paint() {
       for (size_t i = 0; i < ItemCount(); ++i) PaintItem(i);
       RECT all = AllRect();
       const bool lit = hover_.part == Part::kAll;
-      if (lit) {
-        painter_.FillRound(all, static_cast<float>(S(metrics::kButtonRadius)), theme_.hover);
+      if (const float shown = fades_.Of(uint64_t{2} << 32 | 1); shown > 0) {
+        painter_.FillRound(all, static_cast<float>(S(metrics::kButtonRadius)),
+                           Faded(theme_.hover, shown));
       }
       painter_.Text(page_.all, all, TextStyle::kBody, lit ? theme_.text : theme_.text_muted,
                     TextAlign::kCenter);

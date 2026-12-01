@@ -39,6 +39,7 @@ class Tip {
   Theme theme_;
   UINT dpi_ = 96;
   bool visible_ = false;
+  int alpha_ = 255;
 };
 
 }  // namespace sill

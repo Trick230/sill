@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "ui/accessible.h"
+#include "ui/hover_fades.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -38,6 +39,7 @@ class Popover {
   struct Place {
     POINT corner{};         // of the screen: the bottom left, or the bottom right
     bool at_right = false;  // the corner is the right one
+    bool below = false;     // and the upper one: the card hangs from it
     int room = 0;           // for its height, in pixels
     UINT dpi = 96;
   };
@@ -101,7 +103,10 @@ class Popover {
   bool visible_ = false;
   bool brief_ = false;
   bool pointer_inside_ = false;
+  bool motion_ = false;
   int alpha_ = 255;
+  HoverFades fades_;
+  LONGLONG tick_ = 0;  // of the last step of the fades
   uint64_t hidden_at_ = 0;
   uint64_t side_at_ = 0;  // of the last click on a button of an item
   std::unique_ptr<Accessible> accessible_;

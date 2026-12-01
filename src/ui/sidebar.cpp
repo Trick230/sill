@@ -37,6 +37,14 @@ constexpr int kTileWidth = 38;  // at least
 constexpr int kTileHeight = 34;
 constexpr int kTileGap = 4;
 constexpr size_t kTileRows = 3;
+// Of the bar over the page.
+constexpr int kBarTabs = 34;        // high
+constexpr int kBarTile = 28;        // high
+constexpr int kBarTileWidth = 170;  // at most
+constexpr int kBarTabWidth = 216;   // at most, with the gap
+constexpr int kBarTabLeast = 44;
+constexpr int kBarTabText = 92;   // narrower ones show no cross
+constexpr int kBarAddress = 620;  // at most
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
@@ -54,12 +62,93 @@ std::wstring RowTitle(const Tab& tab) {
 
 void Sidebar::SetLayout(int height, UINT dpi) {
   height_ = height;
+  if (dpi != dpi_) text_widths_.clear();
   dpi_ = dpi;
+  ArrangeTiles();
   scroll_ = std::clamp(scroll_, 0, MaxScroll());
 }
 
-float Sidebar::ShownTop(float content_y) const {
-  return static_cast<float>(ListRect().top) + content_y - shown_scroll_.value();
+RECT Sidebar::Bounds() const {
+  if (!is_bar()) return {left_, 0, left_ + width(), height_};
+  const int tabs = Scale(metrics::kCaptionHeight + kBarTabs, dpi_);
+  const int marks = bar_tiles_.empty() ? 0 : Scale(kBarTile + 4, dpi_);
+  return {0, 0, bar_, tabs + marks + Scale(6, dpi_)};
+}
+
+int Sidebar::LeastWidth() const {
+  if (!is_bar()) return 0;
+  const int used = static_cast<int>(NavigationRect(2).right) + bar_ -
+                   static_cast<int>(NewTabRect().left) + StripHeight();
+  // Not more than half a common screen, however many spaces there are.
+  return std::min(used + Scale(160 + 2 * metrics::kGap, dpi_) + Scale(20, dpi_), Scale(860, dpi_));
+}
+
+// Side by side, as wide as their names. The folders keep their places when there is no room.
+void Sidebar::ArrangeTiles() {
+  bar_tiles_.clear();
+  bar_loose_ = 0;
+  if (!is_bar() || !show_bookmarks_ || !measure_) return;
+  const Bookmarks& marks = Marks();
+  const int top = Scale(metrics::kCaptionHeight + kBarTabs + 4, dpi_);
+  const int first = Scale(metrics::kMargin - 2, dpi_);
+  const int gap = Scale(kTileGap, dpi_);
+  int room = bar_ - 2 * first;
+  const auto wide = [&](const std::wstring& text) {
+    const int lead = Scale(metrics::kRowLead, dpi_);
+    const auto [known, fresh] = text_widths_.try_emplace(text, 0);
+    if (fresh) known->second = measure_(text);
+    return std::min(2 * lead + Scale(metrics::kIcon + metrics::kGap + 2, dpi_) + known->second,
+                    Scale(kBarTileWidth, dpi_));
+  };
+  std::vector<int> folders;
+  for (const std::wstring& folder : marks.folders()) {
+    const int width = wide(folder);
+    if (width + gap > room) break;
+    room -= width + gap;
+    folders.push_back(width);
+  }
+  int left = first;
+  const auto put = [&](int width) {
+    bar_tiles_.push_back({left, top, left + width, top + Scale(kBarTile, dpi_)});
+    left += width + gap;
+  };
+  for (const size_t index : marks.loose()) {
+    const Visit& mark = marks.items()[index];
+    const int width = wide(mark.title.empty() ? DisplayHost(mark.url) : mark.title);
+    if (width + gap > room) break;
+    room -= width + gap;
+    put(width);
+    ++bar_loose_;
+  }
+  for (const int width : folders) put(width);
+}
+
+float Sidebar::ShownStart(float content) const {
+  const RECT list = ListRect();
+  return static_cast<float>(is_bar() ? list.left : list.top) + content - shown_scroll_.value();
+}
+
+RECT Sidebar::ShownRow(float start) const {
+  RECT row = RowRect(0);
+  const int at = static_cast<int>(std::lround(start));
+  if (is_bar()) {
+    const int wide = static_cast<int>(std::lround(pitch_.value())) - Scale(kTileGap, dpi_);
+    return {at, row.top, at + std::max(wide, 1), row.bottom};
+  }
+  OffsetRect(&row, 0, at - static_cast<int>(row.top));
+  return row;
+}
+
+bool Sidebar::IsInList(float start) const {
+  const RECT list = ListRect();
+  const RECT row = ShownRow(start);
+  return is_bar() ? row.right > list.left && row.left < list.right
+                  : row.bottom > list.top && row.top < list.bottom;
+}
+
+int Sidebar::ListLength() const {
+  const RECT list = ListRect();
+  return static_cast<int>(is_bar() ? list.right - list.left : list.bottom - list.top);
 }
 
 void Sidebar::SetLoading(TabId id, bool loading) {
@@ -103,10 +192,12 @@ void Sidebar::Sync(bool motion) {
 
   const float selected = static_cast<float>(model_.active_index()) * pitch;
   if (first || !motion) {
+    pitch_.Snap(pitch);
     new_tab_.Snap(y);
     selection_.Snap(selected);
     shown_scroll_.Snap(static_cast<float>(scroll_));
   } else {
+    pitch_.GoTo(pitch);
     new_tab_.GoTo(y);
     if (drag_ == kNoTab) selection_.GoTo(selected);
     shown_scroll_.GoTo(static_cast<float>(scroll_));
@@ -116,6 +207,8 @@ void Sidebar::Sync(bool motion) {
     hovers_[i].GoTo(on);
     if (!motion) hovers_[i].Snap(on);
   }
+  const bool tile = hover_.kind == Kind::kTile || hover_.kind == Kind::kSpace;
+  tiles_lit_.Aim(tile ? Key(hover_.kind, hover_.tile) : 0, motion);
 }
 
 bool Sidebar::Step(float seconds) {
@@ -135,14 +228,16 @@ bool Sidebar::Step(float seconds) {
   std::erase_if(leaving_, [](const Row& row) { return !row.presence.moving(); });
   turn_ = std::fmod(turn_ + seconds * kTurnsPerSecond * 6.2831853f, 6.2831853f);
   new_tab_.Step(seconds, kSettle);
+  pitch_.Step(seconds, kSettle);
   selection_.Step(seconds, kGlide);
   shown_scroll_.Step(seconds, kGlide);
   for (Fade& hover : hovers_) {
     hover.Step(seconds);
     moving |= hover.moving();
   }
+  moving |= tiles_lit_.Step(seconds);
   return moving || !leaving_.empty() || new_tab_.moving() || selection_.moving() ||
-         shown_scroll_.moving();
+         shown_scroll_.moving() || pitch_.moving();
 }
 bool Sidebar::ActiveIsBlank() const {
   const Tab* tab = model_.Find(model_.active_id());
@@ -152,7 +247,7 @@ bool Sidebar::ActiveIsBlank() const {
 RECT Sidebar::CaptionButtonRect(int from_right) const {
   const int w = Scale(metrics::kCaptionButtonWidth, dpi_);
   const int h = Scale(metrics::kNavButton, dpi_);
-  const int right = left_ + width() - Scale(metrics::kMargin - 3, dpi_) - from_right * w;
+  const int right = Right() - Scale(metrics::kMargin - 3, dpi_) - from_right * w;
   const int top = (Scale(metrics::kCaptionHeight, dpi_) - h) / 2;
   return {right - w, top, right, top + h};
 }
@@ -166,6 +261,19 @@ RECT Sidebar::NavigationRect(int from_left) const {
 }
 
 RECT Sidebar::AddressRect() const {
+  if (is_bar()) {
+    const int height = Scale(metrics::kAddressHeight, dpi_);
+    const int above = (Scale(metrics::kCaptionHeight, dpi_) - height) / 2;
+    const int from = static_cast<int>(NavigationRect(2).right) + Scale(metrics::kGap, dpi_);
+    const int to = static_cast<int>(NewTabRect().left) - Scale(metrics::kGap, dpi_) - StripHeight();
+    // In the middle of the window, while it fits there.
+    const int half = std::min({Scale(kBarAddress, dpi_) / 2, bar_ / 2 - from, to - bar_ / 2});
+    if (half >= Scale(120, dpi_)) {
+      return {bar_ / 2 - half, above, bar_ / 2 + half, above + height};
+    }
+    const int wide = std::min(std::max(to - from, 0), Scale(kBarAddress, dpi_));
+    return {from, above, from + wide, above + height};
+  }
   const int top = Scale(metrics::kCaptionHeight, dpi_);
   const int margin = Scale(metrics::kMargin, dpi_);
   return {left_ + margin, top, left_ + width() - margin,
@@ -184,13 +292,31 @@ bool Sidebar::HasStar() const {
 
 RECT Sidebar::FooterRect(int from_left) const {
   const int size = Scale(metrics::kNavButton, dpi_);
+  if (is_bar()) {
+    const RECT profile = ProfileRect();
+    const int right = static_cast<int>(profile.left) -
+                      (4 - from_left) * (size + Scale(metrics::kRowGap, dpi_)) -
+                      Scale(metrics::kRowGap, dpi_);
+    return {right - size, profile.top, right, profile.bottom};
+  }
   const int left = left_ + Scale(metrics::kMargin - 2, dpi_) +
                    from_left * (size + Scale(metrics::kRowGap, dpi_));
   const int top = height_ - Scale(metrics::kMargin, dpi_) - size;
   return {left, top, left + size, top + size};
 }
 
+// One of the bar: in the column it is the last row.
+RECT Sidebar::NewTabRect() const {
+  if (!is_bar()) return RowRect(model_.tabs().size());
+  return FooterRect(-1);
+}
+
 RECT Sidebar::ProfileRect() const {
+  if (is_bar()) {
+    const int right = static_cast<int>(CaptionButtonRect(2).left) - Scale(metrics::kGap, dpi_);
+    const RECT button = NavigationRect(0);
+    return {right - (button.right - button.left), button.top, right, button.bottom};
+  }
   const RECT button = FooterRect(0);
   const int size = static_cast<int>(button.right - button.left);
   const int right = left_ + width() - Scale(metrics::kMargin - 2, dpi_);
@@ -198,12 +324,19 @@ RECT Sidebar::ProfileRect() const {
 }
 
 int Sidebar::SpaceColumns() const {
+  if (is_bar()) return std::max(1, static_cast<int>(spaces_.tiles.size()));
   const int room = width() - 2 * Scale(metrics::kMargin - 2, dpi_);
   return std::max(1, room / Scale(metrics::kNavButton + metrics::kRowGap, dpi_));
 }
 
+// How much of the column the spaces take, or how wide they are in a bar.
 int Sidebar::StripHeight() const {
   if (spaces_.tiles.empty()) return 0;
+  if (is_bar()) {
+    return static_cast<int>(spaces_.tiles.size()) *
+               Scale(metrics::kNavButton + metrics::kRowGap, dpi_) +
+           Scale(metrics::kGap, dpi_);
+  }
   const int columns = SpaceColumns();
   const int rows = (static_cast<int>(spaces_.tiles.size()) + columns - 1) / columns;
   return rows * Scale(metrics::kNavButton + metrics::kRowGap, dpi_) + Scale(metrics::kGap, dpi_);
@@ -213,6 +346,12 @@ RECT Sidebar::SpaceRect(size_t index) const {
   const int columns = SpaceColumns();
   const int pitch = Scale(metrics::kNavButton + metrics::kRowGap, dpi_);
   const int size = Scale(metrics::kNavButton, dpi_);
+  if (is_bar()) {
+    const RECT button = NewTabRect();
+    const int start = static_cast<int>(button.left) - StripHeight();
+    const int from = start + static_cast<int>(index) * pitch;
+    return {from, button.top, from + size, button.bottom};
+  }
   const int top = static_cast<int>(FooterRect(0).top) - StripHeight() +
                   static_cast<int>(index) / columns * pitch;
   const int left =
@@ -228,8 +367,8 @@ void Sidebar::PaintSpaces(Painter& painter, const Theme& theme) const {
     const bool lit = hover_.kind == Kind::kSpace && hover_.tile == i;
     if (tile.active) {
       painter.FillRound(rect, radius, theme.selected);
-    } else if (lit) {
-      painter.FillRound(rect, radius, theme.hover);
+    } else if (const float light = TileLit(Kind::kSpace, i); light > 0) {
+      painter.FillRound(rect, radius, Faded(theme.hover, light));
     }
     const Color plain = tile.active || lit ? theme.text : theme.text_muted;
     painter.Text(tile.glyph, rect, TextStyle::kIcon,
@@ -253,6 +392,7 @@ const Bookmarks& Sidebar::Marks() const {
 }
 
 size_t Sidebar::LooseTiles() const {
+  if (is_bar()) return std::min(bar_loose_, Marks().loose().size());
   return TileCount() - std::min(Marks().folders().size(), TileCount());
 }
 
@@ -265,6 +405,12 @@ const std::wstring* Sidebar::TileFolder(size_t tile) const {
   return tile >= loose && tile < TileCount() ? &Marks().folders()[tile - loose] : nullptr;
 }
 
+std::wstring Sidebar::TileText(size_t tile) const {
+  if (const std::wstring* folder = TileFolder(tile)) return *folder;
+  const Visit& mark = Marks().items()[TileBookmark(tile)];
+  return mark.title.empty() ? DisplayHost(mark.url) : mark.title;
+}
+
 int Sidebar::TileColumns() const {
   const RECT row = AddressRect();
   const int gap = Scale(kTileGap, dpi_);
@@ -274,6 +420,10 @@ int Sidebar::TileColumns() const {
 
 size_t Sidebar::TileCount() const {
   if (!show_bookmarks_) return 0;
+  if (is_bar()) {
+    const size_t folders = std::min(bar_tiles_.size() - bar_loose_, Marks().folders().size());
+    return LooseTiles() + folders;
+  }
   // The folders keep their places when there are more bookmarks than room.
   const size_t room = static_cast<size_t>(TileColumns()) * kTileRows;
   const size_t folders = std::min(Marks().folders().size(), room);
@@ -289,6 +439,7 @@ int Sidebar::GridHeight() const {
 }
 
 RECT Sidebar::TileRect(size_t index) const {
+  if (is_bar()) return bar_tiles_[index];
   const RECT row = AddressRect();
   const int columns = TileColumns();
   const int gap = Scale(kTileGap, dpi_);
@@ -317,21 +468,36 @@ size_t Sidebar::NearestTile(POINT point) const {
 }
 
 RECT Sidebar::ListRect() const {
+  if (is_bar()) {
+    const int side = Scale(metrics::kMargin - 2, dpi_);
+    const int from = Scale(metrics::kCaptionHeight, dpi_);
+    return {side, from, std::max(side, bar_ - side), from + Scale(kBarTabs, dpi_)};
+  }
   const RECT above = AddressRect();
   const LONG top = above.bottom + Scale(metrics::kGap, dpi_) + GridHeight();
   return {above.left, top, above.right,
           std::max(top, FooterRect(0).top - Scale(metrics::kGap, dpi_) - StripHeight())};
 }
 
-int Sidebar::RowPitch() const { return Scale(metrics::kRowHeight + metrics::kRowGap, dpi_); }
+int Sidebar::RowPitch() const {
+  if (!is_bar()) return Scale(metrics::kRowHeight + metrics::kRowGap, dpi_);
+  // All as wide, less the more there are.
+  const int count = std::max(1, static_cast<int>(model_.tabs().size()));
+  return std::clamp(ListLength() / count, Scale(kBarTabLeast, dpi_), Scale(kBarTabWidth, dpi_));
+}
 
 int Sidebar::MaxScroll() const {
-  const RECT list = ListRect();
-  const int content = (static_cast<int>(model_.tabs().size()) + 1) * RowPitch();
-  return std::max(0, content - static_cast<int>(list.bottom - list.top));
+  // In the column the button for a new tab is one more.
+  const int rows = static_cast<int>(model_.tabs().size()) + (is_bar() ? 0 : 1);
+  return std::max(0, rows * RowPitch() - ListLength());
 }
+
 RECT Sidebar::RowRect(size_t index) const {
   const RECT list = ListRect();
+  if (is_bar()) {
+    const int left = static_cast<int>(list.left) + static_cast<int>(index) * RowPitch() - scroll_;
+    return {left, list.top, left + RowPitch() - Scale(kTileGap, dpi_), list.bottom};
+  }
   const int top = static_cast<int>(list.top) + static_cast<int>(index) * RowPitch() - scroll_;
   return {list.left, top, list.right, top + Scale(metrics::kRowHeight, dpi_)};
 }
@@ -349,7 +515,11 @@ RECT Sidebar::RowCloseRect(const RECT& row) const {
 }
 
 SidebarHit Sidebar::HitTest(POINT point) const {
-  if (point.x < left_ || point.x >= left_ + width() || point.y < 0) return {};
+  const RECT bounds = Bounds();
+  if (point.x < bounds.left || point.x >= bounds.right || point.y < 0 ||
+      (is_bar() && point.y >= bounds.bottom)) {
+    return {};
+  }
   if (Contains(CaptionButtonRect(0), point)) return {Kind::kClose, kNoTab};
   if (Contains(CaptionButtonRect(1), point)) return {Kind::kMaximize, kNoTab};
   if (Contains(CaptionButtonRect(2), point)) return {Kind::kMinimize, kNoTab};
@@ -357,7 +527,8 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (navigation.back && Contains(NavigationRect(0), point)) return {Kind::kBack, kNoTab};
   if (navigation.forward && Contains(NavigationRect(1), point)) return {Kind::kForward, kNoTab};
   if (navigation.reload && Contains(NavigationRect(2), point)) return {Kind::kReload, kNoTab};
-  if (point.y < Scale(metrics::kCaptionHeight, dpi_)) return {Kind::kCaption, kNoTab};
+  if (!is_bar() && point.y < Scale(metrics::kCaptionHeight, dpi_)) return {Kind::kCaption, kNoTab};
+  if (is_bar() && Contains(NewTabRect(), point)) return {Kind::kNewTab, kNoTab};
   if (HasStar() && Contains(StarRect(), point)) return {Kind::kStar, kNoTab};
   if (Contains(AddressRect(), point)) {
     return {ActiveIsBlank() ? Kind::kCaption : Kind::kAddress, kNoTab};
@@ -374,14 +545,19 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (Contains(FooterRect(2), point)) return {Kind::kBookmarks, kNoTab};
   if (Contains(FooterRect(3), point)) return {Kind::kExtensions, kNoTab};
   if (Contains(FooterRect(4), point)) return {Kind::kSettings, kNoTab};
+  // The window is moved by what is empty in a bar.
+  const SidebarHit empty = is_bar() ? SidebarHit{Kind::kCaption, kNoTab} : SidebarHit{};
   const RECT list = ListRect();
-  if (!Contains(list, point)) return {};
-  const auto index = static_cast<size_t>((point.y - list.top + scroll_) / RowPitch());
-  if (index > model_.tabs().size()) return {};
+  if (!Contains(list, point)) return empty;
+  const int from = static_cast<int>(is_bar() ? list.left : list.top);
+  const auto index = static_cast<size_t>((Along(point) - from + scroll_) / RowPitch());
+  if (index > model_.tabs().size() || (is_bar() && index == model_.tabs().size())) return empty;
   const RECT row = RowRect(index);
-  if (!Contains(row, point)) return {};
+  if (!Contains(row, point)) return empty;
   if (index == model_.tabs().size()) return {Kind::kNewTab, kNoTab};
   const Tab& tab = model_.tabs()[index];
+  // No room for buttons: the whole of it is the tab.
+  if (is_bar() && row.right - row.left < Scale(kBarTabText, dpi_)) return {Kind::kTab, tab.id};
   if ((tab.sounding || tab.muted) && Contains(RowSoundRect(row), point)) {
     return {Kind::kTabSound, tab.id};
   }
@@ -435,9 +611,11 @@ std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
   const auto& tabs = model_.tabs();
   for (size_t i = 0; i <= tabs.size(); ++i) {
     const RECT row = RowRect(i);
-    const bool hidden = row.bottom <= list.top || row.top >= list.bottom;
+    const bool hidden = is_bar() ? row.right <= list.left || row.left >= list.right
+                                 : row.bottom <= list.top || row.top >= list.bottom;
     if (i == tabs.size()) {
-      add(Kind::kNewTab, 0, Role::kButton, L"New tab", row, L"Ctrl+T")->offscreen = hidden;
+      add(Kind::kNewTab, 0, Role::kButton, L"New tab", NewTabRect(), L"Ctrl+T")->offscreen =
+          hidden && !is_bar();
       break;
     }
     const Tab& tab = tabs[i];
@@ -486,37 +664,47 @@ bool Sidebar::SetHover(SidebarHit hit) {
 
 bool Sidebar::Scroll(int wheel_delta) {
   const int before = scroll_;
-  scroll_ = std::clamp(scroll_ - MulDiv(wheel_delta, 3 * RowPitch(), WHEEL_DELTA), 0, MaxScroll());
+  const int step = is_bar() ? RowPitch() : 3 * RowPitch();
+  scroll_ = std::clamp(scroll_ - MulDiv(wheel_delta, step, WHEEL_DELTA), 0, MaxScroll());
   return scroll_ != before;
 }
 
 void Sidebar::RevealActive() {
   const RECT list = ListRect();
   const RECT row = RowRect(model_.active_index());
-  if (row.top < list.top) scroll_ -= static_cast<int>(list.top - row.top);
-  if (row.bottom > list.bottom) scroll_ += static_cast<int>(row.bottom - list.bottom);
+  const LONG before = is_bar() ? list.left - row.left : list.top - row.top;
+  const LONG after = is_bar() ? row.right - list.right : row.bottom - list.bottom;
+  if (before > 0) scroll_ -= static_cast<int>(before);
+  if (after > 0) scroll_ += static_cast<int>(after);
   scroll_ = std::clamp(scroll_, 0, MaxScroll());
 }
 
-int Sidebar::RowTop(TabId id) const {
+int Sidebar::RowStart(TabId id) const {
   const auto it = std::ranges::find(model_.tabs(), id, &Tab::id);
-  return static_cast<int>(RowRect(static_cast<size_t>(it - model_.tabs().begin())).top);
+  const RECT row = RowRect(static_cast<size_t>(it - model_.tabs().begin()));
+  return static_cast<int>(is_bar() ? row.left : row.top);
 }
 
-void Sidebar::SetDrag(TabId id, int row_top) {
+void Sidebar::SetDrag(TabId id, int start) {
   drag_ = id;
   if (id == kNoTab) return;
   const RECT list = ListRect();
-  const int lowest = static_cast<int>(list.bottom) - Scale(metrics::kRowHeight, dpi_);
-  drag_top_ =
-      std::clamp(row_top, static_cast<int>(list.top), std::max(static_cast<int>(list.top), lowest));
+  const int first = static_cast<int>(is_bar() ? list.left : list.top);
+  // As far as the list goes, and in a bar as far as there are tabs.
+  const int tabs = static_cast<int>(model_.tabs().size()) * RowPitch();
+  const int length = is_bar() ? std::min(ListLength(), tabs) : ListLength();
+  const int row = is_bar() ? RowPitch() : Scale(metrics::kRowHeight, dpi_);
+  drag_start_ = std::clamp(start, first, std::max(first, first + length - row));
   // The row and the selection are under the pointer, and settle from there when it lets go.
-  const auto y = static_cast<float>(drag_top_ - static_cast<int>(list.top)) + shown_scroll_.value();
-  rows_[id].y.Snap(y);
-  selection_.Snap(y);
+  const auto at = static_cast<float>(drag_start_ - first) + shown_scroll_.value();
+  rows_[id].y.Snap(at);
+  selection_.Snap(at);
 }
+
 size_t Sidebar::DropIndex() const {
-  const int middle = drag_top_ + RowPitch() / 2 - static_cast<int>(ListRect().top) + scroll_;
+  const RECT list = ListRect();
+  const int first = static_cast<int>(is_bar() ? list.left : list.top);
+  const int middle = drag_start_ + RowPitch() / 2 - first + scroll_;
   const auto last = static_cast<int>(model_.tabs().size()) - 1;
   return static_cast<size_t>(std::clamp(middle / RowPitch(), 0, std::max(0, last)));
 }
@@ -545,15 +733,9 @@ void Sidebar::PaintCaption(Painter& painter, const Theme& theme, bool maximized)
 }
 
 void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
-  if (hover_.kind == Kind::kTile && hover_.tile < TileCount() && !editing_) {
+  if (!is_bar() && hover_.kind == Kind::kTile && hover_.tile < TileCount() && !editing_) {
     // The name of the bookmark or folder under the pointer, which shows only its icon.
-    std::wstring text;
-    if (const std::wstring* folder = TileFolder(hover_.tile)) {
-      text = *folder;
-    } else {
-      const Visit& mark = Marks().items()[TileBookmark(hover_.tile)];
-      text = mark.title.empty() ? DisplayHost(mark.url) : mark.title;
-    }
+    const std::wstring text = TileText(hover_.tile);
     const RECT row = AddressRect();
     if (!ActiveIsBlank()) painter.FillRound(row, Radius(), theme.surface);
     RECT name = row;
@@ -589,14 +771,30 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
   const size_t count = LooseTiles();
   const Tab* active = model_.Find(model_.active_id());
   const bool dragging = tile_from_ != tile_to_ && tile_from_ < count && tile_to_ < count;
+  // In a bar the name stands beside the icon, and nothing is behind them.
+  const auto icon_in = [this](const RECT& rect) {
+    const int size = Scale(metrics::kIcon, dpi_);
+    const int left = is_bar() ? static_cast<int>(rect.left) + Scale(metrics::kRowLead, dpi_)
+                              : static_cast<int>(rect.left + rect.right - size) / 2;
+    const int top = static_cast<int>(rect.top + rect.bottom - size) / 2;
+    return RECT{left, top, left + size, top + size};
+  };
+  const auto name_in = [&](const RECT& rect, const std::wstring& text, float hover) {
+    if (!is_bar()) return;
+    const RECT icon = icon_in(rect);
+    painter.Text(text,
+                 {icon.right + Scale(metrics::kGap, dpi_), rect.top,
+                  rect.right - Scale(metrics::kRowLead - 4, dpi_), rect.bottom},
+                 TextStyle::kBody, hover > 0 ? theme.text : theme.text_muted, TextAlign::kLeft);
+  };
   for (size_t i = count; i < TileCount(); ++i) {
     const RECT rect = TileRect(i);
-    painter.FillRound(rect, Radius(), theme.surface);
-    const float hover =
-        hover_.kind == Kind::kTile && hover_.tile == i && !dragging ? HoverOf(Kind::kTile) : 0.0f;
+    if (!is_bar()) painter.FillRound(rect, Radius(), theme.surface);
+    const float hover = dragging ? 0.0f : TileLit(Kind::kTile, i);
     if (hover > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
-    painter.Text(kGlyphFolder, rect, TextStyle::kIcon, hover > 0 ? theme.text : theme.text_muted,
-                 TextAlign::kCenter);
+    painter.Text(kGlyphFolder, is_bar() ? icon_in(rect) : rect, TextStyle::kIcon,
+                 hover > 0 ? theme.text : theme.text_muted, TextAlign::kCenter);
+    name_in(rect, TileText(i), hover);
   }
   for (size_t i = 0; i < count; ++i) {
     // Which bookmark stands here, once the dragged one is let go.
@@ -611,14 +809,13 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
     const std::wstring& url = Marks().items()[TileBookmark(which)].url;
     const RECT rect = TileRect(i);
     const bool open = active && active->url == url;
-    painter.FillRound(rect, Radius(), open ? theme.selected : theme.surface);
-    if (hover_.kind == Kind::kTile && hover_.tile == i && !dragging && !open) {
-      painter.FillRound(rect, Radius(), Faded(theme.hover, HoverOf(Kind::kTile)));
+    if (open || !is_bar()) {
+      painter.FillRound(rect, Radius(), open ? theme.selected : theme.surface);
     }
-    const int size = Scale(metrics::kIcon, dpi_);
-    const int left = static_cast<int>(rect.left + rect.right - size) / 2;
-    const int top = static_cast<int>(rect.top + rect.bottom - size) / 2;
-    PaintIcon(painter, theme, url, {left, top, left + size, top + size}, 1);
+    const float lit = dragging ? 0.0f : TileLit(Kind::kTile, i);
+    if (lit > 0 && !open) painter.FillRound(rect, Radius(), Faded(theme.hover, lit));
+    PaintIcon(painter, theme, url, icon_in(rect), 1);
+    name_in(rect, TileText(which), open ? 1.0f : lit);
   }
 }
 
@@ -639,10 +836,11 @@ void Sidebar::PaintIcon(Painter& painter, const Theme& theme, const std::wstring
 
 void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
                        const RowLook& look) const {
-  RECT row = RowRect(0);
-  // A row comes in from the left as it appears.
-  OffsetRect(&row, -static_cast<int>(static_cast<float>(Scale(8, dpi_)) * (1 - look.presence)),
-             static_cast<int>(std::lround(look.top)) - static_cast<int>(row.top));
+  RECT row = ShownRow(look.start);
+  // A row comes in from the left as it appears, and from below in a bar.
+  const int away = static_cast<int>(static_cast<float>(Scale(8, dpi_)) * (1 - look.presence));
+  OffsetRect(&row, is_bar() ? 0 : -away, is_bar() ? away : 0);
+  const bool narrow = is_bar() && row.right - row.left < Scale(kBarTabText, dpi_);
   if (look.hover > 0 && !look.active) {
     painter.FillRound(row, Radius(), Faded(theme.hover, look.hover * look.presence));
   }
@@ -663,13 +861,15 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
   }
   const RECT close = RowCloseRect(row);
   const bool hovered = hover_.tab == tab.id && drag_ == kNoTab;
-  const bool closes = (hovered || close_always_) && !tab.pinned;
-  const bool sounds = tab.sounding || tab.muted;
+  // In a bar the tab in front always has its cross.
+  const bool closes = (hovered || (is_bar() && look.active)) && !tab.pinned && !narrow;
+  const bool sounds = (tab.sounding || tab.muted) && !narrow;
   const RECT sound = RowSoundRect(row);
   const RECT text{left, row.top,
-                  sounds                 ? sound.left
-                  : closes || tab.pinned ? close.left
-                                         : row.right - Scale(metrics::kRowLead, dpi_),
+                  sounds ? sound.left
+                  : closes || (tab.pinned && !narrow)
+                      ? close.left
+                      : row.right - Scale(narrow ? 4 : metrics::kRowLead, dpi_),
                   row.bottom};
   if (tab.group > 0) {
     const int bar = Scale(3, dpi_);
@@ -685,7 +885,7 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
                  Faded(on_sound ? theme.text : theme.text_muted, look.presence),
                  TextAlign::kCenter);
   }
-  if (tab.pinned) {
+  if (tab.pinned && !narrow) {
     painter.Text(kGlyphPin, close, TextStyle::kIcon, Faded(theme.text_faint, look.presence),
                  TextAlign::kCenter);
   }
@@ -694,7 +894,8 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
   if (closes) {
     const Color glyph = hovered && hover_.kind == Kind::kTabClose ? theme.text : theme.text_muted;
     painter.Text(kGlyphClose, close, TextStyle::kIcon,
-                 Faded(glyph, close_always_ ? look.presence : look.hover), TextAlign::kCenter);
+                 Faded(glyph, is_bar() && look.active ? look.presence : look.hover),
+                 TextAlign::kCenter);
   }
 }
 
@@ -716,9 +917,7 @@ void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
 }
 
 void Sidebar::PaintNewTab(Painter& painter, const Theme& theme) const {
-  RECT row = RowRect(0);
-  OffsetRect(&row, 0,
-             static_cast<int>(std::lround(ShownTop(new_tab_.value()))) - static_cast<int>(row.top));
+  const RECT row = ShownRow(ShownStart(new_tab_.value()));
   const float hover = HoverOf(Kind::kNewTab);
   if (hover > 0) painter.FillRound(row, Radius(), Faded(theme.hover, hover));
   const Color color = hover_.kind == Kind::kNewTab ? theme.text_muted : theme.text_faint;
@@ -733,28 +932,20 @@ void Sidebar::PaintNewTab(Painter& painter, const Theme& theme) const {
 
 void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const {
   const RECT list = ListRect();
-  const float row_height = static_cast<float>(Scale(metrics::kRowHeight, dpi_));
-  const auto visible = [&](float top) {
-    return top + row_height > static_cast<float>(list.top) && top < static_cast<float>(list.bottom);
-  };
   painter.PushClip(list);
-  RECT selection = RowRect(0);
-  OffsetRect(&selection, 0,
-             static_cast<int>(std::lround(ShownTop(selection_.value()))) -
-                 static_cast<int>(selection.top));
-  painter.FillRound(selection, Radius(), theme.selected);
+  painter.FillRound(ShownRow(ShownStart(selection_.value())), Radius(), theme.selected);
 
-  if (visible(ShownTop(new_tab_.value()))) PaintNewTab(painter, theme);
+  if (!is_bar() && IsInList(ShownStart(new_tab_.value()))) PaintNewTab(painter, theme);
   for (const Row& row : leaving_) {
-    const float top = ShownTop(row.y.value());
-    if (visible(top)) {
-      PaintRow(painter, theme, row.tab, {.top = top, .presence = row.presence.value()});
+    const float start = ShownStart(row.y.value());
+    if (IsInList(start)) {
+      PaintRow(painter, theme, row.tab, {.start = start, .presence = row.presence.value()});
     }
   }
   const Row* dragged = nullptr;
   const TabId active = model_.active_id();
   const auto look = [&](const Row& row) {
-    return RowLook{.top = ShownTop(row.y.value()),
+    return RowLook{.start = ShownStart(row.y.value()),
                    .presence = row.presence.value(),
                    .hover = row.hover.value(),
                    .active = row.tab.id == active,
@@ -763,7 +954,7 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   for (const auto& [id, row] : rows_) {
     if (id == drag_) {
       dragged = &row;
-    } else if (visible(ShownTop(row.y.value()))) {
+    } else if (IsInList(ShownStart(row.y.value()))) {
       PaintRow(painter, theme, row.tab, look(row));
     }
   }
@@ -774,7 +965,13 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   PaintTiles(painter, theme);
   PaintFooter(painter, theme);
   PaintSpaces(painter, theme);
+  if (is_bar()) PaintButton(painter, theme, Kind::kNewTab, kGlyphAdd, NewTabRect(), true);
   if (!divider_) return;
+  if (is_bar()) {
+    const RECT bounds = Bounds();
+    painter.Fill({0, bounds.bottom - 1, bounds.right, bounds.bottom}, theme.divider);
+    return;
+  }
   const int edge = at_right_ ? left_ : left_ + width() - 1;
   painter.Fill({edge, 0, edge + 1, height_}, theme.divider);
 }

@@ -31,8 +31,9 @@ constexpr Color Faded(Color color, float strength) {
 
 struct Theme {
   bool dark = false;
-  Color tint;     // over the acrylic backdrop
-  Color surface;  // address
+  Color tint;              // over the acrylic backdrop, or over the wallpaper
+  bool wallpaper = false;  // Windows draws no acrylic: the wallpaper stands behind the glass
+  Color surface;           // address
   Color hover;
   Color selected;
   Color divider;  // between the column and the page

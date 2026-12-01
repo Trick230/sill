@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include "core/page_problem.h"
+#include "ui/hover_fades.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -17,7 +18,8 @@ class ProblemView {
   void Set(const PageProblem* problem, bool can_leave);
   void SetLayout(const RECT& page, UINT dpi);
   void Paint(Painter& painter, const Theme& theme);
-  bool SetHover(POINT point);  // true when it changed
+  bool SetHover(POINT point, bool motion);  // true when it changed
+  bool Step(float seconds) { return fades_.Step(seconds); }
   Button HitTest(POINT point) const;
   bool leaves() const { return problem_.certificate && can_leave_; }
 
@@ -32,6 +34,7 @@ class ProblemView {
   RECT main_{};
   RECT second_{};
   Button hover_ = Button::kNone;
+  HoverFades fades_;
 };
 
 }  // namespace sill

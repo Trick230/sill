@@ -27,7 +27,7 @@ class ExtensionPopup {
 
   bool Create(HWND owner, HINSTANCE instance, Callbacks callbacks);
   // `corner` is of the screen: the bottom left, or the bottom right.
-  void Show(const std::wstring& url, POINT corner, bool at_right, int room, UINT dpi,
+  void Show(const std::wstring& url, POINT corner, bool at_right, bool below, int room, UINT dpi,
             const Theme& theme);
   void Hide();
   bool visible() const { return visible_; }
@@ -46,6 +46,7 @@ class ExtensionPopup {
   ComPtr<ICoreWebView2> view_;
   POINT corner_{};
   bool at_right_ = false;
+  bool below_ = false;
   int room_ = 0;
   UINT dpi_ = 96;
   bool visible_ = false;

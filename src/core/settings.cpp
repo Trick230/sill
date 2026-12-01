@@ -75,10 +75,10 @@ std::string EncodeSettings(const Settings& settings) {
   Put(out, "column_right", look.column_right ? "1" : "0");
   Put(out, "column_width", std::to_string(look.column_width));
   Put(out, "scale", std::to_string(look.scale));
+  Put(out, "tabs_top", look.tabs_top ? "1" : "0");
   Put(out, "glass", look.glass ? "1" : "0");
   Put(out, "motion", look.motion ? "1" : "0");
   Put(out, "bookmarks_over_tabs", look.bookmarks ? "1" : "0");
-  Put(out, "close_always", look.close_always ? "1" : "0");
   Put(out, "new_tab_last", settings.new_tab_last ? "1" : "0");
   Put(out, "save_passwords", settings.save_passwords ? "1" : "0");
   Put(out, "link_last", settings.link_last ? "1" : "0");
@@ -133,14 +133,14 @@ Settings DecodeSettings(std::string_view data) {
       ReadNumber(value, kColumn, settings.look.column_width);
     } else if (name == "scale") {
       ReadNumber(value, kScale, settings.look.scale);
+    } else if (name == "tabs_top") {
+      ReadSwitch(value, settings.look.tabs_top);
     } else if (name == "glass") {
       ReadSwitch(value, settings.look.glass);
     } else if (name == "motion") {
       ReadSwitch(value, settings.look.motion);
     } else if (name == "bookmarks_over_tabs") {
       ReadSwitch(value, settings.look.bookmarks);
-    } else if (name == "close_always") {
-      ReadSwitch(value, settings.look.close_always);
     } else if (name == "new_tab_last") {
       ReadSwitch(value, settings.new_tab_last);
     } else if (name == "save_passwords") {

@@ -20,6 +20,7 @@ void SuggestionList::Set(std::vector<Suggestion> items) {
   items_ = std::move(items);
   hover_ = kNone;
   selected_ = kNone;
+  fades_.Clear();
 }
 
 void SuggestionList::SetLayout(const RECT& field, int bottom, UINT dpi, bool in_column) {
@@ -63,10 +64,11 @@ size_t SuggestionList::RowAt(POINT point) const {
   return kNone;
 }
 
-bool SuggestionList::OnMouseMove(POINT point) {
+bool SuggestionList::OnMouseMove(POINT point, bool motion) {
   const size_t row = visible() ? RowAt(point) : kNone;
   if (row == hover_) return false;
   hover_ = row;
+  fades_.Aim(row == kNone ? 0 : row + 1, motion);
   return true;
 }
 
@@ -102,8 +104,8 @@ void SuggestionList::Paint(Painter& painter, const Theme& theme) const {
     const auto round = static_cast<float>(S(metrics::kButtonRadius));
     if (i == selected_) {
       painter.FillRound(row, round, theme.selected);
-    } else if (i == hover_) {
-      painter.FillRound(row, round, theme.hover);
+    } else if (const float lit = fades_.Of(i + 1); lit > 0) {
+      painter.FillRound(row, round, Faded(theme.hover, lit));
     }
     const int size = S(metrics::kIcon);
     const int left = static_cast<int>(row.left) + S(metrics::kRowLead - kInset);

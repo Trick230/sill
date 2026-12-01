@@ -10,6 +10,7 @@
 
 #include "core/url_input.h"
 #include "ui/back_buffer.h"
+#include "ui/motion_allowed.h"
 
 namespace sill {
 namespace {
@@ -29,8 +30,13 @@ constexpr int kPad = 14;
 constexpr int kClose = 26;
 
 constexpr UINT_PTR kLeaveTimer = 1;
+constexpr UINT_PTR kFadeTimer = 2;
+constexpr UINT_PTR kHoverTimer = 3;
 constexpr UINT kLeaveMs = 8'000;
 constexpr UINT kAgainMs = 2'000;
+constexpr UINT kFrameMs = 15;
+constexpr int kFadeStep = 40;  // of 255, for each frame
+constexpr uint64_t kCloseKey = 1;
 
 constexpr wchar_t kGlyphClose[] = L"\uE8BB";
 
@@ -60,14 +66,20 @@ uint32_t Notices::Show(Notice notice, UINT dpi, const Theme& theme) {
   if (notice.title.size() > kMaxText) notice.title.resize(kMaxText);
   if (notice.body.size() > kMaxText) notice.body.resize(kMaxText);
   while (cards_.size() >= kMost) End(cards_.front().hwnd, false);
-  const HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, kClass,
-                                    L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance_, this);
+  motion_ = MotionAllowed();
+  const HWND hwnd =
+      CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_LAYERED, kClass,
+                      L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, instance_, this);
   if (!hwnd) return 0;
+  const int alpha = motion_ ? 0 : 255;
+  SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(alpha), LWA_ALPHA);
+  if (motion_) SetTimer(hwnd, kFadeTimer, kFrameMs, nullptr);
   DwmSetWindowAttribute(hwnd, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
   DwmSetWindowAttribute(hwnd, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
   const uint32_t number = next_++;
   if (!notice.stays) SetTimer(hwnd, kLeaveTimer, kLeaveMs, nullptr);
-  cards_.push_back({.number = number, .hwnd = hwnd, .notice = std::move(notice)});
+  cards_.push_back(
+      {.number = number, .hwnd = hwnd, .notice = std::move(notice), .alpha = alpha, .fades = {}});
   Arrange();
   return number;
 }
@@ -112,6 +124,16 @@ RECT Notices::CloseRect() const {
   return {S(kWidth - 8 - kClose), S(8), S(kWidth - 8), S(8 + kClose)};
 }
 
+void Notices::AimClose(HWND hwnd, Card& card) {
+  card.fades.Aim(card.on_close ? kCloseKey : 0, motion_);
+  if (motion_) {
+    card.tick = 0;
+    SecondsSince(card.tick);
+    SetTimer(hwnd, kHoverTimer, kFrameMs, nullptr);
+  }
+  InvalidateRect(hwnd, nullptr, FALSE);
+}
+
 void Notices::Paint(HWND hwnd, const Card& card) {
   PAINTSTRUCT ps;
   const HDC dc = BeginPaint(hwnd, &ps);
@@ -137,8 +159,9 @@ void Notices::Paint(HWND hwnd, const Card& card) {
       const RECT close = CloseRect();
       painter_.Text(host, {left + size + S(8), S(kPad) - S(2), close.left, S(kPad) + size + S(2)},
                     TextStyle::kSmall, theme_.text_muted, TextAlign::kLeft);
-      if (card.on_close) {
-        painter_.FillRound(close, static_cast<float>(S(metrics::kButtonRadius)), theme_.hover);
+      if (const float shown = card.fades.Of(kCloseKey); shown > 0) {
+        painter_.FillRound(close, static_cast<float>(S(metrics::kButtonRadius)),
+                           Faded(theme_.hover, shown));
       }
       painter_.Text(kGlyphClose, close, TextStyle::kIcon,
                     card.on_close ? theme_.text : theme_.text_muted, TextAlign::kCenter);
@@ -169,6 +192,17 @@ LRESULT Notices::OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
     case WM_MOUSEACTIVATE:
       return MA_NOACTIVATE;
     case WM_TIMER:
+      if (wparam == kFadeTimer) {
+        card->alpha = std::min(card->alpha + kFadeStep, 255);
+        SetLayeredWindowAttributes(hwnd, 0, static_cast<BYTE>(card->alpha), LWA_ALPHA);
+        if (card->alpha == 255) KillTimer(hwnd, kFadeTimer);
+        return 0;
+      }
+      if (wparam == kHoverTimer) {
+        if (!card->fades.Step(SecondsSince(card->tick))) KillTimer(hwnd, kHoverTimer);
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+      }
       if (card->tracking) {
         SetTimer(hwnd, kLeaveTimer, kAgainMs, nullptr);
       } else {
@@ -182,12 +216,15 @@ LRESULT Notices::OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
       }
       if (const bool on = PtInRect(&close, point) != FALSE; on != card->on_close) {
         card->on_close = on;
-        InvalidateRect(hwnd, nullptr, FALSE);
+        AimClose(hwnd, *card);
       }
       return 0;
     case WM_MOUSELEAVE:
-      card->tracking = card->on_close = false;
-      InvalidateRect(hwnd, nullptr, FALSE);
+      card->tracking = false;
+      if (card->on_close) {
+        card->on_close = false;
+        AimClose(hwnd, *card);
+      }
       return 0;
     case WM_LBUTTONUP:
       End(hwnd, !PtInRect(&close, point));
