@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <deque>
 #include <functional>
 #include <map>
 #include <string>
@@ -13,6 +14,7 @@
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
 #include "ui/dialog.h"
+#include "ui/extension_popup.h"
 #include "ui/find_bar.h"
 #include "ui/icon_cache.h"
 #include "ui/menu.h"
@@ -57,6 +59,8 @@ enum class Command {
   kDevTools,
   kZoomReset,
   kIgnoreProblem,
+  kShowExtensions,
+  kAddExtension,  // that the page in front is about
   kPrivate,
   kSelectSpace1,  // and on, up to 8
   kSelectSpaceLast = kSelectSpace1 + 8,
@@ -67,10 +71,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
  public:
   struct Callbacks {
     std::function<void(Command)> on_command;
-    std::function<void(std::wstring)> on_input;       // text submitted in the field
+    std::function<void(std::wstring)> on_input;  // text submitted in the field
+    ExtensionPopup::Callbacks extension;
     std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
     std::function<void()> on_closing;
     std::function<void()> on_ending;      // of Windows, which does not wait
+    std::function<void()> on_tabs_shown;  // the address in front may be another
     std::function<void()> on_page_shown;  // another tab or address is in front
     Panel::Callbacks panel;
     std::function<std::vector<Suggestion>(const std::wstring& text)> on_suggest;
@@ -118,6 +124,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   int found() const { return found_; }
   void OnBookmarksChanged();
   void SetSpaces(SpaceStrip spaces, Color wash);
+  void ShowExtension(const std::wstring& url);
+  void SetExtensionIcon(const std::wstring& key, const std::string& png) { icons_.Put(key, png); }
+  bool extension_visible() const { return extension_.visible(); }
+  // A button over the page, or none.
+  void SetPageButton(std::wstring text);
+  bool page_button_visible() const { return page_button_.visible(); }
   void ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done done);
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
@@ -201,6 +213,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void Animate();
   void OnMotionTimer();
   void InvalidateSidebar();
+  void PlacePageButton();
+  Popover::Place CardPlace(InternalPage page) const;
   RECT PageBesideTools() const;
   RECT PageOnScreen() const;  // the same, of the screen
   void ShowQuestion();
@@ -230,9 +244,18 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Dialog dialog_{painter_};
   uint32_t question_ = 0;   // that the dialog shows
   Color wash_{0, 0, 0, 0};  // over the column, of the space
-  bool asking_ = false;     // it is of the window itself
+  struct Asked {
+    Question question;
+    QuestionDone done;
+  };
+  std::deque<Asked> asks_;  // of the window, after the one that is shown
+  void NextAsk();
+  bool asking_ = false;  // it is of the window itself
   Tip link_{painter_};
   Tip zoom_{painter_};
+  Tip page_button_{painter_};
+  std::wstring page_button_text_;
+  ExtensionPopup extension_;
   ValuePicker values_{painter_};
   Notices notices_{painter_, icons_};
   ProblemView problem_;

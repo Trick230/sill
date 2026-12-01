@@ -97,6 +97,70 @@ void EraseFile(const std::wstring& path) {
   DeleteFileW((path + L".bak").c_str());
 }
 
+namespace {
+
+std::vector<std::wstring> Names(const std::wstring& pattern, bool folders) {
+  std::vector<std::wstring> names;
+  WIN32_FIND_DATAW data{};
+  const HANDLE find = FindFirstFileW(pattern.c_str(), &data);
+  if (find == INVALID_HANDLE_VALUE) return names;
+  do {
+    const std::wstring_view name = data.cFileName;
+    const bool folder = (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    if (folder == folders && name != L"." && name != L"..") names.emplace_back(name);
+  } while (FindNextFileW(find, &data));
+  FindClose(find);
+  return names;
+}
+
+}  // namespace
+
+std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring& pattern) {
+  return Names(folder + L"\\" + pattern, false);
+}
+
+std::vector<std::wstring> FoldersIn(const std::wstring& folder) {
+  return Names(folder + L"\\*", true);
+}
+
+void EraseFolder(const std::wstring& path) {
+  const DWORD attributes = GetFileAttributesW(path.c_str());
+  if (attributes == INVALID_FILE_ATTRIBUTES) return;
+  // Not what a link leads to.
+  if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+    for (const std::wstring& name : FilesIn(path, L"*")) {
+      SetFileAttributesW((path + L"\\" + name).c_str(), FILE_ATTRIBUTE_NORMAL);
+      DeleteFileW((path + L"\\" + name).c_str());
+    }
+    for (const std::wstring& name : FoldersIn(path)) EraseFolder(path + L"\\" + name);
+  }
+  RemoveDirectoryW(path.c_str());
+}
+
+bool Unzip(const std::wstring& file, const std::wstring& folder) {
+  wchar_t system[MAX_PATH]{};
+  if (GetSystemDirectoryW(system, MAX_PATH) == 0) return false;
+  const std::wstring tool = std::wstring(system) + L"\\tar.exe";
+  std::wstring line = L"\"" + tool + L"\" -xf \"" + file + L"\" -C \"" + folder + L"\"";
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessW(tool.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                      nullptr, &startup, &process)) {
+    return false;
+  }
+  constexpr DWORD kMostMs = 60'000;
+  DWORD code = 1;
+  if (WaitForSingleObject(process.hProcess, kMostMs) == WAIT_OBJECT_0) {
+    GetExitCodeProcess(process.hProcess, &code);
+  } else {
+    TerminateProcess(process.hProcess, 1);
+  }
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return code == 0;
+}
+
 bool EnsureDirectory(const std::wstring& path) {
   const int result = SHCreateDirectoryExW(nullptr, path.c_str(), nullptr);
   return result == ERROR_SUCCESS || IsDirectory(path);

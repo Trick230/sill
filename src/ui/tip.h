@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <functional>
 #include <string>
 
 #include "ui/painter.h"
@@ -17,7 +18,8 @@ class Tip {
   Tip(const Tip&) = delete;
   Tip& operator=(const Tip&) = delete;
 
-  bool Create(HWND owner, HINSTANCE instance);
+  // One that can be clicked is a button.
+  bool Create(HWND owner, HINSTANCE instance, std::function<void()> clicked = nullptr);
   // `corner` is of the screen: the bottom left, or with `at_top` the top right. Goes by itself
   // after a while when `milliseconds` is not 0.
   void Show(std::wstring text, POINT corner, bool at_top, int max_width, UINT dpi,
@@ -32,6 +34,8 @@ class Tip {
   Painter& painter_;
   HWND hwnd_ = nullptr;
   std::wstring text_;
+  std::function<void()> clicked_;
+  bool lit_ = false;
   Theme theme_;
   UINT dpi_ = 96;
   bool visible_ = false;

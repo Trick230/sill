@@ -10,4 +10,6 @@ namespace sill {
 // Nothing when it is not base64.
 std::optional<std::string> DecodeBase64(std::wstring_view text);
 
+std::string ToBase64(std::string_view data);
+
 }  // namespace sill

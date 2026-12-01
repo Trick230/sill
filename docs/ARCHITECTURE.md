@@ -64,6 +64,11 @@ profile of the engine its views are made in, and is part of the names of the his
 permissions and certificates are kept for each store. Private tabs are a space that is never saved, in the private mode
 of the engine. Numbers of profiles and spaces are never given again, as a store that was deleted may not be gone yet.
 
+## Extensions
+`Extensions` brings a package (CRX3) over https, checks that it is signed with the key its id comes from, and gives its
+manifest that key so that the id stays. The engine loads the folder, for each store. To the engine each view is a window
+of its own, so a popup would find itself when it asks for the tab in front: a script answers with the tab seen last.
+
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
 grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the

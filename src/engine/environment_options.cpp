@@ -57,8 +57,6 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
                                  public ICoreWebView2EnvironmentOptions6,
                                  public ICoreWebView2EnvironmentOptions8 {
  public:
-  explicit EnvironmentOptions(bool extensions) : extensions_(extensions) {}
-
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
     if (iid == IID_IUnknown || iid == IID_ICoreWebView2EnvironmentOptions) {
       *out = static_cast<ICoreWebView2EnvironmentOptions*>(this);
@@ -106,7 +104,7 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
     return E_NOTIMPL;
   }
   HRESULT STDMETHODCALLTYPE get_AreBrowserExtensionsEnabled(BOOL* value) override {
-    *value = extensions_;
+    *value = TRUE;
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE put_AreBrowserExtensionsEnabled(BOOL) override { return E_NOTIMPL; }
@@ -122,14 +120,13 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
  private:
   ~EnvironmentOptions() = default;
 
-  BOOL extensions_;
   LONG references_ = 1;
 };
 
 }  // namespace
 
-ComPtr<ICoreWebView2EnvironmentOptions> MakeEnvironmentOptions(bool extensions) {
-  return ComPtr<ICoreWebView2EnvironmentOptions>::Attach(new EnvironmentOptions(extensions));
+ComPtr<ICoreWebView2EnvironmentOptions> MakeEnvironmentOptions() {
+  return ComPtr<ICoreWebView2EnvironmentOptions>::Attach(new EnvironmentOptions());
 }
 
 }  // namespace sill

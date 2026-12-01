@@ -26,6 +26,7 @@ constexpr wchar_t kGlyphBookmarks[] = L"\uE728";
 constexpr wchar_t kGlyphStar[] = L"\uE734";
 constexpr wchar_t kGlyphStarFull[] = L"\uE735";
 constexpr wchar_t kGlyphSettings[] = L"\uE713";
+constexpr wchar_t kGlyphExtensions[] = L"\uEA86";
 constexpr int kStarWidth = 30;
 // Of the bookmarks, in device-independent pixels.
 constexpr int kTileWidth = 38;  // at least
@@ -343,7 +344,8 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
   if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
   if (Contains(FooterRect(2), point)) return {Kind::kBookmarks, kNoTab};
-  if (Contains(FooterRect(3), point)) return {Kind::kSettings, kNoTab};
+  if (Contains(FooterRect(3), point)) return {Kind::kExtensions, kNoTab};
+  if (Contains(FooterRect(4), point)) return {Kind::kSettings, kNoTab};
   const RECT list = ListRect();
   if (!Contains(list, point)) return {};
   const auto index = static_cast<size_t>((point.y - list.top + scroll_) / RowPitch());
@@ -541,7 +543,8 @@ void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
   PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
   PaintButton(painter, theme, Kind::kDownloads, kGlyphDownloads, FooterRect(1), true);
   PaintButton(painter, theme, Kind::kBookmarks, kGlyphBookmarks, FooterRect(2), true);
-  PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(3), true);
+  PaintButton(painter, theme, Kind::kExtensions, kGlyphExtensions, FooterRect(3), true);
+  PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(4), true);
   if (downloading_ < 0) return;
   const RECT button = FooterRect(1);
   const auto left = static_cast<float>(button.left + Scale(4, dpi_));

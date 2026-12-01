@@ -34,4 +34,19 @@ std::optional<std::string> DecodeBase64(std::wstring_view text) {
   return out;
 }
 
+std::string ToBase64(std::string_view data) {
+  constexpr char kLetters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (size_t i = 0; i < data.size(); i += 3) {
+    uint32_t group = 0;
+    for (size_t j = 0; j < 3; ++j) {
+      group = (group << 8) | (i + j < data.size() ? static_cast<unsigned char>(data[i + j]) : 0u);
+    }
+    for (size_t j = 0; j < 4; ++j) {
+      out += i + j > data.size() ? '=' : kLetters[(group >> (18 - 6 * j)) & 63];
+    }
+  }
+  return out;
+}
+
 }  // namespace sill

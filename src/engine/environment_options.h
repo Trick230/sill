@@ -6,6 +6,6 @@
 
 namespace sill {
 
-ComPtr<ICoreWebView2EnvironmentOptions> MakeEnvironmentOptions(bool extensions);
+ComPtr<ICoreWebView2EnvironmentOptions> MakeEnvironmentOptions();
 
 }  // namespace sill

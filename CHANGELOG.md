@@ -31,6 +31,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The engine in English like Sill, with sites still asked for the languages of Windows.
 - Dialogs, permissions, sign-in, certificates, notifications and the pages for errors drawn by Sill, with a list of
   what sites were allowed in the settings.
+- Extensions of the Chrome Web Store and of Edge Add-ons.
 - Profiles, spaces and private tabs.
 - Lists, calendars and colours of pages drawn by Sill.
 - The address of the link under the pointer, and the zoom, which is kept for each site.

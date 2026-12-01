@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,11 @@ class Application : public TabModelObserver {
   Session ReadSession(SpaceId space) const;
   void RestoreSession();
   void SaveSession();
+  void OnTabsShown();
+  void AddExtension();
+  void ShowExtensionError(const std::wstring& name, const std::wstring& error);
+  void OpenExtension(const ExtensionInfo& info);
+  PopoverPage ExtensionsCard();
   std::wstring SessionPath(SpaceId space) const;
   std::wstring StorePath(const wchar_t* name, const std::wstring& store) const;
   std::wstring StoreOfTab(TabId id) const;
@@ -86,6 +92,10 @@ class Application : public TabModelObserver {
   Spaces spaces_;
   std::map<SpaceId, std::string> sessions_;  // of spaces that were opened, as they were saved
   bool has_private_ = false;
+  std::optional<StoreItem> store_item_;  // that the page in front is about
+  bool adding_ = false;
+  std::string adding_id_;
+  bool extensions_card_ = false;  // the card in front is that of the extensions
   SingleInstance instance_;
   UiThread ui_thread_;
   Downloads downloads_;

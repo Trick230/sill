@@ -74,12 +74,16 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       on_engine_gone_(std::move(config.on_engine_gone)),
       zoom_(std::move(config.zoom)),
       on_zoom_(std::move(config.on_zoom)),
-      environment_(config.user_data_dir, !config.filter_lists.empty()),
+      environment_(config.user_data_dir),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
                 .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
                 .lists = std::move(config.filter_lists)},
-               [this](const std::wstring& store) { return AnyView(store); }) {}
+               [this](const std::wstring& store) { return AnyView(store); }),
+      extensions_(ui_thread,
+                  {.dir = std::move(config.extensions_dir),
+                   .any_view = [this](const std::wstring& store) { return AnyView(store); },
+                   .on_changed = std::move(config.on_extensions)}) {}
 
 TabHost::~TabHost() { RemoveAllPages(); }
 
@@ -770,6 +774,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   ApplyScheme(it->second.view->core());
   if (!permissions_.contains(it->second.store)) RefreshPermissionsOf(it->second.store);
   blocker_.OnViewCreated(it->second.store);
+  if (it->second.store != kPrivateStore) extensions_.Update(it->second.store);
   ready(*it->second.view);
   ShowIfActive(id);
   if (delegate_) delegate_->OnHostPageChanged();
@@ -1005,6 +1010,26 @@ bool TabHost::ClearBrowsingData() {
   return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
 }
 
+bool TabHost::MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made) {
+  const std::wstring store = ActiveStore();
+  if (store == kPrivateStore || !AnyView(store)) return false;  // it would start the engine
+  environment_.Get([parent, store, made](ICoreWebView2Environment* environment) {
+    if (!environment) {
+      made(nullptr);
+      return;
+    }
+    const HRESULT result =
+        CreateController(environment, parent, store,
+                         SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                                       [made](HRESULT status, ICoreWebView2Controller* controller) {
+                                         made(SUCCEEDED(status) ? controller : nullptr);
+                                       })
+                             .get());
+    if (FAILED(result)) made(nullptr);
+  });
+  return true;
+}
+
 void TabHost::ForgetPrivate() {
   permissions_.erase(kPrivateStore);
   blocker_.Forget(kPrivateStore);
@@ -1015,6 +1040,7 @@ void TabHost::DeleteStore(const std::wstring& store, std::function<void()> done)
   if (store.empty() || store == kPrivateStore || !parent_) return;
   permissions_.erase(store);
   blocker_.Forget(store);
+  extensions_.Forget(store);
   // Only a view of it can name it to the engine.
   environment_.Get([this, alive = std::weak_ptr<int>(alive_), store,
                     done = std::move(done)](ICoreWebView2Environment* environment) {

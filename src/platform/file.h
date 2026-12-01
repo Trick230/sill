@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace sill {
 
@@ -25,6 +26,14 @@ std::optional<uint64_t> FileAgeMs(const std::wstring& path);
 // With the version before.
 void EraseFile(const std::wstring& path);
 bool EnsureDirectory(const std::wstring& path);
+
+// With everything in it.
+void EraseFolder(const std::wstring& path);
+// Names only. `pattern` as in "*.txt".
+std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring& pattern);
+std::vector<std::wstring> FoldersIn(const std::wstring& folder);
+// With the tool of Windows, which keeps everything inside the folder. Waits for it.
+bool Unzip(const std::wstring& file, const std::wstring& folder);
 
 std::wstring ExecutablePath();
 

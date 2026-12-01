@@ -23,11 +23,10 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
 ## Order
-1. Extensions
-2. Passwords
-3. Blocking: frames, procedural hiding and stand-ins
-4. Measurements, then a profile-guided build
-5. Default browser, installer, updates and accessibility
+1. Passwords
+2. Blocking: frames, procedural hiding and stand-ins
+3. Measurements, then a profile-guided build
+4. Default browser, installer, updates and accessibility
 
 ## Interface
 Working: window, tabs, field, suggestions, bookmarks, cards, pages of Sill, menus, find bar, developer tools beside
@@ -66,7 +65,7 @@ The eleven kinds of script filters cover 78% of those in the lists; twenty kinds
 ## Functions
 | Priority | Left |
 | --- | --- |
-| In progress | Extensions: installing from the Chrome and Edge stores, managing, popups. Most of the interfaces work in a test; opening its own popup and user scripts do not exist in the engine |
+| Important | Extensions: their shortcuts, side panels and clicks without a popup; opening their own popup and user scripts do not exist in the engine |
 | Essential | Passwords, form filling, passkeys (not tested) |
 | Essential | Default browser, installer, updates |
 | Essential | Importing from another browser |

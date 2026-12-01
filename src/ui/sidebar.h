@@ -37,6 +37,7 @@ struct SidebarHit {
     kDownloads,
     kBookmarks,
     kSettings,
+    kExtensions,
     kProfile,
     kSpace,
     kTab,

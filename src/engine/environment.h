@@ -24,8 +24,7 @@ class Environment {
   // Null when the WebView2 runtime is missing or failed to start.
   using ReadyCallback = std::function<void(ICoreWebView2Environment*)>;
 
-  Environment(std::wstring user_data_dir, bool extensions)
-      : user_data_dir_(std::move(user_data_dir)), extensions_(extensions) {}
+  explicit Environment(std::wstring user_data_dir) : user_data_dir_(std::move(user_data_dir)) {}
   Environment(const Environment&) = delete;
   Environment& operator=(const Environment&) = delete;
 
@@ -43,7 +42,6 @@ class Environment {
   void Finish(ICoreWebView2Environment* environment);
 
   std::wstring user_data_dir_;
-  bool extensions_;
   ComPtr<ICoreWebView2Environment> environment_;
   std::vector<ReadyCallback> waiting_;
 };

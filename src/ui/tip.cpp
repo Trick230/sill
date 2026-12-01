@@ -28,7 +28,8 @@ Tip::~Tip() {
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
-bool Tip::Create(HWND owner, HINSTANCE instance) {
+bool Tip::Create(HWND owner, HINSTANCE instance, std::function<void()> clicked) {
+  clicked_ = std::move(clicked);
   WNDCLASSEXW wc{};
   wc.cbSize = sizeof(wc);
   wc.lpfnWndProc = WndProc;
@@ -37,8 +38,9 @@ bool Tip::Create(HWND owner, HINSTANCE instance) {
   wc.lpszClassName = kClass;
   if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
   // The pointer goes through it to the page.
-  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
-                       kClass, L"", WS_POPUP, 0, 0, 0, 0, owner, nullptr, instance, this)) {
+  const DWORD through = clicked_ ? 0 : static_cast<DWORD>(WS_EX_TRANSPARENT);
+  if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE | through, kClass, L"",
+                       WS_POPUP, 0, 0, 0, 0, owner, nullptr, instance, this)) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kSmallCorners, sizeof(kSmallCorners));
@@ -84,10 +86,12 @@ void Tip::Paint() {
   if (area.right > 0 && area.bottom > 0) {
     const BackBuffer buffer(dc, area);
     if (buffer && painter_.Begin(buffer.dc(), area, dpi_)) {
+      const Color main = lit_ ? Faded(theme_.text, 0.85f) : theme_.text;
       painter_.Clear(Color(theme_.field));
+      if (clicked_) painter_.Fill(area, main);
       const int lead = Scale(kLead, dpi_);
       painter_.Text(text_, {lead, 0, area.right - lead, area.bottom}, TextStyle::kSmall,
-                    theme_.text_muted, TextAlign::kLeft);
+                    clicked_ ? Color(theme_.solid) : theme_.text_muted, TextAlign::kLeft);
       painter_.End();
       GdiFlush();
       buffer.Present();
@@ -112,6 +116,21 @@ LRESULT CALLBACK Tip::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
       return 1;
     case WM_TIMER:
       self->Hide();
+      return 0;
+    case WM_MOUSEACTIVATE:
+      return MA_NOACTIVATE;
+    case WM_MOUSEMOVE:
+    case WM_MOUSELEAVE: {
+      const bool lit = message == WM_MOUSEMOVE;
+      if (lit == self->lit_) return 0;
+      self->lit_ = lit;
+      TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd, 0};
+      if (lit) TrackMouseEvent(&track);
+      InvalidateRect(hwnd, nullptr, FALSE);
+      return 0;
+    }
+    case WM_LBUTTONUP:
+      if (self->clicked_) self->clicked_();
       return 0;
     case WM_NCDESTROY:  // with the window that owns it
       SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

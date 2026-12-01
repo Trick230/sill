@@ -13,6 +13,7 @@
 #include "core/spaces.h"
 #include "core/suggestions.h"
 #include "engine/downloads.h"
+#include "engine/extensions.h"
 #include "engine/permissions.h"
 #include "ui/panel.h"
 #include "ui/popover.h"
@@ -40,6 +41,10 @@ class Pages {
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
+    std::function<const std::vector<ExtensionInfo>&()> extensions;
+    std::function<void(const ExtensionInfo& info)> open_extension;
+    std::function<void(const ExtensionInfo& info)> remove_extension;
+    std::function<void(const ExtensionInfo& info, bool on)> enable_extension;
     std::function<const Spaces&()> spaces;
     std::function<void(SpaceAction action, uint32_t id)> space_action;
     std::function<void()> open_settings;
@@ -63,7 +68,9 @@ class Pages {
   void OnDownloadsChanged();
   void OnPermissionsChanged();
   void OnSpacesChanged() { OnPermissionsChanged(); }
+  void OnExtensionsChanged() { OnPermissionsChanged(); }
   void OpenSpaces();  // the settings of them
+  void OpenExtensions();
 
   // The card with the latest of a page, and what was clicked in it.
   PopoverPage MakePopover(InternalPage page);

@@ -19,6 +19,7 @@
 #include "engine/blocker.h"
 #include "engine/dev_tools.h"
 #include "engine/environment.h"
+#include "engine/extensions.h"
 #include "engine/permissions.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
@@ -61,6 +62,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   struct Config {
     std::wstring user_data_dir;
     std::wstring blocker_dir;
+    std::wstring extensions_dir;
+    std::function<void()> on_extensions;  // the list changed
     std::vector<std::wstring> filter_lists;
     DiscardLimits limits;
     std::function<uint64_t()> clock;
@@ -118,6 +121,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   const std::vector<SitePermission>& permissions() const;
   void RefreshPermissions();
   void ForgetPermission(const SitePermission& permission);
+  Extensions& extensions() { return extensions_; }
+  // Of the space in front.
+  std::wstring ActiveStore() const { return StoreOf(model_.active_id()); }
+  bool MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made);
   void GoBack();
   void GoForward();
   bool CanGoBack() const;
@@ -240,7 +247,6 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void ShowProblem(TabId id);
   ICoreWebView2* AnyView(const std::wstring& store) const;
   std::wstring StoreOf(TabId id) const { return store_of_ ? store_of_(id) : std::wstring(); }
-  std::wstring ActiveStore() const { return StoreOf(model_.active_id()); }
   bool MayCapture(const Tab& tab) const;
   void RefreshPermissionsOf(const std::wstring& store);
   bool IsBusy(TabId id) const;  // closing it now would lose something
@@ -286,6 +292,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // Declared before the pages, so the views are closed first.
   Environment environment_;
   Blocker blocker_;
+  Extensions extensions_;
   std::map<TabId, Page> pages_;
   std::unique_ptr<DevTools> tools_;
   std::shared_ptr<int> tools_turn_;  // expires when they are closed before they came

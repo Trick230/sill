@@ -105,6 +105,15 @@ session, icons, zoom or downloads, only the files that were downloaded. Blocking
 
 In a test with one page in each, a second profile and two more pages took the engine from 153-155 MB to 207-211 MB.
 
+## Extensions
+Open the page of an extension in the Chrome Web Store or in Edge Add-ons and press "Add to Sill", over the page. Sill
+says what it may do before it is added. The puzzle button of the column has those of the profile in front, and their
+pages; the settings turn them off, open their options and remove them. They are looked for newer versions once a day,
+and one that asks for more is not updated by itself. Private tabs have none.
+
+Only extensions of manifest version 3 run, as the engine has no other. What they do when their button is pressed without
+a page of their own, side panels, shortcuts and native programs were not tried or do not work.
+
 ## Sound
 Sill has its own entry, with its name and icon, in the Windows volume mixer, apart from other apps that use
 WebView2. It appears when a page starts to play.
@@ -118,7 +127,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
 `%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
-in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `Icons` with site icons, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.
 

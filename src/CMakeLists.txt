@@ -6,8 +6,10 @@ add_library(sill_core STATIC
   core/cosmetic_rules.cpp
   core/discard_policy.cpp
   core/download_list.cpp
+  core/extension_package.cpp
   core/filter_rules.cpp
   core/history.cpp
+  core/json.cpp
   core/json_text.cpp
   core/motion.cpp
   core/page_problem.cpp
@@ -27,12 +29,13 @@ target_link_libraries(sill_core PUBLIC sill_options)
 
 add_library(sill_platform STATIC
   platform/audio_label.cpp
+  platform/crypto.cpp
   platform/file.cpp
   platform/http.cpp
   platform/shell.cpp
   platform/ui_thread.cpp)
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_platform PUBLIC sill_options PRIVATE ole32 shell32 shlwapi uuid winhttp)
+target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 shell32 shlwapi uuid winhttp)
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
@@ -40,6 +43,7 @@ add_library(sill_engine STATIC
   engine/downloads.cpp
   engine/environment.cpp
   engine/environment_options.cpp
+  engine/extensions.cpp
   engine/page_pickers.cpp
   engine/permissions.cpp
   engine/prompts.cpp
@@ -50,6 +54,7 @@ target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 P
 add_library(sill_ui STATIC
   ui/address_field.cpp
   ui/dialog.cpp
+  ui/extension_popup.cpp
   ui/find_bar.cpp
   ui/fonts.cpp
   ui/icon_cache.cpp

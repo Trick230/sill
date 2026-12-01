@@ -42,7 +42,9 @@ enum TestQuery : WPARAM {
   kZoomSign,
   kNotices,
   kValues,
-  kSpace
+  kSpace,
+  kExtension,
+  kPageButton
 };
 
 // Not one of those that are kept.
@@ -145,6 +147,15 @@ TabHost::Config Application::HostConfig() {
     pages_.Record(HistoryPathOf(id), url, title);
   };
   config.store_of = [this](TabId id) { return StoreOfTab(id); };
+  config.extensions_dir = options_.data_dir + L"\\Extensions";
+  config.on_extensions = [this] {
+    // Not inside the engine's own call.
+    ui_thread_.Post([this] {
+      if (!running_) return;
+      pages_.OnExtensionsChanged();
+      OnTabsShown();
+    });
+  };
   config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
     downloads_.OnStarting(args, is_private);
   };
@@ -187,6 +198,14 @@ int Application::Run(HINSTANCE instance, int show_command) {
   };
   callbacks.on_closing = [this] { OnCloseAsked(); };
   callbacks.on_ending = [this] { OnClosing(); };
+  callbacks.on_tabs_shown = [this] { OnTabsShown(); };
+  callbacks.extension.make_view = [this](HWND parent,
+                                         std::function<void(ICoreWebView2Controller*)> made) {
+    return host_.MakeView(parent, std::move(made));
+  };
+  callbacks.extension.on_open = [this](std::wstring address) {
+    ui_thread_.Post([this, address = std::move(address)] { model_.Add(address, true); });
+  };
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
@@ -224,7 +243,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.settings_changed = [this] { ApplySettings(); };
   pages.bookmarks_changed = [this] {
     window_.OnBookmarksChanged();
-    if (window_.popover_visible() && pages_.popover_page() == InternalPage::kBookmarks) {
+    if (window_.popover_visible() && !extensions_card_ &&
+        pages_.popover_page() == InternalPage::kBookmarks) {
       window_.UpdatePopover(pages_.MakePopover(InternalPage::kBookmarks));
     }
   };
@@ -232,6 +252,30 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
   pages.permissions = [this] { return host_.permissions(); };
+  pages.extensions = [this]() -> const std::vector<ExtensionInfo>& {
+    return host_.extensions().Of(host_.ActiveStore());
+  };
+  pages.open_extension = [this](const ExtensionInfo& info) { OpenExtension(info); };
+  pages.remove_extension = [this](const ExtensionInfo& info) {
+    Question question;
+    question.title = L"Remove \"" + info.manifest.name + L"\"?";
+    question.text = L"With what it kept.";
+    question.buttons = {L"Remove", L"Cancel"};
+    const std::wstring store = host_.ActiveStore();
+    window_.Ask(std::move(question), [this, info, store](const std::optional<Answer>& answer) {
+      if (!IsYes(answer)) return;
+      host_.extensions().Remove(store, info.item.id,
+                                [this, name = info.manifest.name](const std::wstring& error) {
+                                  ShowExtensionError(name, error);
+                                });
+    });
+  };
+  pages.enable_extension = [this](const ExtensionInfo& info, bool on) {
+    host_.extensions().SetEnabled(host_.ActiveStore(), info.item.id, on,
+                                  [this, name = info.manifest.name](const std::wstring& error) {
+                                    ShowExtensionError(name, error);
+                                  });
+  };
   pages.spaces = [this]() -> const Spaces& { return spaces_; };
   pages.open_settings = [this] { OpenInternal(kSettingsUrl); };
   pages.space_action = [this](SpaceAction action, uint32_t id) { OnSpaceAction(action, id); };
@@ -243,7 +287,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
   downloads_.SetChanged([this] {
     window_.SetDownloading(downloads_.list().ActiveProgress());
     pages_.OnDownloadsChanged();
-    if (window_.popover_visible() && pages_.popover_page() == InternalPage::kDownloads) {
+    if (window_.popover_visible() && !extensions_card_ &&
+        pages_.popover_page() == InternalPage::kDownloads) {
       window_.UpdatePopover(pages_.MakePopover(InternalPage::kDownloads));
     }
   });
@@ -252,6 +297,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
     ui_thread_.Post([this] {
       if (!running_ || shown_page_ == InternalPage::kDownloads) return;
       if (window_.popover_visible()) return;
+      extensions_card_ = false;
       window_.ShowPopover(InternalPage::kDownloads, pages_.MakePopover(InternalPage::kDownloads),
                           true);
     });
@@ -444,6 +490,100 @@ void Application::TogglePrivate() {
   downloads_.RemovePrivate();
   host_.ForgetPrivate();
   ShowSpaces();
+}
+
+void Application::OnTabsShown() {
+  const Tab* tab = model_.Find(model_.active_id());
+  auto item = tab ? StoreItemOf(tab->url) : std::nullopt;
+  if (item && (model_.space() == kPrivateSpace ||
+               host_.extensions().IsInstalled(host_.ActiveStore(), item->id))) {
+    item.reset();
+  }
+  const bool same =
+      item.has_value() == store_item_.has_value() && (!item || item->id == store_item_->id);
+  store_item_ = std::move(item);
+  if (same && !adding_) return;
+  const bool bringing = adding_ && store_item_ && store_item_->id == adding_id_;
+  window_.SetPageButton(bringing ? L"Bringing it\u2026" : store_item_ ? L"Add to Sill" : L"");
+}
+
+void Application::AddExtension() {
+  if (!store_item_ || std::exchange(adding_, true)) return;
+  adding_id_ = store_item_->id;
+  OnTabsShown();
+  const std::wstring store = host_.ActiveStore();
+  host_.extensions().Fetch(
+      *store_item_, [this, store](std::optional<ExtensionInfo> info, const std::wstring& error) {
+        adding_ = false;
+        store_item_.reset();
+        window_.SetPageButton({});
+        OnTabsShown();
+        if (!info) {
+          ShowExtensionError(L"The extension was not added", error);
+          return;
+        }
+        Question question;
+        question.title = L"Add \"" + info->manifest.name + L"\"?";
+        for (const std::wstring& ability : info->manifest.abilities) {
+          question.text += (question.text.empty() ? L"It may:\n" : L"\n") + (L"\u2022 " + ability);
+        }
+        if (question.text.empty()) question.text = L"It asks for nothing special.";
+        question.buttons = {L"Add", L"Cancel"};
+        window_.Ask(
+            std::move(question), [this, store, info = *info](const std::optional<Answer>& answer) {
+              if (!IsYes(answer)) return;
+              host_.extensions().Install(
+                  store, info, [this, name = info.manifest.name](const std::wstring& failed) {
+                    ShowExtensionError(name, failed);
+                  });
+            });
+      });
+}
+
+void Application::ShowExtensionError(const std::wstring& name, const std::wstring& error) {
+  if (error.empty()) return;
+  // Not inside the engine's own call.
+  ui_thread_.Post([this, name, error] {
+    if (!running_) return;
+    Question question;
+    question.title = name;
+    question.text = error;
+    question.buttons = {L"OK"};
+    window_.Ask(std::move(question), [](const std::optional<Answer>&) {});
+  });
+}
+
+void Application::OpenExtension(const ExtensionInfo& info) {
+  const std::wstring base = L"chrome-extension://" + FromUtf8(info.item.id) + L"/";
+  if (!info.enabled) {
+    pages_.OpenExtensions();
+  } else if (!info.manifest.popup.empty()) {
+    if (host_.ActiveStatus() == PageStatus::kLive || host_.live_count() > 0) {
+      window_.ShowExtension(base + FromUtf8(info.manifest.popup));
+    }
+  } else if (!info.manifest.options.empty()) {
+    model_.Add(base + FromUtf8(info.manifest.options), true);
+  }
+}
+
+PopoverPage Application::ExtensionsCard() {
+  PopoverPage page;
+  page.title = L"Extensions";
+  page.empty = L"None yet";
+  page.all = L"Manage";
+  if (model_.space() == kPrivateSpace) return page;
+  for (const ExtensionInfo& info : host_.extensions().Of(host_.ActiveStore())) {
+    const std::wstring key = ExtensionIconKey(info.item.id);
+    if (info.manifest.icon.find("..") == std::string::npos) {
+      if (const auto png = ReadWholeFile(info.folder + L"\\" + FromUtf8(info.manifest.icon))) {
+        window_.SetExtensionIcon(key, *png);
+      }
+    }
+    page.items.push_back({.text = info.manifest.name,
+                          .detail = info.enabled ? FromUtf8(info.version) : L"Off",
+                          .icon_url = key});
+  }
+  return page;
 }
 
 void Application::OnProfileMenu(POINT point) {
@@ -695,6 +835,14 @@ void Application::OpenInternal(const wchar_t* url) {
 }
 
 void Application::ShowPopover(InternalPage page) {
+  if (page == InternalPage::kExtensions) {
+    if (window_.extension_visible()) return;
+    if (extensions_card_ && window_.popover_just_hidden()) return;
+    extensions_card_ = true;
+    window_.ShowPopover(page, ExtensionsCard(), false);
+    return;
+  }
+  extensions_card_ = false;
   const bool same = pages_.popover_page() == page;
   if (same && window_.popover_visible() && !window_.popover_brief()) {
     window_.HidePopover();  // asked for twice: the whole list
@@ -706,6 +854,15 @@ void Application::ShowPopover(InternalPage page) {
 }
 
 void Application::OnPopover(Popover::Part part, size_t index) {
+  if (extensions_card_) {
+    const std::vector<ExtensionInfo>& all = host_.extensions().Of(host_.ActiveStore());
+    if (part == Popover::Part::kAll) {
+      pages_.OpenExtensions();
+    } else if (index < all.size()) {
+      OpenExtension(ExtensionInfo(all[index]));
+    }
+    return;
+  }
   const InternalPage page = pages_.popover_page();
   if (part == Popover::Part::kAll) {
     OpenInternal(page == InternalPage::kHistory     ? kHistoryUrl
@@ -832,6 +989,12 @@ void Application::OnCommand(Command command) {
       break;
     case Command::kDevTools:
       host_.ToggleDevTools();
+      break;
+    case Command::kShowExtensions:
+      ShowPopover(InternalPage::kExtensions);
+      break;
+    case Command::kAddExtension:
+      AddExtension();
       break;
     case Command::kPrivate:
       TogglePrivate();
@@ -1004,6 +1167,12 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kSpace:
       *result = static_cast<LRESULT>(model_.space());
+      break;
+    case kExtension:
+      *result = window_.extension_visible();
+      break;
+    case kPageButton:
+      *result = window_.page_button_visible();
       break;
     case kFieldVisible:
       *result = window_.field_visible();

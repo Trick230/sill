@@ -183,8 +183,10 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   if (!menu_.Create(hwnd_, instance)) return false;
   if (!popover_.Create(hwnd_, instance)) return false;
   if (!dialog_.Create(hwnd_, instance) || !link_.Create(hwnd_, instance) ||
-      !zoom_.Create(hwnd_, instance) || !values_.Create(hwnd_, instance) ||
-      !notices_.Create(instance)) {
+      !page_button_.Create(hwnd_, instance,
+                           [this] { callbacks_.on_command(Command::kAddExtension); }) ||
+      !extension_.Create(hwnd_, instance, callbacks_.extension) || !zoom_.Create(hwnd_, instance) ||
+      !values_.Create(hwnd_, instance) || !notices_.Create(instance)) {
     return false;
   }
   popover_.SetClicked(callbacks_.on_popover);
@@ -276,6 +278,7 @@ void MainWindow::Layout() {
   host_.SetToolsAllowed(!fullscreen_);
   find_.MoveTo(FindCorner(), dpi_);
   dialog_.MoveTo(PageOnScreen(), dpi_);
+  PlacePageButton();
   link_.Hide();
   problem_.SetLayout(PageBesideTools(), dpi_);
   field_.Layout(FieldArea(), dpi_);
@@ -366,9 +369,36 @@ void MainWindow::SetSpaces(SpaceStrip spaces, Color wash) {
 void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief) {
   if (fullscreen_ && !brief) OnHostFullscreen(false);
   if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
-  const RECT button = sidebar_.FooterRect(page == InternalPage::kHistory     ? 0
-                                          : page == InternalPage::kDownloads ? 1
-                                                                             : 2);
+  popover_.Show(std::move(content), CardPlace(page), theme_, brief, HasMotion());
+}
+
+void MainWindow::ShowExtension(const std::wstring& url) {
+  if (fullscreen_) OnHostFullscreen(false);
+  const Popover::Place place = CardPlace(InternalPage::kExtensions);
+  extension_.Show(url, place.corner, place.at_right, place.room, dpi_, theme_);
+}
+
+void MainWindow::SetPageButton(std::wstring text) {
+  page_button_text_ = std::move(text);
+  PlacePageButton();
+}
+
+void MainWindow::PlacePageButton() {
+  if (page_button_text_.empty() || fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) {
+    page_button_.Hide();
+    return;
+  }
+  const RECT page = PageOnScreen();
+  const int gap = Scale(metrics::kGap, dpi_);
+  page_button_.Show(page_button_text_, {page.right - 3 * gap, page.top + gap}, true,
+                    static_cast<int>(page.right - page.left), dpi_, theme_, 0);
+}
+
+Popover::Place MainWindow::CardPlace(InternalPage page) const {
+  const RECT button = sidebar_.FooterRect(page == InternalPage::kHistory      ? 0
+                                          : page == InternalPage::kDownloads  ? 1
+                                          : page == InternalPage::kExtensions ? 3
+                                                                              : 2);
   Popover::Place place;
   place.at_right = look_.column_right;
   place.corner = {place.at_right ? sidebar_.AddressRect().right : button.left,
@@ -376,7 +406,7 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
   place.room = static_cast<int>(place.corner.y) - Scale(metrics::kGap, dpi_);
   place.dpi = dpi_;
   ClientToScreen(hwnd_, &place.corner);
-  popover_.Show(std::move(content), place, theme_, brief, HasMotion());
+  return place;
 }
 
 RECT MainWindow::PageBesideTools() const {
@@ -393,17 +423,30 @@ RECT MainWindow::PageOnScreen() const {
 }
 
 void MainWindow::Ask(Question question, QuestionDone done) {
+  asks_.push_back({std::move(question), std::move(done)});
+  if (!asking_) NextAsk();
+}
+
+void MainWindow::NextAsk() {
+  if (asks_.empty()) {
+    ShowQuestion();
+    return;
+  }
+  Asked asked = std::move(asks_.front());
+  asks_.pop_front();
   menu_.Hide();
   popover_.Hide();
   dialog_.Hide();
   question_ = 0;
   asking_ = true;
-  if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
-  dialog_.Show(std::move(question), PageOnScreen(), dpi_, theme_, HasMotion(), true,
-               [this, done = std::move(done)](std::optional<Answer> answer) {
+  // Not while something else is written, nor over another program.
+  const HWND front = GetForegroundWindow();
+  const bool focus = !field_.HasFocus() && (front == hwnd_ || GetWindow(front, GW_OWNER) == hwnd_);
+  dialog_.Show(std::move(asked.question), PageOnScreen(), dpi_, theme_, HasMotion(), focus,
+               [this, done = std::move(asked.done)](std::optional<Answer> answer) {
                  asking_ = false;
                  done(std::move(answer));
-                 ShowQuestion();
+                 if (!asking_) NextAsk();
                });
 }
 
@@ -640,6 +683,7 @@ void MainWindow::OnTabsChanged() {
     FollowFind();
   }
   if (!blank && field_.visible() && !field_.in_column()) HideField();
+  if (callbacks_.on_tabs_shown) callbacks_.on_tabs_shown();
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   Animate();
 }
@@ -665,6 +709,7 @@ void MainWindow::OnActiveTabChanged(TabId, TabId current) {
     OnFocus();
   }
   ShowQuestion();
+  extension_.Hide();
   if (callbacks_.on_page_shown) callbacks_.on_page_shown();
   sidebar_.RevealActive();
   Animate();
@@ -1063,6 +1108,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
     case Kind::kDownloads:
       callbacks_.on_command(Command::kShowDownloads);
       break;
+    case Kind::kExtensions:
+      callbacks_.on_command(Command::kShowExtensions);
+      break;
     case Kind::kSettings:
       callbacks_.on_command(Command::kSettings);
       break;
@@ -1131,6 +1179,7 @@ void MainWindow::OnSize(WPARAM kind) {
   link_.Hide();
   host_.SetWindowVisible(kind != SIZE_MINIMIZED);
   if (kind != SIZE_MINIMIZED) Layout();
+  PlacePageButton();
   ShowQuestion();
 }
 
@@ -1293,6 +1342,8 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       link_.Hide();
       find_.MoveTo(FindCorner(), dpi_);
       dialog_.MoveTo(PageOnScreen(), dpi_);
+      PlacePageButton();
+      extension_.Hide();
       popover_.Hide();
       host_.NotifyMoved();
       return 0;

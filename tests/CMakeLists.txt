@@ -6,7 +6,9 @@ add_executable(unit_tests
   unit/cosmetic_rules_test.cpp
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp
+  unit/extension_package_test.cpp
   unit/filter_rules_test.cpp
+  unit/json_test.cpp
   unit/json_text_test.cpp
   unit/menu_item_test.cpp
   unit/motion_test.cpp

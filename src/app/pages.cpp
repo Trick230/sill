@@ -5,6 +5,7 @@
 
 #include "core/lower_case.h"
 #include "core/url_input.h"
+#include "core/utf.h"
 #include "platform/file.h"
 #include "platform/shell.h"
 #include "ui/suggestion_list.h"
@@ -27,6 +28,9 @@ enum Action {
   kStrict,
   kBlockAgain,
   kForgetPermission,
+  kRemoveExtension,
+  kOptionsExtension,
+  kEnableExtension,
   kOpenSpace,
   kRenameSpace,
   kDeleteSpace,
@@ -65,6 +69,7 @@ enum Category {
   kTabsCategory,
   kSpacesCategory,
   kMemory,
+  kExtensionsCategory,
   kDownloadsCategory,
   kBlockingCategory,
   kPrivacy,
@@ -77,15 +82,11 @@ struct CategoryLook {
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"},
-    {L"\uE790", L"Appearance"},
-    {L"\uE737", L"Tabs"},
-    {L"\uE716", L"Profiles and spaces"},
-    {L"\uE950", L"Memory"},
-    {L"\uE896", L"Downloads"},
-    {L"\uEA18", L"Blocking"},
-    {L"\uE72E", L"Privacy"},
-    {L"\uE765", L"Keyboard and mouse"},
+    {L"\uE713", L"General"},   {L"\uE790", L"Appearance"},
+    {L"\uE737", L"Tabs"},      {L"\uE716", L"Profiles and spaces"},
+    {L"\uE950", L"Memory"},    {L"\uEA86", L"Extensions"},
+    {L"\uE896", L"Downloads"}, {L"\uEA18", L"Blocking"},
+    {L"\uE72E", L"Privacy"},   {L"\uE765", L"Keyboard and mouse"},
     {L"\uE946", L"About"},
 };
 
@@ -742,6 +743,23 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   add(kTabsCategory, Switch(kBookmarksOver, L"\uE734", L"Bookmarks over the tabs",
                             L"As icons. They stay on their page either way", s.look.bookmarks));
 
+  for (const ExtensionInfo& info : callbacks_.extensions()) {
+    PanelRow row = Switch(kEnableExtension, L"\uEA86", info.manifest.name, FromUtf8(info.version),
+                          info.enabled);
+    row.icon_url = ExtensionIconKey(info.item.id);
+    if (!info.manifest.options.empty()) {
+      row.buttons.push_back({.action = kOptionsExtension, .text = L"Options"});
+    }
+    row.buttons.push_back({.action = kRemoveExtension, .text = L"Remove"});
+    out.push_back({.category = kExtensionsCategory,
+                   .row = std::move(row),
+                   .target = {.time = 0, .url = FromUtf8(info.item.id)}});
+  }
+  add(kExtensionsCategory,
+      Card(L"\uE719", L"Find more",
+           L"Open the page of one at chromewebstore.google.com or microsoftedge.microsoft.com, and "
+           L"press the button that Sill shows over it"));
+
   const Spaces& spaces = callbacks_.spaces();
   const auto space_row = [&out](PanelRow row, uint32_t id) {
     out.push_back({.category = kSpacesCategory,
@@ -903,6 +921,12 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
   return out;
 }
 
+void Pages::OpenExtensions() {
+  category_ = kExtensionsCategory;
+  callbacks_.open_settings();
+  if (page_ == InternalPage::kSettings) Refresh(true);
+}
+
 void Pages::OpenSpaces() {
   category_ = kSpacesCategory;
   callbacks_.open_settings();
@@ -968,6 +992,23 @@ void Pages::OnSettingsAction(const Target& target, int action) {
     case kBlockAgain:
       callbacks_.block_again(target.url);
       break;
+    case kRemoveExtension:
+    case kOptionsExtension:
+    case kEnableExtension: {
+      // As it is: the list may change with it.
+      const std::vector<ExtensionInfo> all = callbacks_.extensions();
+      const auto found = std::ranges::find_if(all, [&target](const ExtensionInfo& info) {
+        return FromUtf8(info.item.id) == target.url;
+      });
+      if (found == all.end()) return;
+      if (action == kRemoveExtension) callbacks_.remove_extension(*found);
+      if (action == kOptionsExtension) {
+        callbacks_.open(L"chrome-extension://" + target.url + L"/" +
+                        FromUtf8(found->manifest.options));
+      }
+      if (action == kEnableExtension) callbacks_.enable_extension(*found, !found->enabled);
+      return;
+    }
     case kOpenSpace:
       callbacks_.space_action(SpaceAction::kOpen, static_cast<uint32_t>(target.time));
       return;

@@ -5,7 +5,8 @@
 
 namespace sill {
 
-enum class InternalPage { kNone, kHistory, kDownloads, kSettings, kBookmarks };
+// Extensions have a card only; the rest is in the settings.
+enum class InternalPage { kNone, kHistory, kDownloads, kSettings, kBookmarks, kExtensions };
 
 inline constexpr wchar_t kHistoryUrl[] = L"sill:history";
 inline constexpr wchar_t kDownloadsUrl[] = L"sill:downloads";

@@ -111,7 +111,7 @@ Save-Shot 'space-menu' (Get-Window 'SillMenu')
 [void][Native]::PostMessageW((Get-Window 'SillMenu'), 0x100, [IntPtr]38, [IntPtr]::Zero)
 [void][Native]::PostMessageW((Get-Window 'SillMenu'), 0x100, [IntPtr]13, [IntPtr]::Zero)
 Submit-Dialog ''
-Test-That 'and is deleted' ((Wait-For { (Get-State Space) -ne $apart } 5) -and -not (Test-Path "$data\session-$apart.txt"))
+Test-That 'and is deleted' (Wait-For { (Get-State Space) -ne $apart -and -not (Test-Path "$data\session-$apart.txt") } 5) "($(Test-Path "$data\session-$apart.txt"))"
 Test-That 'with what it held' (Wait-For { (Test-Path "$data\spaces-erase.txt") -and -not (Get-Content "$data\spaces-erase.txt" -Raw) } 15)
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web
