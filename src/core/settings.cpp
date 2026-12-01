@@ -77,6 +77,11 @@ std::string EncodeSettings(const Settings& settings) {
   Put(out, "scale", std::to_string(look.scale));
   Put(out, "glass", look.glass ? "1" : "0");
   Put(out, "motion", look.motion ? "1" : "0");
+  Put(out, "bookmarks_over_tabs", look.bookmarks ? "1" : "0");
+  Put(out, "close_always", look.close_always ? "1" : "0");
+  Put(out, "new_tab_last", settings.new_tab_last ? "1" : "0");
+  Put(out, "link_last", settings.link_last ? "1" : "0");
+  Put(out, "close_to_last", settings.close_to_last ? "1" : "0");
   for (const std::string& line : settings.unknown) (out += line) += '\n';
   return out;
 }
@@ -131,6 +136,16 @@ Settings DecodeSettings(std::string_view data) {
       ReadSwitch(value, settings.look.glass);
     } else if (name == "motion") {
       ReadSwitch(value, settings.look.motion);
+    } else if (name == "bookmarks_over_tabs") {
+      ReadSwitch(value, settings.look.bookmarks);
+    } else if (name == "close_always") {
+      ReadSwitch(value, settings.look.close_always);
+    } else if (name == "new_tab_last") {
+      ReadSwitch(value, settings.new_tab_last);
+    } else if (name == "link_last") {
+      ReadSwitch(value, settings.link_last);
+    } else if (name == "close_to_last") {
+      ReadSwitch(value, settings.close_to_last);
     } else if (!line.empty()) {
       settings.unknown.emplace_back(line);
     }

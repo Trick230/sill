@@ -166,6 +166,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   host_.SetStrict(settings_.strict);
   host_.SetColorScheme(settings_.look.theme);
+  host_.SetLinkLast(settings_.link_last);
+  model_.SetCloseToLast(settings_.close_to_last);
   pages_.TidyHistoryFile();
 
   // The host reacts first, so the window draws what the engine is already doing.
@@ -211,6 +213,8 @@ void Application::ApplySettings() {
   host_.SetLimits(LimitsFrom(options_, settings_));
   host_.SetStrict(settings_.strict);
   host_.SetColorScheme(settings_.look.theme);
+  host_.SetLinkLast(settings_.link_last);
+  model_.SetCloseToLast(settings_.close_to_last);
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   window_.SetAppearance(settings_.look);
 }
@@ -308,7 +312,7 @@ void Application::OnCommand(Command command) {
       if (active && active->IsBlank()) {
         window_.ShowField();  // one blank tab is enough
       } else {
-        model_.Add({}, true, true);
+        model_.Add({}, true, settings_.new_tab_last);
       }
       break;
     }

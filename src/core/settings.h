@@ -28,6 +28,8 @@ struct Appearance {
   int scale = 108;         // per cent
   bool glass = true;       // what is behind the window shows through
   bool motion = true;
+  bool bookmarks = true;      // over the tabs
+  bool close_always = false;  // the cross of every tab, not only under the pointer
 
   bool operator==(const Appearance&) const = default;
 };
@@ -45,6 +47,9 @@ struct Settings {
   std::wstring download_dir;  // empty for the folder of Windows
   bool ask_where = false;
   int history_days = 90;
+  bool new_tab_last = true;  // or next to the active one
+  bool link_last = false;
+  bool close_to_last = false;
   Appearance look;
 
   // Lines of names this version does not know, to be written back.

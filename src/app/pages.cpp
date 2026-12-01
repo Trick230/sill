@@ -43,16 +43,23 @@ enum Action {
   kScale,
   kGlass,
   kMotion,
+  kNewTabPlace,
+  kLinkPlace,
+  kAfterClose,
+  kCloseAlways,
+  kBookmarksOver,
   kCategory,  // and on, one for each
 };
 
 enum Category {
   kGeneral,
   kAppearance,
-  kBlockingCategory,
+  kTabsCategory,
   kMemory,
   kDownloadsCategory,
+  kBlockingCategory,
   kPrivacy,
+  kKeyboard,
   kAbout
 };
 
@@ -61,9 +68,9 @@ struct CategoryLook {
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"}, {L"\uE790", L"Appearance"}, {L"\uEA18", L"Blocking"},
-    {L"\uE950", L"Memory"},  {L"\uE896", L"Downloads"},  {L"\uE72E", L"Privacy"},
-    {L"\uE946", L"About"},
+    {L"\uE713", L"General"}, {L"\uE790", L"Appearance"},         {L"\uE737", L"Tabs"},
+    {L"\uE950", L"Memory"},  {L"\uE896", L"Downloads"},          {L"\uEA18", L"Blocking"},
+    {L"\uE72E", L"Privacy"}, {L"\uE765", L"Keyboard and mouse"}, {L"\uE946", L"About"},
 };
 
 constexpr size_t kMaxRows = 3'000;
@@ -675,8 +682,28 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
                               .on = engines[i].id == s.search});
   }
   add(kGeneral, std::move(search));
-  add(kGeneral, Switch(kRestore, L"\uE777", L"Open the tabs of the last time",
-                       L"Off, Sill starts with a blank tab", s.restore_session));
+  add(kTabsCategory, Switch(kRestore, L"\uE777", L"Open the tabs of the last time",
+                            L"Off, Sill starts with a blank tab", s.restore_session));
+
+  const auto either = [&add](int action, const wchar_t* glyph, std::wstring text,
+                             std::wstring detail, const wchar_t* first, const wchar_t* second,
+                             bool is_second) {
+    PanelRow row = Card(glyph, std::move(text), std::move(detail));
+    row.choices = true;
+    row.buttons.push_back({.action = action + kChoice, .text = first, .on = !is_second});
+    row.buttons.push_back({.action = action + 2 * kChoice, .text = second, .on = is_second});
+    add(kTabsCategory, std::move(row));
+  };
+  either(kNewTabPlace, L"\uE710", L"A new tab opens", L"The button, and Ctrl+T",
+         L"Next to this one", L"At the end", s.new_tab_last);
+  either(kLinkPlace, L"\uE71B", L"A link in a new tab opens", L"", L"Next to this one",
+         L"At the end", s.link_last);
+  either(kAfterClose, L"\uE8BB", L"Closing a tab goes to", L"", L"The one beside it",
+         L"The last one used", s.close_to_last);
+  add(kTabsCategory, Switch(kCloseAlways, L"\uE711", L"A cross on every tab",
+                            L"Off, only under the pointer", s.look.close_always));
+  add(kTabsCategory, Switch(kBookmarksOver, L"\uE734", L"Bookmarks over the tabs",
+                            L"As icons. They stay on their page either way", s.look.bookmarks));
 
   // Choices that are shown as they look.
   const auto pictures = [&add](int action, const wchar_t* glyph, std::wstring text,
@@ -772,7 +799,9 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"Ctrl+T, Ctrl+W", L"New tab, close tab"},
       {L"Ctrl+Shift+T", L"Open the closed tab again"},
       {L"Ctrl+L", L"Address"},
-      {L"Ctrl+Tab", L"Next tab"},
+      {L"Ctrl+Tab, Ctrl+Shift+Tab", L"Next tab, the one before"},
+      {L"Ctrl+1 to Ctrl+8, Ctrl+9", L"Tab by its place, last tab"},
+      {L"F5, Ctrl+R", L"Reload"},
       {L"Ctrl+Shift+B", L"Blocking on this site"},
       {L"Ctrl+D", L"Bookmark the page, or no longer"},
       {L"Ctrl+Shift+O", L"Bookmarks"},
@@ -781,8 +810,14 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       {L"Ctrl+,", L"Settings"},
   };
   for (const Shortcut& shortcut : kShortcuts) {
-    add(kAbout, Card(L"\uE765", shortcut.what, shortcut.keys));
+    add(kKeyboard, Card(L"\uE765", shortcut.what, shortcut.keys));
   }
+  constexpr Shortcut kMouse[] = {
+      {L"Middle button on a tab", L"Close it"},
+      {L"Middle button on a link or a bookmark", L"Open it behind"},
+      {L"Drag a tab or a bookmark", L"Change its place"},
+  };
+  for (const Shortcut& use : kMouse) add(kKeyboard, Card(L"\uE962", use.what, use.keys));
   return out;
 }
 
@@ -797,7 +832,7 @@ void Pages::ShowSettings(bool fresh) {
                         .glyph = kCategories[i].glyph,
                         .text = kCategories[i].name,
                         .on = query_.empty() && i == category_,
-                        .apart = i == kAbout});
+                        .apart = i == kBlockingCategory || i == kAbout});
   }
   std::vector<Target> targets;
   if (!note_.empty()) {
@@ -894,6 +929,21 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kMotion:
       s.look.motion = !s.look.motion;
+      break;
+    case kNewTabPlace:
+      s.new_tab_last = choice == 1;
+      break;
+    case kLinkPlace:
+      s.link_last = choice == 1;
+      break;
+    case kAfterClose:
+      s.close_to_last = choice == 1;
+      break;
+    case kCloseAlways:
+      s.look.close_always = !s.look.close_always;
+      break;
+    case kBookmarksOver:
+      s.look.bookmarks = !s.look.bookmarks;
       break;
     case kClearHistory:
       if (Confirm(action)) {

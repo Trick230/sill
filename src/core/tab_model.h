@@ -17,6 +17,7 @@ struct Tab {
   std::wstring title;
   double scroll_y = 0;  // restored when a discarded page comes back
   uint64_t last_used_ms = 0;
+  uint64_t turn = 0;  // the higher, the later it was in front; 0 for never
 
   bool IsBlank() const { return url.empty(); }
 };
@@ -41,6 +42,9 @@ class TabModel {
   TabModel& operator=(const TabModel&) = delete;
 
   void AddObserver(TabModelObserver* observer) { observers_.push_back(observer); }
+
+  // Where closing the active tab leads: to the last one that was in front, or to its neighbour.
+  void SetCloseToLast(bool on) { close_to_last_ = on; }
 
   void Restore(std::vector<Tab> tabs, size_t active);
   // Next to the active tab, or after all of them.
@@ -72,6 +76,8 @@ class TabModel {
   std::vector<std::wstring> closed_;
   std::vector<TabModelObserver*> observers_;
   size_t active_ = 0;
+  uint64_t turn_ = 0;
+  bool close_to_last_ = false;
   TabId next_id_ = 1;
 };
 

@@ -61,6 +61,22 @@ TEST(CloseActiveSelectsNeighbour) {
   CHECK(model.active_id() == a);
 }
 
+TEST(CloseActiveGoesToTheLastInFront) {
+  TabModel model(FixedClock);
+  model.SetCloseToLast(true);
+  model.Restore({}, 0);
+  const TabId first = model.active_id();
+  const TabId a = model.Add(L"a", true);
+  const TabId b = model.Add(L"b", true);
+  model.Add(L"never", false);
+  model.Select(first);
+  model.Select(b);
+  model.Close(b);
+  CHECK(model.active_id() == first);
+  model.Close(first);
+  CHECK(model.active_id() == a);
+}
+
 TEST(CloseBeforeActiveKeepsActive) {
   TabModel model(FixedClock);
   model.Restore({}, 0);

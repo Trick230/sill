@@ -73,6 +73,10 @@ class Sidebar {
   }
   void EndTileDrag() { tile_from_ = tile_to_ = 0; }
   size_t NearestTile(POINT point) const;
+  void SetShown(bool bookmarks, bool close_always) {
+    show_bookmarks_ = bookmarks;
+    close_always_ = close_always;
+  }
   void SetDivider(bool divider) { divider_ = divider; }
   void SetEditing(bool editing) { editing_ = editing; }
   // From 0 to 1 while files come in, negative otherwise.
@@ -167,6 +171,8 @@ class Sidebar {
   int width_ = 232;
   bool at_right_ = false;
   bool divider_ = true;
+  bool show_bookmarks_ = true;
+  bool close_always_ = false;
   int height_ = 0;
   int scroll_ = 0;
   float downloading_ = -1;

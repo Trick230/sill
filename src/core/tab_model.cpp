@@ -54,7 +54,11 @@ void TabModel::Close(TabId id) {
   }
   if (index < active_ || active_ == tabs_.size()) --active_;
   if (was_active) {
-    Activate(active_, kNoTab);
+    size_t next = active_;
+    for (size_t i = 0; close_to_last_ && i < tabs_.size(); ++i) {
+      if (tabs_[i].turn > tabs_[next].turn) next = i;
+    }
+    Activate(next, kNoTab);
   } else {
     NotifyChanged();
   }
@@ -136,6 +140,7 @@ void TabModel::Activate(size_t index, TabId previous) {
   if (Tab* tab = FindMutable(previous)) tab->last_used_ms = clock_();
   active_ = index;
   tabs_[index].last_used_ms = clock_();
+  tabs_[index].turn = ++turn_;
   const TabId current = tabs_[index].id;
   for (TabModelObserver* o : observers_) o->OnActiveTabChanged(previous, current);
   NotifyChanged();

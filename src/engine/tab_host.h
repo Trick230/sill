@@ -65,7 +65,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void GoForward();
   bool CanGoBack() const;
   bool CanGoForward() const;
-  void CloseAll();  // before the parent window is destroyed
+  void CloseAll();                                // before the parent window is destroyed
+  void SetLinkLast(bool on) { link_last_ = on; }  // new tabs of pages: after all, or next to it
   void SetLimits(const DiscardLimits& limits) { limits_ = limits; }
   void SetStrict(bool strict) { blocker_.SetStrict(strict); }
   // Cookies, cache and the rest, of every site. False when the engine does not run.
@@ -163,6 +164,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   RECT bounds_{};
   ThemeChoice scheme_ = ThemeChoice::kSystem;
   int corners_ = 0;
+  bool link_last_ = false;
   bool window_visible_ = true;
   uint64_t warm_until_ms_ = 0;
   uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize

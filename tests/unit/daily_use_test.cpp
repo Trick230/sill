@@ -30,6 +30,9 @@ TEST(SettingsRoundTrip) {
   s.search = "ecosia";
   s.download_dir = L"D:\\caf\u00e9 = x";
   s.history_days = Settings::kForever;
+  s.new_tab_last = false;
+  s.link_last = true;
+  s.close_to_last = true;
   s.look = {.theme = ThemeChoice::kDark,
             .card = true,
             .column_right = true,

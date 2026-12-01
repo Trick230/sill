@@ -232,6 +232,7 @@ void MainWindow::Layout() {
   sidebar_.SetPlace(look_.column_right ? static_cast<int>(ClientRect(hwnd_).right) - width : 0,
                     look_.column_width, look_.column_right);
   sidebar_.SetDivider(!look_.card);
+  sidebar_.SetShown(look_.bookmarks, look_.close_always);
   const int corners = IsCard() ? Scale(metrics::kRadius, dpi_) : 0;
   host_.SetCorners(corners);
   panel_.SetCorners(corners);

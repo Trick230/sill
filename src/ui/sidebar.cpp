@@ -198,6 +198,7 @@ int Sidebar::TileColumns() const {
 }
 
 size_t Sidebar::TileCount() const {
+  if (!show_bookmarks_) return 0;
   return std::min(Marks().size(), static_cast<size_t>(TileColumns()) * kTileRows);
 }
 
@@ -463,14 +464,15 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
   }
   const RECT close = RowCloseRect(row);
   const bool hovered = hover_.tab == tab.id && drag_ == kNoTab;
-  const RECT text{left, row.top, hovered ? close.left : row.right - Scale(metrics::kRowLead, dpi_),
+  const bool closes = hovered || close_always_;
+  const RECT text{left, row.top, closes ? close.left : row.right - Scale(metrics::kRowLead, dpi_),
                   row.bottom};
   painter.Text(RowTitle(tab), text, TextStyle::kBody,
                Faded(look.active ? theme.text : theme.text_muted, look.presence), TextAlign::kLeft);
-  if (hovered) {
-    const Color glyph = hover_.kind == Kind::kTabClose ? theme.text : theme.text_muted;
-    painter.Text(kGlyphClose, close, TextStyle::kIcon, Faded(glyph, look.hover),
-                 TextAlign::kCenter);
+  if (closes) {
+    const Color glyph = hovered && hover_.kind == Kind::kTabClose ? theme.text : theme.text_muted;
+    painter.Text(kGlyphClose, close, TextStyle::kIcon,
+                 Faded(glyph, close_always_ ? look.presence : look.hover), TextAlign::kCenter);
   }
 }
 

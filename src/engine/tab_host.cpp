@@ -505,7 +505,7 @@ void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEvent
                        ui_thread_.Poster(),
                        ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args), deferral)] {
     if (alive.expired()) return;
-    const TabId id = model_.Add({}, false);
+    const TabId id = model_.Add({}, false, link_last_);
     // Taken out when given, so that the page is told at once and not when the function goes.
     auto waiting = std::make_shared<std::shared_ptr<WindowRequest>>(request);
     CreateView(id, [waiting](TabView& view) {
