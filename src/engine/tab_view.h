@@ -91,6 +91,10 @@ class TabView {
   void SubscribeDownloads();
   void SubscribeFrames();
   void SubscribeIcon();
+  // Asks the page, as the engine only gives the icon at the size of its own tabs.
+  void AskForIcon(const std::wstring& uri, const std::wstring& host);
+  void TakeSmallIcon();
+  std::wstring SourceHost() const;
   void SubscribeSound();
 
   // Every frame of the page, nested ones included.
@@ -108,6 +112,8 @@ class TabView {
   std::wstring page_script_;     // registered, or on its way
   std::wstring page_script_id_;  // once it is
   uint32_t page_script_turn_ = 0;
+  std::wstring icon_uri_;  // the last that was asked for, and whose it is
+  std::wstring icon_host_;
   COLORREF canvas_color_ = CLR_INVALID;
   bool visible_ = false;
   bool suspended_ = false;

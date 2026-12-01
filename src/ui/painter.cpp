@@ -47,14 +47,17 @@ void Painter::CreateFormats(UINT dpi) {
     bool icons;
   };
   static constexpr Style kStyle[kStyles] = {
-      {14, DWRITE_FONT_WEIGHT_MEDIUM, false}, {9.5f, DWRITE_FONT_WEIGHT_BOLD, false},
-      {10, DWRITE_FONT_WEIGHT_NORMAL, true},  {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
+      {14, DWRITE_FONT_WEIGHT_MEDIUM, false}, {10.5f, DWRITE_FONT_WEIGHT_BOLD, false},
+      {13, DWRITE_FONT_WEIGHT_NORMAL, true},  {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
       {16, DWRITE_FONT_WEIGHT_MEDIUM, false}, {12, DWRITE_FONT_WEIGHT_MEDIUM, false},
-      {14, DWRITE_FONT_WEIGHT_BOLD, false},   {14, DWRITE_FONT_WEIGHT_NORMAL, true},
+      {14, DWRITE_FONT_WEIGHT_BOLD, false},   {16, DWRITE_FONT_WEIGHT_NORMAL, true},
       {19, DWRITE_FONT_WEIGHT_BOLD, false}};
   for (size_t i = 0; i < kStyles; ++i) {
     const Style& style = kStyle[i];
-    const float size = style.size * static_cast<float>(dpi) / 96.0f;
+    float size = style.size * static_cast<float>(dpi) / 96.0f;
+    // The lines of the icons only fall on whole pixels at even sizes.
+    if (style.icons) size = 2 * std::round(size / 2);
+    sizes_[i] = style.icons ? static_cast<int>(size) : 0;
     if (FAILED(dwrite_->CreateTextFormat(style.icons ? L"Segoe Fluent Icons" : fonts_.family(),
                                          style.icons ? nullptr : fonts_.collection(), style.weight,
                                          DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
@@ -221,7 +224,15 @@ void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, Co
   if (!format || !brush) return;
   format->SetTextAlignment(align == TextAlign::kCenter ? DWRITE_TEXT_ALIGNMENT_CENTER
                                                        : DWRITE_TEXT_ALIGNMENT_LEADING);
-  target_->DrawText(text.data(), static_cast<UINT32>(text.size()), format, ToRect(rect), brush,
+  RECT place = rect;
+  if (const int size = sizes_[static_cast<size_t>(style)];
+      size > 0 && align == TextAlign::kCenter) {
+    place.left += (rect.right - rect.left - size) / 2;
+    place.top += (rect.bottom - rect.top - size) / 2;
+    place.right = place.left + size;
+    place.bottom = place.top + size;
+  }
+  target_->DrawText(text.data(), static_cast<UINT32>(text.size()), format, ToRect(place), brush,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 

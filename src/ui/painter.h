@@ -69,6 +69,7 @@ class Painter {
   ComPtr<ID2D1DCRenderTarget> target_;
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<IDWriteTextFormat> formats_[kStyles];
+  int sizes_[kStyles]{};  // of the icons, in pixels
   UINT format_dpi_ = 0;
 };
 

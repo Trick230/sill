@@ -96,14 +96,21 @@ IconImage IconCache::Decode(const std::string& png, int size) {
   ComPtr<IWICBitmapFrameDecode> frame;
   ComPtr<IWICBitmapScaler> scaler;
   ComPtr<IWICFormatConverter> converter;
-  const auto side = static_cast<UINT>(size);
+  UINT width = 0;
+  UINT height = 0;
   auto* bytes = reinterpret_cast<BYTE*>(const_cast<char*>(png.data()));  // only read
   if (FAILED(factory_->CreateStream(stream.Out())) ||
       FAILED(stream->InitializeFromMemory(bytes, static_cast<DWORD>(png.size()))) ||
       FAILED(factory_->CreateDecoderFromStream(stream.get(), nullptr,
                                                WICDecodeMetadataCacheOnDemand, decoder.Out())) ||
-      FAILED(decoder->GetFrame(0, frame.Out())) ||
-      FAILED(factory_->CreateBitmapScaler(scaler.Out())) ||
+      FAILED(decoder->GetFrame(0, frame.Out())) || FAILED(frame->GetSize(&width, &height))) {
+    return {};
+  }
+  // One that is only a little too small would be blurred: it stands as it is, in the middle.
+  const bool close =
+      width == height && static_cast<int>(width) < size && static_cast<int>(width) * 5 >= size * 4;
+  const auto side = close ? width : static_cast<UINT>(size);
+  if (FAILED(factory_->CreateBitmapScaler(scaler.Out())) ||
       FAILED(scaler->Initialize(frame.get(), side, side, WICBitmapInterpolationModeFant)) ||
       FAILED(factory_->CreateFormatConverter(converter.Out())) ||
       FAILED(converter->Initialize(scaler.get(), GUID_WICPixelFormat32bppPBGRA,
@@ -113,10 +120,13 @@ IconImage IconCache::Decode(const std::string& png, int size) {
   }
   IconImage image;
   image.size = size;
-  image.pixels.resize(static_cast<size_t>(side) * side);
-  if (FAILED(converter->CopyPixels(nullptr, side * 4,
-                                   static_cast<UINT>(image.pixels.size() * sizeof(uint32_t)),
-                                   reinterpret_cast<BYTE*>(image.pixels.data())))) {
+  image.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size));
+  const UINT stride = static_cast<UINT>(size) * 4;
+  const UINT before = (static_cast<UINT>(size) - side) / 2;  // at the left and above
+  const size_t first = static_cast<size_t>(before) * static_cast<size_t>(size) + before;
+  if (FAILED(converter->CopyPixels(
+          nullptr, stride, static_cast<UINT>((image.pixels.size() - first) * sizeof(uint32_t)),
+          reinterpret_cast<BYTE*>(image.pixels.data() + first)))) {
     return {};
   }
   return image;

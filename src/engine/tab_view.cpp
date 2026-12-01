@@ -1,12 +1,18 @@
 #include "engine/tab_view.h"
 
 #include <cstdlib>
+#include <optional>
 #include <string_view>
+#include <utility>
+
+#include "core/base64.h"
+#include "core/url_input.h"
 
 namespace sill {
 namespace {
 
 constexpr size_t kMaxIconBytes = 256 << 10;
+constexpr size_t kMaxIconUri = 64 << 10;
 
 // Returns "1 <scroll>" when nothing typed would be lost, otherwise "0 <scroll>".
 constexpr wchar_t kProbeScript[] =
@@ -27,6 +33,67 @@ ProbeResult ParseProbe(std::wstring_view json) {
   result.safe = json[1] == L'1';
   result.scroll_y = std::wcstod(json.data() + 3, nullptr);
   return result;
+}
+
+// Draws the icon of the page at 64 pixels. Empty when there is none of that size, or the page may
+// not read it.
+constexpr wchar_t kIconScript[] =
+    LR"js((async (chosen) => {
+  const side = 64;
+  const size = (link) => Math.max(0, ...(link.sizes?.value || '').toLowerCase().split(/\s+/)
+      .map((s) => (s === 'any' ? side : parseInt(s) || 0)));
+  const links = [...document.querySelectorAll('link[rel~="icon" i]')]
+      .filter((link) => link.href && (!link.media || matchMedia(link.media).matches));
+  const large = links.filter((link) => size(link) >= 32)
+      .sort((a, b) => Math.abs(size(a) - side) - Math.abs(size(b) - side));
+  const urls = [...new Set([chosen, ...large.map((l) => l.href), ...links.map((l) => l.href)])];
+  for (const url of urls.slice(0, 4)) {
+    try {
+      const image = new Image();
+      image.crossOrigin = 'anonymous';
+      image.src = url;
+      await Promise.race([image.decode(), new Promise((_, no) => setTimeout(no, 4000))]);
+      const drawn = /\.svg([?#]|$)|^data:image\/svg/i.test(url);
+      const w = image.naturalWidth || side, h = image.naturalHeight || side;
+      if (!drawn && Math.max(w, h) < 24) continue;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = side;
+      const context = canvas.getContext('2d');
+      context.imageSmoothingQuality = 'high';
+      const scale = side / Math.max(w, h);
+      context.drawImage(image, (side - w * scale) / 2, (side - h * scale) / 2, w * scale, h * scale);
+      return canvas.toDataURL('image/png');
+    } catch {}
+  }
+  return '';
+}))js";
+
+std::wstring JsonString(std::wstring_view text) {
+  std::wstring out = L"\"";
+  for (const wchar_t c : text) {
+    if (c == L'"' || c == L'\\') {
+      out += L'\\';
+      out += c;
+    } else if (c < 0x20 || c == 0x2028 || c == 0x2029) {
+      constexpr wchar_t kDigits[] = L"0123456789abcdef";
+      out += L"\\u";
+      for (int shift = 12; shift >= 0; shift -= 4) out += kDigits[(c >> shift) & 0xF];
+    } else {
+      out += c;
+    }
+  }
+  return out + L'"';
+}
+
+// The picture in what the script answered.
+std::string PngIn(std::wstring_view json) {
+  constexpr std::wstring_view kStart = L"\"data:image/png;base64,";
+  const size_t start = json.find(kStart);
+  if (start == std::wstring_view::npos) return {};
+  json.remove_prefix(start + kStart.size());
+  const size_t end = json.find(L'"');
+  if (end == std::wstring_view::npos || end > kMaxIconBytes) return {};
+  return DecodeBase64(json.substr(0, end)).value_or("");
 }
 
 std::string ReadStream(IStream* stream, size_t max_bytes) {
@@ -347,27 +414,70 @@ void TabView::SubscribeIcon() {
   if (!view15) return;
   EventRegistrationToken token;
   view15->add_FaviconChanged(
-      SILL_CALLBACK(
-          FaviconChangedEventHandler,
-          [this](ICoreWebView2* sender, IUnknown*) {
-            const auto shared = ComPtr<ICoreWebView2>::Share(sender);
-            const auto source = SILL_AS(shared, ICoreWebView2_15);
-            CoString uri;
-            if (!source || FAILED(source->get_FaviconUri(uri.Out())) || !*uri.c_str()) {
-              return;
-            }
-            source->GetFavicon(
-                COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
-                SILL_CALLBACK(GetFaviconCompletedHandler, [this,
-                                                           alive = std::weak_ptr<int>(alive_)](
-                                                              HRESULT status, IStream* stream) {
-                  if (alive.expired() || FAILED(status) || !stream) return;
-                  const std::string png = ReadStream(stream, kMaxIconBytes);
-                  if (!png.empty()) delegate_->OnViewIcon(id_, png);
-                }).get());
-          })
+      SILL_CALLBACK(FaviconChangedEventHandler,
+                    [this](ICoreWebView2* sender, IUnknown*) {
+                      const auto shared = ComPtr<ICoreWebView2>::Share(sender);
+                      const auto source = SILL_AS(shared, ICoreWebView2_15);
+                      CoString uri;
+                      if (!source || FAILED(source->get_FaviconUri(uri.Out())) || !*uri.c_str()) {
+                        return;
+                      }
+                      std::wstring host = SourceHost();
+                      if (icon_uri_ == uri.c_str() && icon_host_ == host) return;
+                      icon_uri_ = uri.c_str();
+                      icon_host_ = std::move(host);
+                      if (icon_uri_.size() > kMaxIconUri) {
+                        TakeSmallIcon();
+                      } else {
+                        AskForIcon(icon_uri_, icon_host_);
+                      }
+                    })
           .get(),
       &token);
+}
+
+std::wstring TabView::SourceHost() const {
+  CoString source;
+  return SUCCEEDED(view_->get_Source(source.Out())) ? DisplayHost(source.c_str()) : std::wstring();
+}
+
+void TabView::AskForIcon(const std::wstring& uri, const std::wstring& host) {
+  const std::wstring parameters = L"{\"expression\":" +
+                                  JsonString(kIconScript + (L"(" + JsonString(uri) + L")")) +
+                                  L",\"awaitPromise\":true,\"returnByValue\":true}";
+  const HRESULT result = view_->CallDevToolsProtocolMethod(
+      L"Runtime.evaluate", parameters.c_str(),
+      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
+                                                                 alive = std::weak_ptr<int>(alive_),
+                                                                 uri, host](HRESULT status,
+                                                                            LPCWSTR json) {
+        // Another page may have come meanwhile.
+        if (alive.expired() || icon_uri_ != uri || icon_host_ != host || SourceHost() != host) {
+          return;
+        }
+        const std::string png = SUCCEEDED(status) && json ? PngIn(json) : std::string();
+        if (png.empty()) {
+          TakeSmallIcon();
+          icon_uri_.clear();  // it may have been in the middle of a reload: asked for again
+        } else {
+          delegate_->OnViewIcon(id_, png);
+        }
+      }).get());
+  if (FAILED(result)) TakeSmallIcon();
+}
+
+void TabView::TakeSmallIcon() {
+  const auto view15 = SILL_AS(view_, ICoreWebView2_15);
+  if (!view15) return;
+  view15->GetFavicon(
+      COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
+      SILL_CALLBACK(GetFaviconCompletedHandler, [this, alive = std::weak_ptr<int>(alive_),
+                                                 host = icon_host_](HRESULT status,
+                                                                    IStream* stream) {
+        if (alive.expired() || FAILED(status) || !stream || SourceHost() != host) return;
+        const std::string png = ReadStream(stream, kMaxIconBytes);
+        if (!png.empty()) delegate_->OnViewIcon(id_, png);
+      }).get());
 }
 
 void TabView::Navigate(const std::wstring& url) {

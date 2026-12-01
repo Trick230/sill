@@ -348,6 +348,7 @@ try {
   Send-Command $cmd.ToggleBlocking
   Test-That 'and on again' (Wait-For { (& $ads) -eq 'banner 0 exception 1 domain 0 plain 1' } 10) "($(& $ads))"
   Test-That 'site icon in the tab' (Wait-For { (Get-ClientColor 28 (Get-RowY 0)) -eq 0xFF0000 } 10)
+  Test-That 'kept larger than the engine gives it' (@(Get-ChildItem "$data\Icons\*.png" | Where-Object { [IO.File]::ReadAllBytes($_.FullName)[19] -eq 64 }).Count -gt 0)
   $workers = @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.url -match '^chrome-extension' })
   Test-That 'no extension process' ($workers.Count -eq 0)
   Test-That 'clean exit' (Stop-Sill)
