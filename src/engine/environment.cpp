@@ -24,6 +24,23 @@ void Environment::Get(ReadyCallback callback) {
   if (FAILED(result)) Finish(nullptr);
 }
 
+HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
+                         ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler) {
+  const auto environment10 =
+      SILL_AS(ComPtr<ICoreWebView2Environment>::Share(environment), ICoreWebView2Environment10);
+  ComPtr<ICoreWebView2ControllerOptions> options;
+  wchar_t locale[LOCALE_NAME_MAX_LENGTH]{};
+  if (environment10 &&
+      SUCCEEDED(environment10->CreateCoreWebView2ControllerOptions(options.Out())) &&
+      GetUserDefaultLocaleName(locale, LOCALE_NAME_MAX_LENGTH) > 0) {
+    if (const auto options2 = SILL_AS(options, ICoreWebView2ControllerOptions2)) {
+      options2->put_ScriptLocale(locale);
+    }
+    return environment10->CreateCoreWebView2ControllerWithOptions(parent, options.get(), handler);
+  }
+  return environment->CreateCoreWebView2Controller(parent, handler);
+}
+
 void Environment::Finish(ICoreWebView2Environment* environment) {
   environment_ = ComPtr<ICoreWebView2Environment>::Share(environment);
   const std::vector<ReadyCallback> waiting = std::exchange(waiting_, {});

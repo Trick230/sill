@@ -31,6 +31,7 @@ class FindBar {
   void Show(POINT corner, UINT dpi, const Theme& theme, bool motion);
   void MoveTo(POINT corner, UINT dpi);
   void Hide();
+  void SetQuery(std::wstring text);     // without looking for it
   void SetFound(int index, int count);  // from 1; 0 for none
   bool HasFocus() const { return hwnd_ && GetFocus() == hwnd_; }
   bool visible() const { return visible_; }

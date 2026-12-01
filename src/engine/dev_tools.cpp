@@ -44,16 +44,23 @@ constexpr wchar_t kBridge[] =
     if (session) message.sessionId = session;
     give(message);
   };
-  // The panel of the last time, or the elements, over the page of news that comes first.
+  // In the language of Sill, and not in that of the sites.
+  Object.defineProperty(navigator, 'language', { get: () => 'en-US' });
+  Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+  // The panel of the last time, or the elements, and no page of news.
   let wanted = 'elements';
   let touched = false;
   try { wanted = JSON.parse(localStorage.getItem('panel-selected-tab')) || wanted; } catch {}
+  if (wanted === 'welcome') wanted = 'elements';
   addEventListener('pointerdown', () => { touched = true; }, true);
-  window.sillShow = async () => {
-    const { ViewManager } = await import('./ui/legacy/legacy.js');
+  window.sillShow = async (panel) => {
+    const { ViewManager, InspectorView } = await import('./ui/legacy/legacy.js');
+    const { Settings } = await import('./core/common/common.js');
+    try { Settings.Settings.instance().moduleSetting('welcome.show-welcome-tab').set(false); } catch {}
     for (const wait of [0, 300, 1000]) {
       await new Promise((done) => setTimeout(done, wait));
-      if (!touched) await ViewManager.ViewManager.instance().showView(wanted);
+      if (panel && !touched) await ViewManager.ViewManager.instance().showView(wanted);
+      try { InspectorView.InspectorView.instance().tabbedPane.closeTab('welcome'); } catch {}
     }
   };
 })())js";
@@ -259,7 +266,9 @@ void DevTools::OnMessage(const std::wstring& message) {
         }
         Reply(id, session, SUCCEEDED(status), answer);
         if (method == L"DOM.getDocument") {
-          if (!ready_ && !inspect_) RunInTools(L"sillShow().catch(() => {})");
+          if (!ready_)
+            RunInTools(inspect_ ? L"sillShow(false).catch(() => {})"
+                                : L"sillShow(true).catch(() => {})");
           ready_ = true;
           InspectNow();
         }

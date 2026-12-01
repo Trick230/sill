@@ -142,6 +142,13 @@ void FindBar::SetFound(int index, int count) {
   if (visible_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
+void FindBar::SetQuery(std::wstring text) {
+  text_ = std::move(text);
+  selected_ = !text_.empty();
+  index_ = count_ = 0;
+  if (visible_) InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 void FindBar::SetText(std::wstring text) {
   if (text.size() > kMaxText) text.resize(kMaxText);
   selected_ = false;

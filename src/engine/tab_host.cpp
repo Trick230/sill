@@ -402,7 +402,7 @@ void TabHost::CreateView(TabId id, ViewReady ready) {
             OnControllerCreated(id, generation, SUCCEEDED(result) ? controller : nullptr, ready);
           }
         });
-    if (FAILED(environment->CreateCoreWebView2Controller(parent_, handler.get()))) {
+    if (FAILED(CreateController(environment, parent_, handler.get()))) {
       FailPage(id, generation);
     }
   });

@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <functional>
+#include <map>
 #include <string>
 
 #include "core/internal_pages.h"
@@ -154,6 +155,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnMotionTimer();
   void InvalidateSidebar();
   POINT FindCorner() const;
+  std::wstring FindPage() const;  // the address, without what is after '#'
+  void FollowFind();
   void LayoutSuggestions();
   void InvalidateSuggestions();
 
@@ -172,6 +175,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   SuggestionList suggestions_{icons_};
   Popover popover_{painter_, icons_};
   FindBar find_{painter_};
+  // What was looked for in each tab, and in which page.
+  struct FindText {
+    std::wstring page;
+    std::wstring text;
+  };
+  std::map<TabId, FindText> find_texts_;
   int found_ = 0;  // how many times the text is in the page
   bool fullscreen_ = false;
   bool sizing_tools_ = false;

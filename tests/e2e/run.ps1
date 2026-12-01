@@ -417,6 +417,19 @@ try {
   [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int][char]'z', [IntPtr]::Zero)
   Test-That 'and not when it is not there' (Wait-For { (Get-State Found) -eq 0 } 5)
   [void][Native]::PostMessageW($bar, 0x100, [IntPtr]27, [IntPtr]::Zero); Start-Sleep -Milliseconds 200
+  Send-Command $cmd.Find
+  [void][Native]::PostMessageW($bar, 0x100, [IntPtr]13, [IntPtr]::Zero); Start-Sleep -Milliseconds 400
+  Test-That 'a page remembers its own text' ((Get-State Found) -eq 0)
+  [void][Native]::PostMessageW($bar, 0x100, [IntPtr]8, [IntPtr]::Zero)
+  foreach ($c in 'pla'.ToCharArray()) { [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int]$c, [IntPtr]::Zero) }
+  [void](Wait-For { (Get-State Found) -gt 0 } 5)
+  [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => history.pushState(0, "", "/plain?other"), 10)'); Start-Sleep -Milliseconds 600
+  Send-Command $cmd.FindNext; Start-Sleep -Milliseconds 400
+  [void][Native]::PostMessageW($bar, 0x102, [IntPtr][int][char]'l', [IntPtr]::Zero)
+  Test-That 'and another one starts with none' (Wait-For { (Get-State Found) -eq 1 } 5) "($(Get-State Found))"
+  [void][Native]::PostMessageW($bar, 0x100, [IntPtr]27, [IntPtr]::Zero); Start-Sleep -Milliseconds 300
+  [void](Invoke-Page $port "$url/plain" 'void setTimeout(() => history.pushState(0, "", "/plain"), 10)'); Start-Sleep -Milliseconds 600
+  Test-That 'sites are asked for the languages of the user' ((Invoke-Page $port "$url/plain" 'navigator.language').StartsWith((Get-Culture).TwoLetterISOLanguageName) -or (Get-Culture).Name -eq '')
   Send-Command $cmd.DevTools
   Test-That 'the developer tools are beside the page' (Wait-For { (Get-State Tools) -eq 1 } 3)
   $tree = { try { Invoke-Page $port 'devtools://' '(function has(n) { return (n.textContent || "").includes("plain") || [...(n.querySelectorAll ? n.querySelectorAll("*") : [])].some((e) => e.shadowRoot && has(e.shadowRoot)) })(document.body)' } catch { $false } }

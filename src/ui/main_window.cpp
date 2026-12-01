@@ -153,7 +153,10 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
     return host_.IsBlockingOff(tab.url) ? std::wstring(L" (ads allowed)") : std::wstring();
   });
   FindBar::Callbacks find;
-  find.on_text = [this](const std::wstring& text) { host_.Find(text, true); };
+  find.on_text = [this](const std::wstring& text) {
+    find_texts_[model_.active_id()] = {FindPage(), text};
+    host_.Find(text, true);
+  };
   find.on_step = [this](bool forward) { StepFind(forward); };
   find.on_close = [this] { HideFind(); };
   if (!find_.Create(hwnd_, instance, std::move(find))) return false;
@@ -352,9 +355,24 @@ POINT MainWindow::FindCorner() const {
 void MainWindow::ShowFind() {
   if (host_.ActiveStatus() != PageStatus::kLive) return;
   const bool again = find_.visible();
+  if (!again) FollowFind();
   find_.Show(FindCorner(), dpi_, theme_, HasMotion());
   HideField();  // once it has not the focus, which it would give to the page
   if (!again && !find_.text().empty()) host_.Find(find_.text(), true);
+}
+
+std::wstring MainWindow::FindPage() const {
+  const Tab* tab = model_.Find(model_.active_id());
+  return tab ? tab->url.substr(0, tab->url.find(L'#')) : std::wstring();
+}
+
+void MainWindow::FollowFind() {
+  // Each page has a text of its own, and another page in the tab starts with none.
+  const auto it = find_texts_.find(model_.active_id());
+  const bool same = it != find_texts_.end() && it->second.page == FindPage();
+  if (it != find_texts_.end() && !same) find_texts_.erase(it);
+  std::wstring text = same ? find_texts_[model_.active_id()].text : std::wstring();
+  if (text != find_.text()) find_.SetQuery(std::move(text));
 }
 
 void MainWindow::HideFind() {
@@ -413,6 +431,11 @@ void MainWindow::OnTabsChanged() {
   const bool blank = !tab || tab->IsBlank();
   std::wstring title = blank ? L"Sill" : (tab->title.empty() ? DisplayHost(tab->url) : tab->title);
   SetWindowTextW(hwnd_, title.c_str());
+  if (const auto it = find_texts_.find(model_.active_id());
+      find_.visible() && it != find_texts_.end() && it->second.page != FindPage()) {
+    host_.StopFind();
+    FollowFind();
+  }
   if (!blank && field_.visible() && !field_.in_column()) HideField();
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   Animate();
@@ -585,6 +608,7 @@ void MainWindow::EndDrag() {
 }
 
 void MainWindow::OnTabClosing(TabId id) {
+  find_texts_.erase(id);
   if (id == press_.tab) EndDrag();
 }
 

@@ -1,6 +1,10 @@
 #include "engine/environment_options.h"
 
+#include <algorithm>
 #include <cwchar>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace sill {
 namespace {
@@ -15,6 +19,38 @@ HRESULT CopyString(const wchar_t* text, LPWSTR* out) {
   if (!*out) return E_OUTOFMEMORY;
   std::wmemcpy(*out, text, bytes / sizeof(wchar_t));
   return S_OK;
+}
+
+// Those of the user, the first one first, each with its family after it.
+std::wstring UserLanguages() {
+  wchar_t list[512]{};
+  DWORD bytes = sizeof(list) - 2 * sizeof(wchar_t);  // always ends with two zeros
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\International\\User Profile", L"Languages",
+                   RRF_RT_REG_MULTI_SZ, nullptr, list, &bytes) != ERROR_SUCCESS) {
+    std::ranges::fill(list, wchar_t{});
+    GetUserDefaultLocaleName(list, LOCALE_NAME_MAX_LENGTH);
+  }
+  std::vector<std::wstring> languages;
+  const auto add = [&languages](std::wstring_view name) {
+    const auto plain = [](wchar_t c) {
+      return (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') || (c >= L'0' && c <= L'9') ||
+             c == L'-';
+    };
+    if (!name.empty() && std::ranges::all_of(name, plain) &&
+        std::ranges::find(languages, name) == languages.end()) {
+      languages.emplace_back(name);
+    }
+  };
+  for (const wchar_t* name = list; *name; name += std::wcslen(name) + 1) {
+    const std::wstring_view whole = name;
+    add(whole);
+    add(whole.substr(0, whole.find(L'-')));
+  }
+  add(L"en-US");
+  add(L"en");
+  std::wstring out;
+  for (const std::wstring& language : languages) (out += out.empty() ? L"" : L",") += language;
+  return out;
 }
 
 class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
@@ -47,10 +83,13 @@ class EnvironmentOptions final : public ICoreWebView2EnvironmentOptions,
   }
 
   HRESULT STDMETHODCALLTYPE get_AdditionalBrowserArguments(LPWSTR* value) override {
-    return CopyString(L"", value);
+    // The language below would also be the one that sites are asked for.
+    return CopyString((L"--accept-lang=" + UserLanguages()).c_str(), value);
   }
   HRESULT STDMETHODCALLTYPE put_AdditionalBrowserArguments(LPCWSTR) override { return E_NOTIMPL; }
-  HRESULT STDMETHODCALLTYPE get_Language(LPWSTR* value) override { return CopyString(L"", value); }
+  HRESULT STDMETHODCALLTYPE get_Language(LPWSTR* value) override {
+    return CopyString(L"en-US", value);
+  }  // as Sill is
   HRESULT STDMETHODCALLTYPE put_Language(LPCWSTR) override { return E_NOTIMPL; }
   HRESULT STDMETHODCALLTYPE get_TargetCompatibleBrowserVersion(LPWSTR* value) override {
     return CopyString(kTargetVersion, value);

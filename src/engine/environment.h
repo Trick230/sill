@@ -10,6 +10,10 @@
 
 namespace sill {
 
+// With dates and numbers as Windows has them, whatever the language of the engine.
+HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
+                         ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler);
+
 class Environment {
  public:
   // Null when the WebView2 runtime is missing or failed to start.
