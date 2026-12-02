@@ -152,8 +152,11 @@ Send-Command $cmd.CloseTab
 [void](Wait-For { (Get-State Tabs) -lt $tabs } 5)
 
 $pick = "$($asks.Url)/pick"
-Send-Command ($cmd.SelectTab + 1)
-[void](Wait-For { (Get-State Status) -eq 2 } 5)
+# The tab with a page in it: the other may be a page of Sill by now.
+foreach ($i in 0..((Get-State Tabs) - 1)) {
+  Send-Command ($cmd.SelectTab + $i)
+  if (Wait-For { (Get-State Status) -eq 2 } 3) { break }
+}
 [void](Invoke-Page $askPort "$($asks.Url)/other" "void (location.href = '/pick')" $true)
 $heard = { try { Invoke-Page $askPort $pick 'heard.join()' } catch { 'gone' } }
 [void](Wait-For { (& $heard) -eq '' } 8); Start-Sleep -Milliseconds 500
