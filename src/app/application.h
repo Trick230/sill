@@ -86,6 +86,10 @@ class Application : public TabModelObserver {
   void OnPopover(Popover::Part part, size_t index);
   void OpenBookmark(std::wstring url, bool background);
   void ShowFolder(const std::wstring& folder);  // its card
+  // The card of what the site in front may do, and what a click on it does.
+  void ShowSiteCard();
+  PopoverPage MakeSiteCard();
+  void OnSiteCard(Popover::Part part, size_t index);
   void AskEditBookmark(const std::wstring& url);
   void AskRenameFolder(const std::wstring& folder);
   void ApplySettings();
@@ -115,6 +119,14 @@ class Application : public TabModelObserver {
   bool adding_ = false;
   std::string adding_id_;
   bool extensions_card_ = false;  // the card in front is that of the extensions
+  bool site_card_ = false;        // or that of the site
+  // What each row of the site's card does.
+  struct SiteRow {
+    enum class Does { kNothing, kBlocking, kSound, kForget, kZoom, kClear } does{};
+    SitePermission permission;
+  };
+  std::vector<SiteRow> site_rows_;
+  std::wstring site_cleared_;  // the origin whose data was just cleared
   SingleInstance instance_;
   UiThread ui_thread_;
   Downloads downloads_;

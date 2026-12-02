@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/internal_pages.h"
+#include "core/json_text.h"
 #include "core/url_input.h"
 #include "core/utf.h"
 #include "platform/audio_label.h"
@@ -352,6 +353,20 @@ void TabHost::ResetZoom() {
   if (!view) return;
   view->SetZoom(1);
   OnViewZoom(model_.active_id(), 1);
+}
+
+double TabHost::ActiveZoom() const {
+  const TabView* view = ViewOf(model_.active_id());
+  return view ? view->zoom() : 1;
+}
+
+void TabHost::ClearSiteData(const std::wstring& origin) {
+  const TabView* view = ViewOf(model_.active_id());
+  if (!view || !view->core()) return;
+  const std::wstring parameters =
+      L"{\"origin\":" + ToJsonString(origin) + L",\"storageTypes\":\"all\"}";
+  view->core()->CallDevToolsProtocolMethod(L"Storage.clearDataForOrigin", parameters.c_str(),
+                                           nullptr);
 }
 
 void TabHost::OnViewZoom(TabId id, double factor) {

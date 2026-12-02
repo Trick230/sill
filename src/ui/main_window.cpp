@@ -453,6 +453,19 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
   popover_.Show(std::move(content), CardPlace(page), theme_, brief, HasMotion());
 }
 
+void MainWindow::ShowSiteCard(PopoverPage content) {
+  if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
+  const RECT button = sidebar_.SiteRect();
+  Popover::Place place;
+  place.below = true;
+  place.corner = {button.left, button.bottom + Scale(metrics::kGap / 2, dpi_)};
+  place.room =
+      static_cast<int>(ClientRect(hwnd_).bottom - place.corner.y) - Scale(metrics::kGap, dpi_);
+  place.dpi = dpi_;
+  ClientToScreen(hwnd_, &place.corner);
+  popover_.Show(std::move(content), place, theme_, false, HasMotion());
+}
+
 void MainWindow::ShowExtension(const std::wstring& url) {
   if (fullscreen_) OnHostFullscreen(false);
   const Popover::Place place = CardPlace(InternalPage::kExtensions);
@@ -1093,6 +1106,9 @@ void MainWindow::InvokeAccessible(const AccessibleItem& item) {
     case Kind::kAddress:
       ShowField();
       break;
+    case Kind::kSite:
+      if (callbacks_.on_site_card) callbacks_.on_site_card();
+      break;
     default:
       if (const auto command = CommandOf(kind)) {
         callbacks_.on_command(*command);
@@ -1448,6 +1464,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
       callbacks_.on_profile_menu({button.left, sidebar_.is_bar() ? button.bottom : button.top});
       break;
     }
+    case Kind::kSite:
+      if (callbacks_.on_site_card) callbacks_.on_site_card();
+      break;
     case Kind::kStar:
       callbacks_.on_command(Command::kToggleBookmark);
       sidebar_.Press(hit, HasMotion());

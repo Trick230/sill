@@ -33,6 +33,7 @@ struct SidebarHit {
     kReload,
     kAddress,
     kStar,
+    kSite,  // what the site may do, at the left of the address
     kTile,
     kNewTab,
     kHistory,
@@ -135,6 +136,7 @@ class Sidebar {
   SidebarHit HitTest(POINT point) const;  // client coordinates
 
   RECT AddressRect() const;
+  RECT SiteRect() const;  // the button of the site, in the address
   RECT FooterRect(int from_left) const;
 
   // Where things should be changed: the model, the hover or the scroll. Without motion everything

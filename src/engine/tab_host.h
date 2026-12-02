@@ -106,6 +106,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void Close(TabId id);
   void SetMuted(TabId id, bool muted);
   void ResetZoom();
+  double ActiveZoom() const;  // of the page in front, 1 when it has none
+  // Cookies, storage and cache of one origin, in the profile of the page in front.
+  void ClearSiteData(const std::wstring& origin);
   // What was chosen where OnHostPick asked, or nothing.
   void Choose(std::optional<int> index);
   void PutValue(const std::wstring& value, bool last);

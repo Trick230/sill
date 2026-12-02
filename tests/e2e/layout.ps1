@@ -48,6 +48,13 @@ $mark = Get-Box 'Outlook' $type::Button; $folder = Get-Box 'Code' $type::Button
 Test-That 'bookmarks and folders are under them' ($mark.Y -ge $first.Bottom -and $folder.Y -eq $mark.Y -and $folder.X -gt $mark.Right) "$mark $folder"
 $inner = [int](Invoke-Page $port "$site/a" 'innerWidth'); $screen = [int](Invoke-Page $port "$site/a" 'Math.round(innerWidth * devicePixelRatio)')
 Test-That 'the page is as wide as the window' ([math]::Abs($screen - $window.Width) -lt 24) "$screen $($window.Width)"
+$invoke = [System.Windows.Automation.InvokePattern]::Pattern
+(Find-Part 'Site settings' $type::Button).GetCurrentPattern($invoke).Invoke()
+$card = [IntPtr]::Zero
+Test-That 'the site has its card' (Wait-For { $script:card = [Native]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'SillPopover', [NullString]::Value); $card -ne [IntPtr]::Zero -and [Shown]::IsWindowVisible($card) } 5)
+Start-Sleep -Milliseconds 300; Save-Shot 'site-card' $card
+[void][Native]::SendMessageW($card, 0x100, [IntPtr]0x1B, [IntPtr]::Zero)  # Escape
+Test-That 'which Escape closes' (Wait-For { -not [Shown]::IsWindowVisible($card) } 5)
 
 (Find-Part 'third page' $type::TabItem).GetCurrentPattern($select).Select()
 Test-That 'a tab is chosen' (Wait-For { (Find-Part 'third page' $type::TabItem).GetCurrentPattern($select).Current.IsSelected } 5)

@@ -220,6 +220,7 @@ Popover::Hit Popover::HitTest(POINT point) const {
   for (size_t i = 0; i < ItemCount(); ++i) {
     const RECT item = ItemRect(i);
     if (!PtInRect(&item, point)) continue;
+    if (page_.items[i].plain) return {};
     const RECT side = SideRect(i);
     const bool on_side = !page_.items[i].side.empty() && PtInRect(&side, point);
     return {on_side ? Part::kSide : Part::kItem, i};
@@ -246,7 +247,9 @@ void Popover::SetHover(Hit hit) {
 void Popover::Click(Hit hit) {
   if (hit.part == Part::kNone || !clicked_) return;
   // What the button does is seen here; the rest leads elsewhere.
-  if (hit.part == Part::kSide) {
+  const bool turns = hit.part == Part::kItem && hit.index < page_.items.size() &&
+                     page_.items[hit.index].toggle >= 0;
+  if (hit.part == Part::kSide || turns) {  // stays, to show what it did
     // What comes under the pointer at the second click of a double one was not meant.
     const uint64_t now = GetTickCount64();
     if (now - side_at_ < GetDoubleClickTime()) return;
@@ -313,7 +316,9 @@ void Popover::PaintItem(size_t index) {
   const int left = static_cast<int>(rect.left) + S(metrics::kRowLead);
   const int middle = static_cast<int>(rect.top + rect.bottom) / 2;
   const RECT icon{left, middle - size / 2, left + size, middle - size / 2 + size};
-  if (const IconImage* image = icons_.Get(item.icon_url, size)) {
+  if (!item.glyph.empty()) {
+    painter_.Text(item.glyph, icon, TextStyle::kIcon, theme_.text_muted, TextAlign::kCenter);
+  } else if (const IconImage* image = icons_.Get(item.icon_url, size)) {
     painter_.Image(image->pixels.data(), image->size, icon);
   } else {
     const std::wstring host = DisplayHost(item.icon_url);
@@ -324,10 +329,32 @@ void Popover::PaintItem(size_t index) {
                   TextAlign::kCenter);
   }
   const int start = left + size + S(metrics::kRowLead);
-  const int end = item.side.empty() ? static_cast<int>(rect.right) - S(8)
-                                    : static_cast<int>(SideRect(index).left);
-  painter_.Text(item.text, {start, rect.top + S(5), end, middle + S(2)}, TextStyle::kBody,
-                theme_.text, TextAlign::kLeft);
+  const int end = item.side.empty() && item.toggle < 0 ? static_cast<int>(rect.right) - S(8)
+                                                       : static_cast<int>(SideRect(index).left);
+  if (item.detail.empty()) {  // one line, in the middle
+    painter_.Text(item.text, {start, rect.top, end, rect.bottom}, TextStyle::kBody, theme_.text,
+                  TextAlign::kLeft);
+  } else {
+    painter_.Text(item.text, {start, rect.top + S(5), end, middle + S(2)}, TextStyle::kBody,
+                  theme_.text, TextAlign::kLeft);
+  }
+  if (item.toggle >= 0) {
+    // A small switch, in the colours of the text.
+    const RECT side = SideRect(index);
+    const float width = static_cast<float>(S(28));
+    const float height = static_cast<float>(S(16));
+    const float right = static_cast<float>(side.right) - static_cast<float>(S(6));
+    const float top = static_cast<float>(middle) - height / 2;
+    const bool on = item.toggle > 0;
+    painter_.FillRoundF(right - width, top, right, top + height, height / 2,
+                        on ? theme_.text : theme_.selected);
+    const float knob = height - static_cast<float>(S(4));
+    const float knob_left =
+        on ? right - knob - static_cast<float>(S(2)) : right - width + static_cast<float>(S(2));
+    painter_.FillRoundF(knob_left, top + static_cast<float>(S(2)), knob_left + knob,
+                        top + static_cast<float>(S(2)) + knob, knob / 2,
+                        on ? Color(theme_.field) : theme_.text_muted);
+  }
   painter_.Text(item.detail, {start, middle + S(1), end, rect.bottom - S(5)}, TextStyle::kSmall,
                 theme_.text_muted, TextAlign::kLeft);
   if (!item.side.empty()) {

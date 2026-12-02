@@ -87,6 +87,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(const std::wstring& url, bool background)> on_bookmark;
     std::function<void(const std::wstring& url)> on_bookmark_edit;
     std::function<void(const std::wstring& folder)> on_folder;  // its tile was clicked
+    std::function<void()> on_site_card;  // the button of the site, in the address
     std::function<void(const std::wstring& folder)> on_folder_open_all;
     std::function<void(const std::wstring& folder)> on_folder_rename;
     std::function<void(const std::wstring& folder)> on_folder_removed;
@@ -147,6 +148,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void InvokeAccessible(const AccessibleItem& item);
   std::optional<AccessibleItem> AccessibleFocus() const;
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
+  void ShowSiteCard(PopoverPage content);  // under the button of the site
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
   void HideMenu() { menu_.Hide(); }
   void HideDialog() { dialog_.Hide(); }

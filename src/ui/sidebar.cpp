@@ -7,6 +7,7 @@
 #include "core/history.h"
 #include "core/internal_pages.h"
 #include "core/url_input.h"
+#include "ui/vector_icons.h"
 
 namespace sill {
 namespace {
@@ -378,6 +379,11 @@ RECT Sidebar::StarRect() const {
   return {address.right - Scale(kStarWidth, dpi_), address.top, address.right, address.bottom};
 }
 
+RECT Sidebar::SiteRect() const {
+  const RECT address = AddressRect();
+  return {address.left, address.top, address.left + Scale(kStarWidth, dpi_), address.bottom};
+}
+
 bool Sidebar::HasStar() const {
   const Tab* tab = model_.Find(model_.active_id());
   return !editing_ && tab && IsWorthKeeping(tab->url);
@@ -623,6 +629,7 @@ SidebarHit Sidebar::HitTest(POINT point) const {
   if (!is_bar() && point.y < Scale(metrics::kCaptionHeight, dpi_)) return {Kind::kCaption, kNoTab};
   if (is_bar() && Contains(NewTabRect(), point)) return {Kind::kNewTab, kNoTab};
   if (HasStar() && Contains(StarRect(), point)) return {Kind::kStar, kNoTab};
+  if (HasStar() && Contains(SiteRect(), point)) return {Kind::kSite, kNoTab};
   if (Contains(AddressRect(), point)) {
     return {ActiveIsBlank() ? Kind::kCaption : Kind::kAddress, kNoTab};
   }
@@ -687,6 +694,7 @@ std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
       add(Kind::kStar, 0, Role::kButton,
           Marks().Contains(tab.url) ? L"Remove bookmark" : L"Bookmark this page", StarRect(),
           L"Ctrl+D");
+      add(Kind::kSite, 0, Role::kButton, L"Site settings", SiteRect());
     }
   }
   for (size_t i = 0; i < TileCount(); ++i) {
@@ -841,7 +849,8 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   const Tab& tab = *model_.Find(model_.active_id());
   const RECT rect = AddressRect();
   painter.FillRound(rect, Radius(), theme.surface);
-  const float hover = std::max(HoverOf(Kind::kAddress), HoverOf(Kind::kStar));
+  const float hover =
+      std::max({HoverOf(Kind::kAddress), HoverOf(Kind::kStar), HoverOf(Kind::kSite)});
   if (hover > 0) {
     painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
   }
@@ -851,6 +860,17 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   painter.Text(DisplayHost(tab.url) + (note_ ? note_(tab) : std::wstring()), text, TextStyle::kBody,
                theme.text, TextAlign::kCenter);
   if (!HasStar()) return;
+  // The site's own button, always there, as quiet as the rest.
+  {
+    RECT site = SiteRect();
+    InflateRect(&site, -Scale(3, dpi_), -Scale(4, dpi_));
+    if (const float lit = HoverOf(Kind::kSite); lit > 0) {
+      painter.FillRound(site, static_cast<float>(Scale(metrics::kButtonRadius, dpi_)),
+                        Faded(theme.hover, lit));
+    }
+    painter.Text(kGlyphTune, SiteRect(), TextStyle::kIcon,
+                 hover_.kind == Kind::kSite ? theme.text : theme.text_muted, TextAlign::kCenter);
+  }
   // Always there for a page that is kept, and under the pointer for the others.
   const bool kept = Marks().Contains(tab.url);
   const Color color = kept || hover_.kind == Kind::kStar ? theme.text : theme.text_muted;

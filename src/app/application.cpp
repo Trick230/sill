@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "app/install.h"
+#include "core/passwords.h"
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "core/utf.h"
@@ -243,6 +244,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.bookmarks = [this]() -> const Bookmarks& { return pages_.bookmarks(); };
   callbacks.on_bookmark_edit = [this](const std::wstring& address) { AskEditBookmark(address); };
   callbacks.on_folder = [this](const std::wstring& folder) { ShowFolder(folder); };
+  callbacks.on_site_card = [this] { ShowSiteCard(); };
   callbacks.on_folder_open_all = [this](const std::wstring& folder) {
     const Bookmarks& marks = pages_.bookmarks();
     for (const size_t i : marks.In(folder)) OpenBookmark(marks.items()[i].url, true);
@@ -282,7 +284,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.settings_changed = [this] { ApplySettings(); };
   pages.bookmarks_changed = [this] {
     window_.OnBookmarksChanged();
-    if (window_.popover_visible() && !extensions_card_ &&
+    if (window_.popover_visible() && !extensions_card_ && !site_card_ &&
         pages_.popover_page() == InternalPage::kBookmarks) {
       window_.UpdatePopover(pages_.MakePopover(InternalPage::kBookmarks));
     }
@@ -358,7 +360,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   downloads_.SetChanged([this] {
     window_.SetDownloading(downloads_.list().ActiveProgress());
     pages_.OnDownloadsChanged();
-    if (window_.popover_visible() && !extensions_card_ &&
+    if (window_.popover_visible() && !extensions_card_ && !site_card_ &&
         pages_.popover_page() == InternalPage::kDownloads) {
       window_.UpdatePopover(pages_.MakePopover(InternalPage::kDownloads));
     }
@@ -368,7 +370,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
     ui_thread_.Post([this] {
       if (!running_ || shown_page_ == InternalPage::kDownloads) return;
       if (window_.popover_visible()) return;
-      extensions_card_ = false;
+      extensions_card_ = site_card_ = false;
       window_.ShowPopover(InternalPage::kDownloads, pages_.MakePopover(InternalPage::kDownloads),
                           true);
     });
@@ -1040,16 +1042,18 @@ void Application::ShowPopover(InternalPage page) {
     if (window_.extension_visible()) return;
     if (extensions_card_ && window_.popover_just_hidden()) return;
     extensions_card_ = true;
+    site_card_ = false;
     window_.ShowPopover(page, ExtensionsCard(), false);
     return;
   }
   extensions_card_ = false;
+  const bool was_site = std::exchange(site_card_, false);
   if (!pages_.popover_folder().empty()) {  // a folder's card is another one
     pages_.SetPopoverFolder({});
     window_.ShowPopover(page, pages_.MakePopover(page), false);
     return;
   }
-  const bool same = pages_.popover_page() == page;
+  const bool same = pages_.popover_page() == page && !was_site;
   if (same && window_.popover_visible() && !window_.popover_brief()) {
     window_.HidePopover();  // asked for twice: the whole list
     OnPopover(Popover::Part::kAll, 0);
@@ -1059,7 +1063,107 @@ void Application::ShowPopover(InternalPage page) {
   window_.ShowPopover(page, pages_.MakePopover(page), false);
 }
 
+void Application::ShowSiteCard() {
+  const bool was = site_card_;
+  extensions_card_ = false;
+  site_card_ = true;
+  if (was && window_.popover_visible()) {
+    window_.HidePopover();
+    return;
+  }
+  if (was && window_.popover_just_hidden()) return;  // by this very click
+  host_.RefreshPermissions();
+  window_.ShowSiteCard(MakeSiteCard());
+}
+
+PopoverPage Application::MakeSiteCard() {
+  using Does = SiteRow::Does;
+  site_rows_.clear();
+  PopoverPage page;
+  const Tab* tab = model_.Find(model_.active_id());
+  if (!tab) return page;
+  const std::wstring origin = OriginOf(tab->url);
+  page.title = DisplayHost(tab->url);
+  page.all = L"All site settings";
+  const auto add = [&](PopoverItem item, Does does, SitePermission permission = {}) {
+    page.items.push_back(std::move(item));
+    site_rows_.push_back({does, std::move(permission)});
+  };
+  const bool secure = tab->url.starts_with(L"https://");
+  add({.text = secure ? L"Connection is secure" : L"Connection is not secure",
+       .glyph = secure ? L"" : L"",
+       .plain = true},
+      Does::kNothing);
+  add({.text = L"Block ads and trackers",
+       .glyph = L"",
+       .toggle = host_.IsBlockingOff(tab->url) ? 0 : 1},
+      Does::kBlocking);
+  add({.text = L"Sound", .glyph = tab->muted ? L"" : L"", .toggle = tab->muted ? 0 : 1},
+      Does::kSound);
+  for (const SitePermission& one : host_.permissions()) {
+    if (OriginOf(one.origin) != origin) continue;
+    add({.text = one.name,
+         .detail = one.allowed ? L"Allowed" : L"Blocked",
+         .side = L"",
+         .side_name = L"Ask again",
+         .glyph = L""},
+        Does::kForget, one);
+  }
+  if (const double zoom = host_.ActiveZoom(); zoom < 0.999 || zoom > 1.001) {
+    add({.text = L"Zoom",
+         .detail = std::to_wstring(static_cast<int>(zoom * 100 + 0.5)) + L"%",
+         .side = L"",
+         .side_name = L"Reset zoom",
+         .glyph = L""},
+        Does::kZoom);
+  }
+  const bool cleared = site_cleared_ == origin;
+  add({.text = L"Cookies and site data",
+       .detail = cleared ? L"Cleared" : L"What this site stored",
+       .side = cleared ? L"" : L"",
+       .side_name = L"Clear",
+       .glyph = L""},
+      Does::kClear);
+  return page;
+}
+
+void Application::OnSiteCard(Popover::Part part, size_t index) {
+  using Does = SiteRow::Does;
+  if (part == Popover::Part::kAll) {
+    OpenInternal(kSettingsUrl);
+    return;
+  }
+  const Tab* tab = model_.Find(model_.active_id());
+  if (!tab || index >= site_rows_.size()) return;
+  const SiteRow row = site_rows_[index];
+  switch (row.does) {
+    case Does::kBlocking:
+      host_.ToggleBlocking();
+      break;
+    case Does::kSound:
+      host_.SetMuted(tab->id, !tab->muted);
+      break;
+    case Does::kForget:
+      host_.ForgetPermission(row.permission);
+      break;
+    case Does::kZoom:
+      host_.ResetZoom();
+      break;
+    case Does::kClear:
+      host_.ClearSiteData(OriginOf(tab->url));
+      site_cleared_ = OriginOf(tab->url);
+      break;
+    case Does::kNothing:
+      break;
+  }
+  if (window_.popover_visible()) window_.UpdatePopover(MakeSiteCard());
+}
+
 void Application::OnPopover(Popover::Part part, size_t index) {
+  if (site_card_) {
+    OnSiteCard(part, index);
+    return;
+  }
   if (extensions_card_) {
     const std::vector<ExtensionInfo>& all = host_.extensions().Of(host_.ActiveStore());
     if (part == Popover::Part::kAll) {
@@ -1092,8 +1196,8 @@ void Application::OpenBookmark(std::wstring url, bool background) {
 
 void Application::ShowFolder(const std::wstring& folder) {
   extensions_card_ = false;
-  const bool same =
-      pages_.popover_page() == InternalPage::kBookmarks && pages_.popover_folder() == folder;
+  const bool same = pages_.popover_page() == InternalPage::kBookmarks &&
+                    pages_.popover_folder() == folder && !std::exchange(site_card_, false);
   if (same && window_.popover_visible() && !window_.popover_brief()) {
     window_.HidePopover();
     return;

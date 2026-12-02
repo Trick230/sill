@@ -30,7 +30,7 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 5. Updates
 
 ## Interface
-Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, pages of Sill, menus, find bar,
+Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, the card of each site, pages of Sill, menus, find bar,
 developer tools beside the page, dialogs and permissions, sign-in and certificates, pages for errors, notifications,
 lists, calendars and colours of forms, the address of links, the zoom, screen readers, protected video (Widevine and PlayReady). Pages are printed with the dialog of Windows.
 
