@@ -33,13 +33,14 @@ target_link_libraries(sill_core PUBLIC sill_options)
 add_library(sill_platform STATIC
   platform/audio_label.cpp
   platform/browser_import.cpp
+  platform/consent.cpp
   platform/crypto.cpp
   platform/file.cpp
   platform/http.cpp
   platform/shell.cpp
   platform/ui_thread.cpp)
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 shell32 shlwapi uuid winhttp)
+target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 
 add_library(sill_engine STATIC
   engine/blocker.cpp

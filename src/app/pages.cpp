@@ -1239,7 +1239,6 @@ void Pages::OnSettingsAction(const Target& target, int action) {
                                 : callbacks_.remove_password(login);
         break;
       }
-      if (action == kCopyPassword) note_ = L"Copied. It leaves the clipboard in half a minute.";
       break;
     }
     case kImportPasswords:

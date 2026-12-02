@@ -13,6 +13,7 @@
 #include "core/url_input.h"
 #include "core/utf.h"
 #include "platform/browser_import.h"
+#include "platform/consent.h"
 #include "platform/crypto.h"
 #include "platform/file.h"
 #include "platform/shell.h"
@@ -318,13 +319,22 @@ int Application::Run(HINSTANCE instance, int show_command) {
     pages_.Say(error.empty() ? std::wstring(L"Sill is in the start menu.") : error);
   };
   pages.passwords = [this]() -> const Passwords& { return passwords_; };
+  // Only to the user: Windows asks for their PIN, face or finger first, where it can.
   pages.copy_password = [this](const Login& login) {
-    window_.CopySecret(login.password);
-    copied_ = login.password;
-    ui_thread_.PostDelayed(kSecretMs, [this, password = login.password] {
-      window_.ForgetSecret(password);
-      if (copied_ == password) copied_.clear();
-    });
+    AskConsent(ui_thread_, window_.hwnd(), L"Copy the password for " + DisplayHost(login.origin),
+               [this, login](Consent consent) {
+                 if (consent == Consent::kRefused) {
+                   pages_.Say(L"Not copied.");
+                   return;
+                 }
+                 window_.CopySecret(login.password);
+                 copied_ = login.password;
+                 ui_thread_.PostDelayed(kSecretMs, [this, password = login.password] {
+                   window_.ForgetSecret(password);
+                   if (copied_ == password) copied_.clear();
+                 });
+                 pages_.Say(L"Copied. It leaves the clipboard in half a minute.");
+               });
   };
   pages.remove_password = [this](const Login& login) {
     passwords_.Remove(login.origin, login.user, login.never);
