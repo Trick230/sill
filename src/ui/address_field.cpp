@@ -16,7 +16,7 @@ constexpr int kPagePadding = 22;
 constexpr int kBlinks = 16;     // half-periods, then the caret stays lit and no timer runs
 constexpr int kAway = -10'000;  // the native control, left of the window
 constexpr UINT kCheckFocus = WM_APP + 1;
-constexpr SpringSpec kCaret{0.14f, 0.95f};
+constexpr TweenSpec kCaret{0.08f};
 constexpr wchar_t kHint[] = L"Search or type an address";
 
 bool ChangesContent(UINT message) {
@@ -207,8 +207,8 @@ bool AddressField::Step(float seconds) {
 }
 
 void AddressField::SnapMotion() {
-  for (Spring* spring : {&slide_, &scroll_, &caret_x_, &left_, &right_}) {
-    spring->Snap(spring->target());
+  for (Tween* tween : {&slide_, &scroll_, &caret_x_, &left_, &right_}) {
+    tween->Snap(tween->target());
   }
   selected_.Snap(selection_end_ > selection_start_);
   shown_.Snap(true);

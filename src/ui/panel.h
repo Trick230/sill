@@ -188,11 +188,11 @@ class Panel {
   int scroll_ = 0;
   Hit hover_;
   struct Slide {
-    Spring x;
-    Spring width;
+    Tween x;
+    Tween width;
   };
-  Spring shown_scroll_;
-  Spring nav_y_;
+  Tween shown_scroll_;
+  Tween nav_y_;
   Fade entered_;
   std::map<uint64_t, Fade> hovers_;  // only those that are lit or still fading
   std::map<int, Fade> switches_;     // by the action of the row

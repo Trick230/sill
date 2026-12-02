@@ -145,9 +145,9 @@ class Sidebar {
   bool only_rings() const { return only_rings_; }  // of the loading, and nothing else moves
 
   bool SetHover(SidebarHit hit);  // true when a repaint is needed
-  // A bookmark or the star gives way under the pointer, and settles back when let go.
+  // A bookmark or the star gives way under the pointer, and comes back when let go.
   void Press(SidebarHit hit, bool motion);
-  bool Release();                // true when something springs back
+  bool Release();                // true when something goes back
   bool Scroll(int wheel_delta);  // true when a repaint is needed
   void RevealActive();
 
@@ -161,7 +161,7 @@ class Sidebar {
  private:
   struct Row {
     Tab tab;  // kept to draw the row while it leaves
-    Spring y;
+    Tween y;
     Fade presence;
     Fade hover;
     float loading_seconds = -1;  // negative when the page is not loading
@@ -215,7 +215,7 @@ class Sidebar {
   void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
   void PaintCard(Painter& painter, const Theme& theme, const RECT& rect) const;
   void PaintDividers(Painter& painter, const Theme& theme) const;
-  // How big what was pressed is drawn: less while held, a little more as it springs back.
+  // How big what was pressed is drawn: less while held.
   float PressScale(SidebarHit::Kind kind, size_t tile, float depth) const;
   void PaintIcon(Painter& painter, const Theme& theme, const std::wstring& url, const RECT& rect,
                  float opacity) const;
@@ -250,10 +250,10 @@ class Sidebar {
   // What is on screen, on its way to where it should be. Places are from the start of the list.
   std::map<TabId, Row> rows_;
   std::vector<Row> leaving_;
-  Spring selection_;
-  Spring shown_scroll_;
-  Spring new_tab_;
-  Spring pitch_;  // of the tabs in a bar, which make room for each other
+  Tween selection_;
+  Tween shown_scroll_;
+  Tween new_tab_;
+  Tween pitch_;  // of the tabs in a bar, which make room for each other
   std::array<Fade, kKinds> hovers_;
   HoverFades tiles_lit_;  // by kind and place, as there are several of a kind
   float TileLit(SidebarHit::Kind kind, size_t tile) const { return tiles_lit_.Of(Key(kind, tile)); }
@@ -262,7 +262,7 @@ class Sidebar {
   }
   SidebarHit pressed_;
   bool held_ = false;
-  Spring press_;    // how far in, in hundredths
+  Tween press_;     // how far in, in hundredths
   float turn_ = 0;  // of the loading rings
   bool only_rings_ = false;
 };

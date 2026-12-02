@@ -49,10 +49,9 @@ constexpr int kBarAddress = 620;  // at most
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
-// Of what is pressed: in quickly, then back firmly, hardly past where it was.
-constexpr SpringSpec kPressIn{0.14f, 1.0f};
-constexpr SpringSpec kPressOut{0.28f, 0.8f};
-constexpr float kPressKick = -220;
+// Of what is pressed: in quickly, and back a little slower.
+constexpr TweenSpec kPressIn{0.08f};
+constexpr TweenSpec kPressOut{0.16f};
 constexpr float kStarDepth = 0.16f;
 constexpr float kTileDepth = 0.04f;
 constexpr float kMaxLoadingSeconds =
@@ -279,10 +278,6 @@ bool Sidebar::Release() {
   if (!held_) return false;
   held_ = false;
   press_.GoTo(0);
-  // The star settles a little further when it lights.
-  const Tab* tab = model_.Find(model_.active_id());
-  const bool lit = pressed_.kind == Kind::kStar && tab && Marks().Contains(tab->url);
-  press_.Push(lit ? 1.3f * kPressKick : kPressKick);
   return true;
 }
 

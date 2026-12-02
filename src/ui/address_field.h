@@ -106,11 +106,11 @@ class AddressField {
   size_t anchor_ = 0;
   DWORD double_click_time_ = 0;
 
-  Spring slide_;   // the text, from where the resting address stood
-  Spring scroll_;  // a text longer than the field
-  Spring caret_x_;
-  Spring left_;
-  Spring right_;
+  Tween slide_;   // the text, from where the resting address stood
+  Tween scroll_;  // a text longer than the field
+  Tween caret_x_;
+  Tween left_;
+  Tween right_;
   Fade selected_;
   Fade shown_;
   bool caret_on_ = true;

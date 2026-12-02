@@ -3,18 +3,19 @@
 
 namespace sill {
 
-struct SpringSpec {
-  float response;  // seconds of one swing
-  float damping;   // 1 does not overshoot
+struct TweenSpec {
+  float seconds;  // from where it is to where it goes, however far
 };
 
-// One spring for things that go somewhere, one for things that make room, one length for things
-// that appear or leave. The same few everywhere make the interface feel like a single piece.
-inline constexpr SpringSpec kGlide{0.15f, 1.0f};
-inline constexpr SpringSpec kSettle{0.15f, 1.0f};
+// One length for things that go somewhere, one for things that make room, one for things that
+// appear or leave. The same few everywhere make the interface feel like a single piece.
+inline constexpr TweenSpec kGlide{0.18f};
+inline constexpr TweenSpec kSettle{0.18f};
 inline constexpr float kQuickSeconds = 0.14f;
 
-class Spring {
+// Goes somewhere in a set time: off quickly, straight through the middle, and gently into place.
+// Never past it. A new place starts a new way from where it is.
+class Tween {
  public:
   float value() const { return value_; }
   float target() const { return target_; }
@@ -22,14 +23,15 @@ class Spring {
 
   void Snap(float value);
   void GoTo(float target);
-  void Push(float velocity);  // a blow, which carries it past where it goes
-  void Step(float seconds, SpringSpec spec);
+  void Step(float seconds, TweenSpec spec);
 
  private:
   float value_ = 0;
+  float from_ = 0;
   float target_ = 0;
-  float velocity_ = 0;
+  float elapsed_ = 0;
   bool moving_ = false;
+  bool turned_ = false;  // sent elsewhere while it moved
 };
 
 // From 0 to 1 and back, slowing down at the end.

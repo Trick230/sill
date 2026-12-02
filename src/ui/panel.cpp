@@ -158,11 +158,11 @@ void Panel::AimMotion(bool at_once) {
     if (at_once || is_new) fade.Snap(on);
     fade.GoTo(on);
   };
-  const auto move = [at_once](Spring& spring, bool is_new, float to) {
+  const auto move = [at_once](Tween& tween, bool is_new, float to) {
     if (at_once || is_new) {
-      spring.Snap(to);
+      tween.Snap(to);
     } else {
-      spring.GoTo(to);
+      tween.GoTo(to);
     }
   };
   for (size_t i = 0; i < rows_.size(); ++i) {
@@ -192,7 +192,7 @@ void Panel::AimMotion(bool at_once) {
 
 bool Panel::Step(float seconds) {
   bool moving = false;
-  const auto spring = [&](Spring& s, SpringSpec spec) {
+  const auto tween = [&](Tween& s, TweenSpec spec) {
     s.Step(seconds, spec);
     moving |= s.moving();
   };
@@ -200,16 +200,16 @@ bool Panel::Step(float seconds) {
     f.Step(seconds);
     moving |= f.moving();
   };
-  spring(shown_scroll_, kGlide);
-  spring(nav_y_, kGlide);
+  tween(shown_scroll_, kGlide);
+  tween(nav_y_, kGlide);
   fade(entered_);
   for (auto& [key, f] : hovers_) fade(f);
   std::erase_if(hovers_, [](const auto& h) { return !h.second.moving() && h.second.value() == 0; });
   for (auto& [action, f] : switches_) fade(f);
   for (auto& [action, f] : pictures_) fade(f);
   for (auto& [action, slide] : slides_) {
-    spring(slide.x, kGlide);
-    spring(slide.width, kGlide);
+    tween(slide.x, kGlide);
+    tween(slide.width, kGlide);
   }
   return moving;
 }

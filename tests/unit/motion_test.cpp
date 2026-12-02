@@ -1,5 +1,7 @@
 #include "core/motion.h"
 
+#include <algorithm>
+
 #include "test.h"
 
 using namespace sill;
@@ -8,74 +10,91 @@ namespace {
 
 constexpr float kFrame = 1.0f / 60;
 
-// Seconds until the spring rests, or a large number when it never does.
-float TimeToRest(Spring& spring, SpringSpec spec, float* highest) {
+// Seconds until it rests, or a large number when it never does.
+float TimeToRest(Tween& tween, TweenSpec spec, float* highest) {
   float time = 0;
-  while (spring.moving() && time < 10) {
-    spring.Step(kFrame, spec);
+  while (tween.moving() && time < 10) {
+    tween.Step(kFrame, spec);
     time += kFrame;
-    if (spring.value() > *highest) *highest = spring.value();
+    if (tween.value() > *highest) *highest = tween.value();
   }
   return time;
 }
 
 }  // namespace
 
-TEST(SpringArrivesAndRests) {
-  for (const SpringSpec spec : {kGlide, kSettle}) {
-    Spring spring;
-    spring.Snap(0);
-    spring.GoTo(100);
+TEST(TweenTakesItsTimeAndStopsThere) {
+  for (const TweenSpec spec : {kGlide, kSettle}) {
+    Tween tween;
+    tween.Snap(0);
+    tween.GoTo(100);
     float highest = 0;
-    CHECK(TimeToRest(spring, spec, &highest) < 0.25f);
-    CHECK(spring.value() == 100);
-    CHECK(highest < 100.5f);  // steady: never past where it goes
+    CHECK(TimeToRest(tween, spec, &highest) < spec.seconds + 2 * kFrame);
+    CHECK(tween.value() == 100);
+    CHECK(highest <= 100);  // never past where it goes
   }
 }
 
-TEST(SpringPushedGoesPastAndComesBack) {
-  Spring spring;
-  spring.Snap(0);
-  spring.Push(-600);
-  CHECK(spring.moving());
-  float lowest = 0;
-  float time = 0;
-  while (spring.moving() && time < 10) {
-    spring.Step(kFrame, {0.36f, 0.45f});
-    time += kFrame;
-    if (spring.value() < lowest) lowest = spring.value();
+TEST(TweenIsStraightInTheMiddle) {
+  Tween tween;
+  tween.Snap(0);
+  tween.GoTo(100);
+  float last = 0;
+  float most = 0;
+  for (int i = 0; i < 100 && tween.moving(); ++i) {
+    tween.Step(kGlide.seconds / 100, kGlide);
+    most = std::max(most, tween.value() - last);
+    last = tween.value();
   }
-  CHECK(lowest < -10);
-  CHECK(time < 2);
-  CHECK(spring.value() == 0);
+  // Off quickly and gently in: halfway through the time it is well past halfway.
+  Tween half;
+  half.Snap(0);
+  half.GoTo(100);
+  for (int i = 0; i < 10; ++i) half.Step(kGlide.seconds / 20, kGlide);
+  CHECK(half.value() > 60 && half.value() < 90);
+  CHECK(most < 4);  // no jump anywhere
 }
 
-TEST(SpringWithoutDistanceDoesNotMove) {
-  Spring spring;
-  spring.Snap(5);
-  spring.GoTo(5);
-  CHECK(!spring.moving());
+TEST(TweenWithoutDistanceDoesNotMove) {
+  Tween tween;
+  tween.Snap(5);
+  tween.GoTo(5);
+  CHECK(!tween.moving());
 }
 
-TEST(SpringTurnsBackSmoothly) {
-  Spring spring;
-  spring.Snap(0);
-  spring.GoTo(100);
-  for (int i = 0; i < 5; ++i) spring.Step(kFrame, kGlide);
-  const float before = spring.value();
-  spring.GoTo(0);
-  CHECK(spring.value() == before);
+TEST(TweenKeepsItsWayWhenAskedAgain) {
+  Tween tween;
+  tween.Snap(0);
+  tween.GoTo(100);
+  for (int i = 0; i < 5; ++i) tween.Step(kFrame, kGlide);
+  const float before = tween.value();
+  tween.GoTo(100);
+  tween.Step(kFrame, kGlide);
+  CHECK(tween.value() > before);
   float highest = 0;
-  CHECK(TimeToRest(spring, kGlide, &highest) < 1);
-  CHECK(spring.value() == 0);
+  CHECK(TimeToRest(tween, kGlide, &highest) < kGlide.seconds);
 }
 
-TEST(SpringSurvivesLongFrames) {
-  Spring spring;
-  spring.Snap(0);
-  spring.GoTo(1000);
-  for (int i = 0; i < 100; ++i) spring.Step(5, kGlide);
-  CHECK(spring.value() == 1000);
+TEST(TweenTurnsBackFromWhereItIs) {
+  Tween tween;
+  tween.Snap(0);
+  tween.GoTo(100);
+  for (int i = 0; i < 5; ++i) tween.Step(kFrame, kGlide);
+  const float before = tween.value();
+  tween.GoTo(0);
+  CHECK(tween.value() == before);
+  float highest = 0;
+  CHECK(TimeToRest(tween, kGlide, &highest) < 1);
+  CHECK(tween.value() == 0);
+  CHECK(highest <= before);
+}
+
+TEST(TweenSurvivesLongFrames) {
+  Tween tween;
+  tween.Snap(0);
+  tween.GoTo(1000);
+  for (int i = 0; i < 100; ++i) tween.Step(5, kGlide);
+  CHECK(tween.value() == 1000);
 }
 
 TEST(FadeTakesItsLength) {

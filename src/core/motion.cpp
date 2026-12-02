@@ -6,43 +6,52 @@
 namespace sill {
 namespace {
 
-constexpr float kMaxStep = 0.004f;     // keeps the integration stable
-constexpr float kMaxFrame = 0.05f;     // after a stall the motion continues instead of jumping
-constexpr float kRestDistance = 0.3f;  // pixels
-constexpr float kRestSpeed = 8.0f;     // pixels per second
-constexpr float kTwoPi = 6.2831853f;
+constexpr float kMaxFrame = 0.05f;  // after a stall the motion continues instead of jumping
+
+// The curve of material motion, cubic-bezier(0.4, 0, 0.2, 1): how far along at a share of the time.
+float Ease(float time, bool already_moving) {
+  // What was moving goes on without first slowing to a stop: ease-out, cubic-bezier(0, 0, 0.2, 1).
+  const float x1 = already_moving ? 0.0f : 0.4f;
+  constexpr float kX2 = 0.2f;
+  const auto bezier = [](float a, float b, float t) {
+    const float u = 1 - t;
+    return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t;
+  };
+  // The share of the curve whose x is the time, by halving: x only grows.
+  float low = 0;
+  float high = 1;
+  for (int i = 0; i < 20; ++i) {
+    const float mid = (low + high) / 2;
+    (bezier(x1, kX2, mid) < time ? low : high) = mid;
+  }
+  return bezier(0, 1, (low + high) / 2);
+}
 
 }  // namespace
 
-void Spring::Snap(float value) {
-  value_ = target_ = value;
-  velocity_ = 0;
+void Tween::Snap(float value) {
+  value_ = from_ = target_ = value;
+  elapsed_ = 0;
   moving_ = false;
 }
 
-void Spring::GoTo(float target) {
+void Tween::GoTo(float target) {
+  if (target == target_ && (moving_ || value_ == target)) return;
+  turned_ = moving_;
+  from_ = value_;
   target_ = target;
-  moving_ = moving_ || value_ != target_;
+  elapsed_ = 0;
+  moving_ = value_ != target_;
 }
 
-void Spring::Push(float velocity) {
-  velocity_ += velocity;
-  moving_ = true;
-}
-
-void Spring::Step(float seconds, SpringSpec spec) {
+void Tween::Step(float seconds, TweenSpec spec) {
   if (!moving_) return;
-  const float frequency = kTwoPi / spec.response;
-  float left = std::clamp(seconds, 0.0f, kMaxFrame);
-  while (left > 0) {
-    const float dt = std::min(left, kMaxStep);
-    left -= dt;
-    const float pull = -frequency * frequency * (value_ - target_);
-    const float drag = -2 * spec.damping * frequency * velocity_;
-    velocity_ += (pull + drag) * dt;
-    value_ += velocity_ * dt;
+  elapsed_ += std::clamp(seconds, 0.0f, kMaxFrame);
+  if (elapsed_ >= spec.seconds) {
+    Snap(target_);
+    return;
   }
-  if (std::abs(value_ - target_) < kRestDistance && std::abs(velocity_) < kRestSpeed) Snap(target_);
+  value_ = from_ + (target_ - from_) * Ease(elapsed_ / spec.seconds, turned_);
 }
 
 float Fade::value() const {
