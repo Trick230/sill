@@ -22,6 +22,8 @@ $web = Start-WebServer $pages
 $site = $web.Url
 $port = Get-Random -Minimum 20000 -Maximum 40000
 $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
+# Counting what is stopped, which is off unless chosen.
+[IO.File]::WriteAllText("$data\settings.txt", "sill-settings 1`ncount_blocked=1`n", (New-Object Text.UTF8Encoding $false))
 Set-Session @("1`t0`t$site/regexes`tregexes")
 Start-Sill @("--filter-list=$site/list")
 [void](Wait-For { (Get-State Status) -eq 2 })
@@ -30,6 +32,7 @@ Test-That 'rules are installed' (Wait-For { (Get-State Rules) -eq 1 } 15)
 $seen = { try { Invoke-Page $port "$site/regexes" 'document.title' } catch { '' } }
 # Blocked by the expression, let through by its exception, not matched, refused and so left out, by a pattern.
 Test-That 'an expression blocks, its exception lets through, and one the engine would refuse is left out' (Wait-For { (& $seen) -eq '5 0 1 1 1 0' } 8) (& $seen)
+Test-That 'what is stopped is counted for the page' ((Get-State Blocked) -eq 2) (Get-State Blocked)
 
 'the user''s own filters'
 # Written while Sill runs, they count once its window is in front again.

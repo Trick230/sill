@@ -169,7 +169,9 @@ On by default. The first page starts the download of EasyList, EasyPrivacy, Pete
 uBlock Origin lists and the regional list of the language of Windows; the rules apply as soon as they are
 ready and are refreshed when older than four days. The settings turn each list on or off, others too
 (cookie notices, annoyances, tracking in addresses, malicious sites, regional lists of other languages),
-and open `my-filters.txt`, the user's own filters, which count once it is saved and Sill is in front again. A list that does not answer is used as it was, or left out, and is tried again after an hour at the
+and open `my-filters.txt`, the user's own filters, which count once it is saved and Sill is in front again.
+They can also count what is stopped on each page, shown in the card of its site. It is off by default: the
+engine then reports every request to Sill, and a page of 400 requests took 123 ms to load instead of 107. A list that does not answer is used as it was, or left out, and is tried again after an hour at the
 earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It

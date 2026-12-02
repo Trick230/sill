@@ -38,7 +38,8 @@ struct Settings {
   static constexpr int kForever = -1;  // of history_days; 0 keeps none
 
   bool blocking = true;
-  bool strict = true;  // the engine's own tracking prevention
+  bool strict = true;          // the engine's own tracking prevention
+  bool count_blocked = false;  // on each page; it loads about 15% slower
   std::string
       lists;  // ids of the filter lists in use, between commas; empty for those of the start
   int64_t budget_mb = 600;

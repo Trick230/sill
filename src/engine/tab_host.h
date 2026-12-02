@@ -154,6 +154,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetLinkLast(bool on) { link_last_ = on; }  // new tabs of pages: after all, or next to it
   void SetLimits(const DiscardLimits& limits) { limits_ = limits; }
   void SetStrict(bool strict) { blocker_.SetStrict(strict); }
+  // Counting what blocking stops costs pages about 15% of their loading, so it is a choice.
+  void SetCountBlocked(bool on);
   void SetFilterLists(std::vector<std::wstring> lists) { blocker_.SetLists(std::move(lists)); }
   void CheckUserFilters() { blocker_.CheckUserFilters(); }
   // Cookies, cache and the rest, of every site. False when the engine does not run.
@@ -166,6 +168,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::vector<std::wstring> AllowedSites() const;
   void BlockAgain(const std::wstring& site);
   bool IsBlockingOff(std::wstring_view url) const;
+  // Requests that blocking stopped on the page of this tab, or 0 when it is not live.
+  uint32_t BlockedOn(TabId id) const;
   bool IsCertificateIgnored(std::wstring_view url) const;
   bool rules_installed() const { return blocker_.rules_installed(); }
   void SetBounds(const RECT& bounds);
@@ -310,6 +314,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   ThemeChoice scheme_ = ThemeChoice::kSystem;
   int corners_ = 0;
   bool link_last_ = false;
+  bool count_blocked_ = false;
   TabId find_tab_ = kNoTab;
   TabId tools_tab_ = kNoTab;
   HWND tools_window_ = nullptr;  // holds them, so that they are not taken for a page

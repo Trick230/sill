@@ -135,7 +135,16 @@ class TabView {
   // Never called back if the view is destroyed.
   void Probe(std::function<void(ProbeResult)> callback);
 
+  // Counts from now on the requests that blocking stops, as the process of the page sees them:
+  // frames of other sites are not in it.
+  void CountBlocked();
+  // Unless `turn_off` is false, the requests are no longer followed: the developer tools may need
+  // them.
+  void StopCounting(bool turn_off);
+  uint32_t blocked() const { return blocked_; }  // since the page started
+
  private:
+  void ListenToRequests();
   void Resume();
   void SetPageScript(std::wstring script);
   void SetCanvasColor(COLORREF color);
@@ -191,6 +200,9 @@ class TabView {
   bool suspending_ = false;
   bool capture_granted_ = false;
   bool has_request_body_ = false;
+  bool counting_ = false;
+  bool subscribed_ = false;  // to the requests that failed
+  uint32_t blocked_ = 0;
 };
 
 }  // namespace sill

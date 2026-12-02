@@ -269,6 +269,50 @@ void TabView::SetCanvasColor(COLORREF color) {
   }
 }
 
+void TabView::CountBlocked() {
+  if (counting_) return;
+  counting_ = true;
+  ListenToRequests();
+  if (subscribed_) return;  // once for the view, though counting may stop and start again
+  ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> receiver;
+  EventRegistrationToken token;
+  if (FAILED(view_->GetDevToolsProtocolEventReceiver(L"Network.loadingFailed", receiver.Out()))) {
+    return;
+  }
+  subscribed_ = true;
+  receiver->add_DevToolsProtocolEventReceived(
+      SILL_CALLBACK(DevToolsProtocolEventReceivedEventHandler,
+                    [this, alive = std::weak_ptr<int>(alive_)](
+                        ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* args) {
+                      CoString json;
+                      if (alive.expired() || !counting_ ||
+                          FAILED(args->get_ParameterObjectAsJson(json.Out()))) {
+                        return;
+                      }
+                      if (std::wstring_view(json.c_str()).find(L"ERR_BLOCKED_BY_CLIENT") !=
+                          std::wstring_view::npos) {
+                        ++blocked_;
+                      }
+                    })
+          .get(),
+      &token);
+}
+
+void TabView::StopCounting(bool turn_off) {
+  if (!counting_) return;
+  counting_ = false;
+  blocked_ = 0;
+  if (turn_off) view_->CallDevToolsProtocolMethod(L"Network.disable", L"{}", nullptr);
+}
+
+// Again for each page: the developer tools turn it off when they close. Nothing of the requests is
+// kept for them.
+void TabView::ListenToRequests() {
+  view_->CallDevToolsProtocolMethod(
+      L"Network.enable",
+      L"{\"maxTotalBufferSize\":0,\"maxResourceBufferSize\":0,\"maxPostDataSize\":0}", nullptr);
+}
+
 void TabView::SetPageScript(std::wstring script) {
   if (script == page_script_) return;
   page_script_ = std::move(script);
@@ -420,6 +464,8 @@ void TabView::SubscribePage() {
                         }
                       }
                       SetPageScript(delegate_->OnViewScript(url.c_str()));
+                      blocked_ = 0;
+                      if (counting_) ListenToRequests();
                       loading_uri_ = url.c_str();
                       bad_certificate_.clear();
                       has_request_body_ = body != FALSE;

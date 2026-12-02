@@ -62,6 +62,7 @@ enum TestQuery : WPARAM {
   kPageButton,
   kFrames,
   kToolsStage,
+  kBlocked,
 };
 
 // Not one of those that are kept.
@@ -385,6 +386,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   });
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
   host_.SetStrict(settings_.strict);
+  host_.SetCountBlocked(settings_.count_blocked);
   host_.SetColorScheme(settings_.look.theme);
   host_.SetLinkLast(settings_.link_last);
   model_.SetCloseToLast(settings_.close_to_last);
@@ -1027,6 +1029,7 @@ void Application::ApplySettings() {
   WriteFileAtomic(settings_path_, EncodeSettings(settings_));
   host_.SetLimits(LimitsFrom(options_, settings_));
   host_.SetStrict(settings_.strict);
+  host_.SetCountBlocked(settings_.count_blocked);
   if (options_.filter_lists.empty()) host_.SetFilterLists(ListAddresses(settings_));
   host_.SetColorScheme(settings_.look.theme);
   host_.SetLinkLast(settings_.link_last);
@@ -1120,9 +1123,13 @@ PopoverPage Application::MakeSiteCard() {
        .glyph = secure ? L"" : L"",
        .plain = true},
       Does::kNothing);
+  const bool blocking = !host_.IsBlockingOff(tab->url);
+  const uint32_t blocked = blocking ? host_.BlockedOn(tab->id) : 0;
   add({.text = L"Block ads and trackers",
+       .detail =
+           blocked == 0 ? std::wstring() : std::to_wstring(blocked) + L" stopped on this page",
        .glyph = L"",
-       .toggle = host_.IsBlockingOff(tab->url) ? 0 : 1},
+       .toggle = blocking ? 1 : 0},
       Does::kBlocking);
   add({.text = L"Sound", .glyph = tab->muted ? L"" : L"", .toggle = tab->muted ? 0 : 1},
       Does::kSound);
@@ -1546,6 +1553,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kToolsStage:
       *result = host_.tools_stage();
+      break;
+    case kBlocked:
+      *result = host_.BlockedOn(model_.active_id());
       break;
     case kPageButton:
       *result = window_.page_button_visible();

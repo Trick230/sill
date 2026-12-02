@@ -75,6 +75,7 @@ enum Action {
   kToggleList,
   kAllRegions,
   kEditFilters,
+  kCountBlocked,
   kCategory,  // and on, one for each
 };
 
@@ -998,6 +999,10 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
         Card(L"\uE70F", L"My filters", L"Your own, in a file of text. They count once it is saved");
     mine.buttons.push_back({.action = kEditFilters, .text = L"Edit", .on = false});
     add(kBlockingCategory, std::move(mine));
+    add(kBlockingCategory,
+        Switch(kCountBlocked, L"\uE9D2", L"Count what is stopped",
+               L"On each page, in the card of its site. Pages load about 15% slower",
+               s.count_blocked));
     for (const std::wstring& site : callbacks_.allowed_sites()) {
       PanelRow row = Card(L"\uE774", site, L"Not blocked");
       row.buttons.push_back({.action = kBlockAgain, .text = L"Block again", .on = false});
@@ -1196,6 +1201,9 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kEditFilters:
       callbacks_.edit_filters();
+      break;
+    case kCountBlocked:
+      s.count_blocked = !s.count_blocked;
       break;
     case kRemoveExtension:
     case kOptionsExtension:

@@ -784,6 +784,21 @@ void TabHost::BlockAgain(const std::wstring& site) {
   if (blocker_.IsSiteAllowed(site)) blocker_.ToggleSite(site, [] {});
 }
 
+void TabHost::SetCountBlocked(bool on) {
+  if (on == count_blocked_) return;
+  count_blocked_ = on;
+  for (auto& [id, page] : pages_) {
+    if (!page.view) continue;
+    if (on && blocker_.enabled()) page.view->CountBlocked();
+    if (!on) page.view->StopCounting(/*turn_off=*/id != tools_tab_);  // the tools need it
+  }
+}
+
+uint32_t TabHost::BlockedOn(TabId id) const {
+  const TabView* view = ViewOf(id);
+  return view ? view->blocked() : 0;
+}
+
 bool TabHost::IsBlockingOff(std::wstring_view url) const {
   return blocker_.IsSiteAllowed(DisplayHost(url));
 }
@@ -849,6 +864,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
     FailPage(id, generation);
     return;
   }
+  if (blocker_.enabled() && count_blocked_) view->CountBlocked();
   it->second.view = std::move(view);
   ApplyScheme(it->second.view->core());
   if (const Tab* tab = model_.Find(id); tab && tab->muted) it->second.view->SetMuted(true);
