@@ -64,7 +64,7 @@ TEST(FilterInitiators) {
 TEST(FilterSkipsWhatItCannotExpress) {
   FilterRules rules;
   rules.AddList(
-      "/ads[0-9]+/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=google-ima.js\n"
+      "/ad(?=s)/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=google-ima.js\n"
       "/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
       "||\xC3\xA9.example^\n");
   CHECK(rules.rule_count() == 0);
@@ -96,9 +96,9 @@ TEST(FilterRuleLimit) {
   list += "||ads.example^\n";
   FilterRules rules;
   rules.AddList(list);
-  CHECK(rules.rule_count() == FilterRules::kMaxRules);
+  CHECK(rules.rule_count() == FilterRules::kMaxRules - FilterRules::kOtherRules);
   CHECK(Has(rules.ToJson(), "ads.example"));
-  CHECK(!Has(rules.ToJson(), "\"id\":30001,"));
+  CHECK(Has(rules.ToJson(), "\"id\":29998,") && !Has(rules.ToJson(), "\"id\":29999,"));
 }
 
 TEST(AllowedSites) {
@@ -114,8 +114,45 @@ TEST(RuleHosts) {
   CHECK(!IsRuleHost("A.example"));
 }
 
-TEST(FilterRegexesAreSkipped) {
-  CHECK(Convert("/ads[0-9]+/$script\n@@/ads[0-9]+/$script\n") == "[]");
+TEST(FilterRegexes) {
+  FilterRules rules;
+  rules.AddList("/ads[0-9]+\\.js/$script\n@@/^https?:\\/\\/a\\.example\\/ok/\n||b.example^\n");
+  const std::string json = rules.RegexJson();
+  CHECK(Has(json, "\"resourceTypes\":[\"script\"],\"regexFilter\":\"ads[0-9]+\\\\.js\"}}"));
+  CHECK(Has(json, "\"type\":\"allow\"") && Has(json, "\"regexFilter\":\"^https?:\\\\/\\\\/a"));
+  CHECK(!Has(rules.ToJson(), "regexFilter") && Has(rules.ToJson(), "b.example"));
+  CHECK(rules.rule_count() == 3);
+}
+
+TEST(FilterRegexesTheEngineMayRefuse) {
+  // Looking around, back references, \u, classes in classes, open groups, doubtful braces, and a
+  // slash that ended the expression, with options after it that hold one.
+  FilterRules rules;
+  rules.AddList(
+      "/a(?=b)/\n/a(?!b)/\n/(?<=a)b/\n/(a)\\1/\n/\\u0041/\n/[[:alpha:]]/\n/(ab/\n/a{2/\n"
+      "/a}/\n/a**/\n/+a/\n/a{1001}/\n/(?<n>a)/\n/\\p{L}/\n/a$/$script,header=x:/b$/\n");
+  CHECK(rules.RegexJson() == "[]");
+  CHECK(rules.skipped() == 15);
+  // Other letters, repeats that multiply past the limit, ranges turned around or from a set, and
+  // empty classes, which scripts and the engine read apart.
+  FilterRules more;
+  more.AddList(
+      "/[\xC3\xA0-\xC3\xBC]x/\n/a\\\xC3\xA0/\n/(?:[a-z]{2,100}){20}/\n/(a{50}){50}/\n/[9-0]/\n"
+      "/[a-\\d]/\n/[\\d-a]/\n/a[]b]/\n/x[^]y]/\n");
+  CHECK(more.RegexJson() == "[]");
+  CHECK(more.skipped() == 9);
+  FilterRules fine;
+  fine.AddList(
+      "/a{2,}b{1,3}?\\x41[^a-z\\]]|^(?:c|d)$/\n/\\x2b+[^\\[]/\n/(a{10}){10}/\n/[-a\\x20-\\x7e-]/"
+      "\n");
+  CHECK(fine.RegexJson().find("\"id\":4,") != std::string::npos);
+}
+
+TEST(FilterRegexExceptionsComeFirst) {
+  FilterRules rules;
+  rules.AddList("/ad[0-9]x/\n@@/ad1x/\n");
+  const std::string json = rules.RegexJson();
+  CHECK(json.find("\"type\":\"allow\"") < json.find("\"type\":\"block\""));
 }
 
 TEST(FilterRequestConditions) {

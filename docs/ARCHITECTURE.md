@@ -75,8 +75,9 @@ of its own, so a popup would find itself when it asks for the tab in front: a sc
 
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
-grouped, so tens of thousands of them fit in a few rules. Regular expressions are left out: one that the
-engine does not take makes it refuse every rule. A rule with no pattern is tried on every request, so
+grouped, so tens of thousands of them fit in a few rules. One regular expression that the engine does not take
+makes it refuse every rule beside it, so only the common forms are let through (nothing that only scripts
+know, such as looking around), and they go in a set of rules of their own. A rule with no pattern is tried on every request, so
 only large groups of domains are one. `CosmeticRules` writes one sheet for every page, loaded by the
 extension, and an index by host that `Blocker` searches when a document starts. In every frame that sheet
 made a page with 12 of them 46 ms slower to load, so it stays on the page itself. `Scriptlets` writes the script filters by host

@@ -39,6 +39,7 @@ constexpr wchar_t kScriptsFile[] = L"\\scripts.txt";
 constexpr wchar_t kUrlSkipsFile[] = L"\\url-skips.txt";
 constexpr wchar_t kPopupsFile[] = L"\\popups.txt";
 constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
+constexpr wchar_t kRegexesFile[] = L"\\regexes.json";
 constexpr wchar_t kSitesFile[] = L"\\sites.txt";
 
 // Left out of the rules: YouTube serves its ads from the same addresses as its videos. The player
@@ -215,7 +216,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 
 // What the files on disk were made from. A trusted list has a "+" before it: it gives other files.
 std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted) {
-  std::string out = "7\n";  // raised when the same lists give other files
+  std::string out = "8\n";  // raised when the same lists give other files
   for (size_t i = 0; i < lists.size(); ++i) {
     out += (trusted[i] ? "+" : "") + ToUtf8(lists[i]) + '\n';
   }
@@ -278,16 +279,18 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>
   Scriptlets scripts;
   for (size_t i = 0; i < texts.size(); ++i) scripts.AddList(texts[i], texts_trusted[i]);
   const std::string json = rules.ToJson();
+  const std::string regexes = rules.RegexJson();
   const std::string css = cosmetic.GenericCss();
   const std::string exceptions = cosmetic.GenericExceptions();
   return EnsureDirectory(extension_dir) && WriteFileAtomic(extension_dir + L"\\rules.json", json) &&
+         WriteFileAtomic(extension_dir + kRegexesFile, regexes) &&
          WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
          WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
          WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
          WriteFileAtomic(dir + kScriptsFile, scripts.Index()) &&
          WriteFileAtomic(dir + kUrlSkipsFile, rules.UrlSkipIndex()) &&
          WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
-         WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
+         WriteFileAtomic(dir + kRulesHashFile, Hash(json + regexes + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
          (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists, trusted)));
 }
@@ -321,7 +324,12 @@ std::string Blocker::Manifest() const {
       "\"declarative_net_request\":{\"rule_resources\":["
       "{\"id\":\"lists\",\"enabled\":true,\"path\":\"rules.json\"},"
       "{\"id\":\"privacy\",\"enabled\":true,\"path\":\"privacy.json\"},"
-      "{\"id\":\"sites\",\"enabled\":true,\"path\":\"sites.json\"}]},\"content_scripts\":["
+      "{\"id\":\"sites\",\"enabled\":true,\"path\":\"sites.json\"}" +
+      // Made by rules of an older version, there is none until the lists are read again.
+      std::string(FileAgeMs(extension_dir_ + kRegexesFile)
+                      ? ",{\"id\":\"regexes\",\"enabled\":true,\"path\":\"regexes.json\"}"
+                      : "") +
+      "]},\"content_scripts\":["
       "{\"matches\":[\"*://*.youtube.com/*\",\"*://*.youtube-nocookie.com/*\"],"
       "\"js\":[\"youtube.js\"],\"world\":\"MAIN\",\"all_frames\":true,"
       "\"run_at\":\"document_start\"" +

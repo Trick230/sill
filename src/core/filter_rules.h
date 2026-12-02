@@ -20,6 +20,8 @@ class FilterRules {
  public:
   // The engine guarantees this many rules to an extension.
   static constexpr size_t kMaxRules = 30'000;
+  // Of them, those Blocker keeps beside the lists: one of privacy, one of the allowed sites.
+  static constexpr size_t kOtherRules = 2;
 
   // For every list, before the first AddList: the filters that it takes back from all of them.
   void AddBadFilters(std::string_view text);
@@ -28,6 +30,11 @@ class FilterRules {
 
   // JSON array of rules.
   std::string ToJson() const;
+
+  // The rules with a regular expression, in a set of their own: should the engine refuse one of
+  // them, it refuses that set and keeps the others.
+  std::string RegexJson() const;
+  static constexpr size_t kMaxRegexRules = 1000;  // the engine takes no more of them
 
   // Hosts whose windows are not opened, one per line: "host", a tab, and "3" when only other sites
   // are kept from opening them, otherwise "1". "0" for those that are, though a parent is listed.
@@ -57,6 +64,7 @@ class FilterRules {
   // Filters that only name a domain, grouped by everything else they say. One rule holds them all.
   std::map<std::string, std::set<std::string, std::less<>>> domains_by_rule_;
   std::vector<std::string> rules_;                         // without the id
+  std::vector<std::string> regex_rules_;                   // likewise
   std::map<std::string, std::set<std::string>> params_;    // removed, by condition
   std::map<std::string, std::set<std::string>> policies_;  // added, by condition
   Exceptions param_exceptions_;

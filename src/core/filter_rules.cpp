@@ -1,6 +1,7 @@
 #include "core/filter_rules.h"
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 #include <utility>
 
@@ -299,6 +300,164 @@ std::string Escape(std::string_view s) {
   return out;
 }
 
+// An escape at re[i], a backslash. Moves i to its last character. Letters and digits only in the
+// forms that the engine and the lists mean alike; in a class "\b" would be another thing. `value`
+// gets the character it stands for, or -1 for a set of them, such as \d.
+bool ReadEscape(std::string_view re, size_t& i, bool in_class, int& value) {
+  if (++i == re.size()) return false;
+  const char c = re[i];
+  if (c == 'x') {
+    const auto hex = [&](size_t at) {
+      return at < re.size() && std::isxdigit(static_cast<unsigned char>(re[at]));
+    };
+    if (!hex(i + 1) || !hex(i + 2)) return false;
+    const auto digit = [](char d) {
+      return std::isdigit(static_cast<unsigned char>(d)) ? d - '0' : (d | 0x20) - 'a' + 10;
+    };
+    value = digit(re[i + 1]) * 16 + digit(re[i + 2]);
+    i += 2;
+    return value >= ' ' && value <= '~';
+  }
+  if (c < ' ' || c > '~') return false;
+  if (!std::isalnum(static_cast<unsigned char>(c))) {
+    value = c;
+    return true;
+  }
+  value = -1;
+  const std::string_view known = in_class ? "dDwWsS" : "dDwWsSbB";
+  if (known.find(c) != std::string_view::npos) return true;
+  value = c == 'n' ? '\n' : c == 'r' ? '\r' : c == 't' ? '\t' : c == 'f' ? '\f' : 0;
+  return value != 0;
+}
+
+// A class at re[i], an opening bracket. Moves i to its closing one.
+bool ReadClass(std::string_view re, size_t& i) {
+  size_t j = i + 1;
+  if (j < re.size() && re[j] == '^') ++j;
+  const size_t first = j;
+  // "[]" and "[^]" mean another thing to scripts than to the engine.
+  if (j >= re.size() || re[j] == ']') return false;
+  int previous = -1;  // the character before, which a range may start from
+  for (; j < re.size() && re[j] != ']'; ++j) {
+    const char c = re[j];
+    if (c < ' ' || c > '~' || c == '[') return false;  // [:alpha:] and the like
+    int value = c;
+    if (c == '\\' && !ReadEscape(re, j, true, value)) return false;
+    if (c == '-' && previous >= 0 && j + 1 < re.size() && re[j + 1] != ']') {
+      int last = re[++j];
+      if (last == '\\' && (!ReadEscape(re, j, true, last) || last < 0)) return false;
+      if (last < previous || last < ' ' || last > '~') return false;
+      previous = -1;
+      continue;
+    }
+    if (c == '-' && previous < 0 && j > first && j + 1 < re.size() && re[j + 1] != ']') {
+      return false;  // "\d-a": a range to the engine, text to scripts
+    }
+    previous = value;
+  }
+  if (j >= re.size()) return false;
+  i = j;
+  return true;
+}
+
+// Whether the engine takes this expression, read as the lists mean it. Only the common forms are
+// let through: nothing that only scripts know (looking around, back references, \u), nothing
+// doubtful, printable ASCII only. One expression that the engine does not take makes it refuse
+// every rule beside it.
+bool IsEngineRegex(std::string_view re) {
+  constexpr size_t kMaxLength = 400;  // the engine also has a limit on what it compiles to
+  constexpr int kMaxRepeat = 1000;    // in {n,m}, and of those inside one another multiplied
+  if (re.empty() || re.size() > kMaxLength) return false;
+  // For each group open, the most that what is in it repeats; the last is the whole expression.
+  std::vector<int> repeats = {1};
+  bool atom = false;  // something a quantifier may follow
+  int group = 0;      // when that is a group, how much what is in it repeats
+  for (size_t i = 0; i < re.size(); ++i) {
+    const char c = re[i];
+    if (c < ' ' || c > '~') return false;
+    int inner = 1;  // of the atom a quantifier follows
+    switch (c) {
+      case '\\': {
+        int value = 0;
+        if (!ReadEscape(re, i, false, value)) return false;
+        atom = !(value < 0 && (re[i] == 'b' || re[i] == 'B'));
+        group = 0;
+        continue;
+      }
+      case '[':
+        if (!ReadClass(re, i)) return false;
+        atom = true;
+        group = 0;
+        continue;
+      case '(':
+        if (i + 1 < re.size() && re[i + 1] == '?') {
+          if (i + 2 >= re.size() || re[i + 2] != ':') return false;
+          i += 2;
+        }
+        repeats.push_back(1);
+        atom = false;
+        continue;
+      case ')':
+        if (repeats.size() == 1) return false;
+        group = repeats.back();
+        repeats.pop_back();
+        repeats.back() = std::max(repeats.back(), group);
+        atom = true;
+        continue;
+      case '*':
+      case '+':
+      case '?':
+      case '{':
+        break;
+      case '}':
+      case ']':
+        return false;  // taken as text by scripts, not always by the engine
+      case '/':
+        return false;  // the lists escape it: this one ended the expression, and options followed
+      case '|':
+      case '^':
+      case '$':
+        atom = false;
+        group = 0;
+        continue;
+      default:
+        atom = true;
+        group = 0;
+        continue;
+    }
+    // A quantifier.
+    if (!atom) return false;
+    if (group > 0) inner = group;
+    int count = 1;  // what the engine counts of it: the most of {n,m}, the least of {n,}
+    if (c == '{') {
+      int low = -1;
+      int high = -1;
+      bool comma = false;
+      size_t j = i + 1;
+      for (; j < re.size() && re[j] != '}'; ++j) {
+        int& number = comma ? high : low;
+        if (re[j] == ',' && !comma && low >= 0) {
+          comma = true;
+        } else if (std::isdigit(static_cast<unsigned char>(re[j]))) {
+          number = std::max(number, 0) * 10 + (re[j] - '0');
+          if (number > kMaxRepeat) return false;
+        } else {
+          return false;
+        }
+      }
+      if (j >= re.size() || low < 0 || (high >= 0 && high < low)) return false;
+      count = high >= 0 ? high : low;
+      i = j;
+    }
+    if (static_cast<int64_t>(count) * inner > kMaxRepeat) return false;
+    repeats.back() = std::max(repeats.back(), count * inner);
+    if (i + 1 < re.size() && re[i + 1] == '?') ++i;  // as few as it can
+    atom = false;
+    group = 0;
+  }
+  return repeats.size() == 1;
+}
+
 // For a page, "domain=" names the page itself, while for the engine it is the page that led to it.
 // So the page becomes a filter of its own, on its address.
 std::vector<Filter> SplitPage(const Filter& filter) {
@@ -567,9 +726,23 @@ void FilterRules::AddFilter(std::string_view line) {
     ++skipped_;
     return;
   }
-  const bool regex = pattern.size() > 1 && pattern.starts_with('/') && pattern.ends_with('/');
-  // One regular expression that the engine does not take makes it refuse every rule.
-  if (regex || !IsPrintableAscii(pattern)) {
+  const bool regex = pattern.size() > 2 && pattern.starts_with('/') && pattern.ends_with('/');
+  if (regex) {
+    const std::string_view expression = pattern.substr(1, pattern.size() - 2);
+    if (!IsEngineRegex(expression)) {
+      ++skipped_;
+      return;
+    }
+    for (const Filter& part : SplitPage(filter)) {
+      if (const std::optional<std::string> start = RuleStart(part)) {
+        regex_rules_.push_back(*start + ",\"regexFilter\":\"" + Escape(expression) + '"');
+      } else {
+        ++skipped_;
+      }
+    }
+    return;
+  }
+  if (!IsPrintableAscii(pattern)) {
     ++skipped_;
     return;
   }
@@ -657,10 +830,11 @@ std::string FilterRules::PopupIndex() const {
 
 size_t FilterRules::rule_count() const {
   size_t count = rules_.size() + params_.size() + policies_.size();
+  count += std::min(kMaxRegexRules, regex_rules_.size());
   for (const auto& [rule, domains] : domains_by_rule_) {
     count += domains.size() < kMinGroup ? domains.size() : 1;
   }
-  return std::min(kMaxRules, count);
+  return std::min(kMaxRules - kOtherRules, count);
 }
 
 size_t FilterRules::domain_count() const {
@@ -672,6 +846,8 @@ size_t FilterRules::domain_count() const {
 std::string FilterRules::ToJson() const {
   std::string out = "[";
   size_t id = 0;
+  // What the expressions leave of the rules the engine guarantees.
+  const size_t limit = kMaxRules - kOtherRules - std::min(kMaxRegexRules, regex_rules_.size());
   const auto open = [&](std::string_view rule) {
     out += id == 0 ? "{\"id\":" : ",{\"id\":";
     out += std::to_string(++id);
@@ -681,7 +857,7 @@ std::string FilterRules::ToJson() const {
   // The domains first: they hold most of the filters, so they are never the ones cut off.
   for (const auto& [rule, domains] : domains_by_rule_) {
     if (domains.size() < kMinGroup) continue;
-    if (id == kMaxRules) break;
+    if (id == limit) break;
     open(rule);
     AppendList(out, "requestDomains", domains);
     out += "}}";
@@ -689,14 +865,14 @@ std::string FilterRules::ToJson() const {
   for (const auto& [rule, domains] : domains_by_rule_) {
     if (domains.size() >= kMinGroup) continue;
     for (const std::string& domain : domains) {
-      if (id == kMaxRules) break;
+      if (id == limit) break;
       open(rule);
       out += ",\"urlFilter\":\"||" + domain + "^\"}}";
     }
   }
   const auto modifier = [&](const std::string& condition, const std::string& action,
                             const std::set<std::string>& hosts) {
-    if (id == kMaxRules) return;
+    if (id == limit) return;
     open("\"priority\":1,\"action\":" + action + condition);
     if (condition.find("\"excludedRequestDomains\"") == std::string::npos) {
       AppendList(out, "excludedRequestDomains", hosts);
@@ -728,12 +904,30 @@ std::string FilterRules::ToJson() const {
              hosts_of(csp_exceptions_, policies));
   }
   for (const std::string& rule : rules_) {
-    if (id == kMaxRules) break;
+    if (id == limit) break;
     open(rule);
     out += "}}";
   }
   out += ']';
   return out;
+}
+
+std::string FilterRules::RegexJson() const {
+  // Exceptions first: should some be cut off, it is never them, so nothing is blocked that a list
+  // lets through.
+  std::vector<const std::string*> ordered;
+  for (const bool exceptions : {true, false}) {
+    for (const std::string& rule : regex_rules_) {
+      const bool allows = rule.find("\"type\":\"allow") != std::string::npos;
+      if (allows == exceptions) ordered.push_back(&rule);
+    }
+  }
+  std::string out = "[";
+  for (size_t i = 0; i < ordered.size() && i < kMaxRegexRules; ++i) {
+    out += i == 0 ? "{\"id\":" : ",{\"id\":";
+    out += std::to_string(i + 1) + ',' + *ordered[i] + "}}";
+  }
+  return out + ']';
 }
 
 std::string AllowedSitesJson(const std::set<std::string, std::less<>>& hosts) {

@@ -1,0 +1,34 @@
+# Network filters written as regular expressions, and one that Sill leaves out because the engine
+# would refuse it, and with it every rule beside it. Run by run.ps1 -Only regexes, with its helpers.
+
+'filters with regular expressions'
+if (-not $process.HasExited) {
+  Test-That 'clean exit' (Stop-Sill)
+  [void](Wait-For { (Get-Engine).Count -eq 0 })
+}
+$list = @('[Adblock Plus 2.0]', '/\/ad[0-9]{3}\.js/', '@@/\/ad999\.js/', '/\/track(?=er)/', '/banner/*') -join "`n"
+$page = @'
+<title>regexes</title><script>
+const get = (u) => fetch(u, { cache: 'no-store' }).then((r) => (r.ok ? 1 : 0), () => 0);
+addEventListener('load', async () => {
+  document.title = ['/ad123.js', '/ad999.js', '/adx.js', '/tracker', '/banner/x'].length + ' ' +
+    (await Promise.all(['/ad123.js', '/ad999.js', '/adx.js', '/tracker', '/banner/x'].map(get))).join(' ');
+});
+</script>
+'@
+$pages = @{ '/list' = $list; '/regexes' = $page }
+foreach ($path in '/ad123.js', '/ad999.js', '/adx.js', '/tracker', '/banner/x') { $pages[$path] = 'x' }
+$web = Start-WebServer $pages
+$site = $web.Url
+$port = Get-Random -Minimum 20000 -Maximum 40000
+$env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=$port --remote-allow-origins=*"
+Set-Session @("1`t0`t$site/regexes`tregexes")
+Start-Sill @("--filter-list=$site/list")
+[void](Wait-For { (Get-State Status) -eq 2 })
+Test-That 'rules are installed' (Wait-For { (Get-State Rules) -eq 1 } 15)
+[void](Invoke-Page $port "$site/regexes" 'location.reload()')
+$seen = { try { Invoke-Page $port "$site/regexes" 'document.title' } catch { '' } }
+# Blocked by the expression, let through by its exception, not matched, refused and so left out, by a pattern.
+Test-That 'an expression blocks, its exception lets through, and one the engine would refuse is left out' (Wait-For { (& $seen) -eq '5 0 1 1 1 0' } 8) (& $seen)
+Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
+Stop-WebServer $web
