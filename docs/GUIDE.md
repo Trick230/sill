@@ -188,7 +188,8 @@ to sell or share data (Global Privacy Control). The tracking prevention of the e
 whole profile, so Ctrl+Shift+B does not change it. Some blocked scripts, images and
 sounds are replaced by empty ones, so that pages do not break, and links that only lead to another site go
 there directly. On YouTube a small script removes the
-ads from the data of the player.
+ads from the data of the player. `toolsyoutube_check.ps1` checks over plain HTTP that what it relies on is still there, and runs
+each week in the workflow `youtube`, which fails when YouTube changed.
 
 ## Discarding
 Background pages are suspended after a minute, which stops their scripts. So is the page in front while
