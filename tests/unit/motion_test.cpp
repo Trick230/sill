@@ -27,7 +27,7 @@ TEST(SpringArrivesAndRests) {
     spring.Snap(0);
     spring.GoTo(100);
     float highest = 0;
-    CHECK(TimeToRest(spring, spec, &highest) < 0.45f);
+    CHECK(TimeToRest(spring, spec, &highest) < 0.25f);
     CHECK(spring.value() == 100);
     CHECK(highest < 100.5f);  // steady: never past where it goes
   }
