@@ -154,6 +154,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void HideMenu() { menu_.Hide(); }
   void HideDialog() { dialog_.Hide(); }
   void HidePopover() { popover_.Hide(); }
+  bool dark() const { return theme_.dark; }
   bool menu_visible() const { return menu_.visible(); }
   bool popover_visible() const { return popover_.visible(); }
   bool popover_brief() const { return popover_.brief(); }

@@ -1145,6 +1145,8 @@ PopoverPage Application::MakeSiteCard() {
       Does::kSound);
   add({.text = L"Floating video", .detail = L"Over the other windows", .glyph = L"\uE8A7"},
       Does::kFloat);
+  add({.text = L"Reading view", .detail = L"Only the text of the article", .glyph = L"\uE736"},
+      Does::kRead);
   for (const SitePermission& one : host_.permissions()) {
     if (OriginOf(one.origin) != origin) continue;
     add({.text = one.name,
@@ -1190,6 +1192,10 @@ void Application::OnSiteCard(Popover::Part part, size_t index) {
       break;
     case Does::kFloat:
       host_.ToggleFloatingVideo(tab->id);
+      window_.HidePopover();
+      break;
+    case Does::kRead:
+      host_.ToggleReadingView(tab->id, window_.dark());
       window_.HidePopover();
       break;
     case Does::kForget:

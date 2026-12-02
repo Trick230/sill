@@ -117,6 +117,8 @@ class TabView {
   void Run(const std::wstring& script) { view_->ExecuteScript(script.c_str(), nullptr); }
   // The largest video of the page floats over the other windows, or comes back when one does.
   void ToggleFloatingVideo();
+  // Only the text of the article, in a view of its own over the page, or the page again.
+  void ToggleReadingView(bool dark);
   void Show(const RECT& bounds);
   void Hide();
   void SetBounds(const RECT& bounds);

@@ -112,6 +112,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void Close(TabId id);
   void SetMuted(TabId id, bool muted);
   void ToggleFloatingVideo(TabId id);
+  void ToggleReadingView(TabId id, bool dark);
   void ResetZoom();
   double ActiveZoom() const;  // of the page in front, 1 when it has none
   // Cookies, storage and cache of one origin, in the profile of the page in front.

@@ -1,5 +1,5 @@
-# The video of a page floats over the other windows, from the card of its site. Run by run.ps1 -Only
-# video, with its helpers.
+# Other ways to see a page, from the card of its site: its video floating over the other windows, and
+# only the text of its article. Run by run.ps1 -Only views, with its helpers.
 
 'floating video'
 if (-not $process.HasExited) {
@@ -38,6 +38,24 @@ foreach ($want in 'true', 'false') {
   [void](Wait-For { (Get-State Popover) -eq 1 } 3); Start-Sleep -Milliseconds 300
   Invoke-Named (Get-Owned 'SillPopover') 'Floating video'
   Test-That "the video floats: $want" (Wait-For { (& $floating) -eq $want } 4) (& $floating)
+}
+
+'reading view'
+$article = '<title>story</title><nav>menu one two three</nav><div class=side><p>An advert here.</p></div><article><h1>The story</h1>' +
+  '<p>First paragraph of the story, long enough to count as text.</p><script>window.ran = 1</script><p>Second paragraph, with more of it.</p></article>'
+Stop-WebServer $web
+$web = Start-WebServer @{ '/story' = $article }
+Test-That 'clean exit' (Stop-Sill)
+[void](Wait-For { (Get-Engine).Count -eq 0 })
+Set-Session @("1`t0`t$($web.Url)/story`tstory")
+Start-Sill @('--no-blocking')
+[void](Wait-For { (Get-State Status) -eq 2 }); Start-Sleep -Seconds 1
+$reading = { try { Invoke-Page $port "$($web.Url)/story" 'String(document.getElementById("sill-reading")?.dataset.paragraphs ?? "none")' } catch { '' } }
+foreach ($want in '2', 'none') {
+  Invoke-Named $hwnd 'Site settings'
+  [void](Wait-For { (Get-State Popover) -eq 1 } 3); Start-Sleep -Milliseconds 300
+  Invoke-Named (Get-Owned 'SillPopover') 'Reading view'
+  Test-That "the reading view is there: $want" (Wait-For { (& $reading) -eq $want } 4) (& $reading)
 }
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web

@@ -794,6 +794,10 @@ void TabHost::SetCountBlocked(bool on) {
   }
 }
 
+void TabHost::ToggleReadingView(TabId id, bool dark) {
+  if (TabView* view = ViewOf(id)) view->ToggleReadingView(dark);
+}
+
 void TabHost::ToggleFloatingVideo(TabId id) {
   if (TabView* view = ViewOf(id)) view->ToggleFloatingVideo();
 }

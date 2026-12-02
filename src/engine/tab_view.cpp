@@ -294,6 +294,67 @@ void TabView::ToggleFloatingVideo() {
       nullptr);
 }
 
+void TabView::ToggleReadingView(bool dark) {
+  // The text of the article only, over the page in a root of its own, which its styles do not
+  // reach. The part with the most text in paragraphs is taken, and only text, headings, quotes,
+  // lists and pictures are copied from it: nothing of it runs.
+  constexpr wchar_t kScript[] =
+      LR"js(((dark) => {
+  const old = document.getElementById('sill-reading');
+  if (old) { old.remove(); document.documentElement.style.overflow = ''; return; }
+  const textOf = (e) => [...e.querySelectorAll('p')].reduce((n, p) => n + p.textContent.trim().length, 0);
+  let best = document.querySelector('article') || document.querySelector('main') || document.body;
+  let most = textOf(best);
+  for (const e of document.querySelectorAll('article, main, section, div')) {
+    const n = textOf(e);
+    // The smallest part that still holds most of the text.
+    if (n > most * 0.8 && e.querySelectorAll('*').length < best.querySelectorAll('*').length) { best = e; most = Math.max(most, n); }
+  }
+  const keep = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'BLOCKQUOTE', 'PRE', 'UL', 'OL', 'LI', 'FIGURE', 'FIGCAPTION', 'IMG', 'A', 'EM', 'STRONG', 'B', 'I', 'CODE', 'BR']);
+  const copy = (from, to) => {
+    for (const n of from.childNodes) {
+      if (n.nodeType === 3) { to.append(n.textContent); continue; }
+      if (n.nodeType !== 1 || n.closest('nav, aside, footer, form, button, script, style, noscript')) continue;
+      if (!keep.has(n.tagName)) { copy(n, to); continue; }
+      const e = document.createElement(n.tagName);
+      if (n.tagName === 'IMG') { if (!n.currentSrc && !n.src) continue; e.src = n.currentSrc || n.src; e.alt = n.alt || ''; }
+      if (n.tagName === 'A' && /^https?:/.test(n.href)) e.href = n.href;
+      copy(n, e);
+      to.append(e);
+    }
+  };
+  const host = document.createElement('div');
+  host.id = 'sill-reading';
+  host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647';
+  const root = host.attachShadow({ mode: 'closed' });
+  const ink = dark ? '#e8e8e8' : '#1d1d1f', paper = dark ? '#1c1c1e' : '#fbfbf8';
+  const style = document.createElement('style');
+  style.textContent = `:host{display:block}.page{position:absolute;inset:0;overflow:auto;background:;color:}` +
+    `.text{max-width:38em;margin:0 auto;padding:4em 1.5em 6em;font:19px/1.6 Georgia,serif}h1{font:600 2em/1.2 system-ui,sans-serif;margin:0 0 .8em}` +
+    `h2,h3,h4{font-family:system-ui,sans-serif}img{max-width:100%;height:auto}a{color:inherit}pre{white-space:pre-wrap}` +
+    `.close{position:fixed;top:16px;right:20px;font:14px system-ui;padding:6px 12px;border-radius:8px;border:0;background:;color:;cursor:pointer}`;
+  const page = document.createElement('div');
+  page.className = 'page';
+  const text = document.createElement('div');
+  text.className = 'text';
+  const title = document.createElement('h1');
+  title.textContent = (document.querySelector('h1') || {}).textContent?.trim() || document.title;
+  text.append(title);
+  copy(best, text);
+  for (const h of text.querySelectorAll('h1')) if (h !== title && h.textContent.trim() === title.textContent) h.remove();
+  const close = document.createElement('button');
+  close.className = 'close';
+  close.textContent = 'Close reading view';
+  close.onclick = () => { host.remove(); document.documentElement.style.overflow = ''; };
+  page.append(text, close);
+  root.append(style, page);
+  host.dataset.paragraphs = text.querySelectorAll('p').length;  // for the tests
+  document.documentElement.append(host);
+  document.documentElement.style.overflow = 'hidden';
+}))js";
+  Run(std::wstring(kScript) + (dark ? L"(true)" : L"(false)"));
+}
+
 void TabView::CountBlocked() {
   if (counting_) return;
   counting_ = true;
