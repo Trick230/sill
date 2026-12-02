@@ -12,7 +12,8 @@ $site = $web.Url
 Set-Session @("1`t0`t$site/a`ta")
 Start-Sill
 [void](Wait-For { (Get-State Status) -eq 2 }); Start-Sleep -Seconds 1
-$marks = { [IO.File]::ReadAllText("$data\bookmarks.txt") }
+# Sill may be writing it at that moment: then it is read again on the next try.
+$marks = { try { [IO.File]::ReadAllText("$data\bookmarks.txt") } catch { '' } }
 function Get-Window([string]$class) {
   $h = [IntPtr]::Zero
   while (($h = [Native]::FindWindowExW([IntPtr]::Zero, $h, $class, [NullString]::Value)) -ne [IntPtr]::Zero) {

@@ -30,7 +30,7 @@ function Invoke-Part($part) {
 
 $parts = Get-Parts
 $names = @($parts | ForEach-Object { $_.Current.Name })
-Test-That 'the column is read: buttons, tabs, the new-tab row' (($names -contains 'History') -and ($names -contains 'Settings') -and ($names -contains 'New tab') -and ($names -contains 'first') -and ($names -contains 'second')) ($names -join ', ')
+Test-That 'the column is read: buttons, tabs, the new-tab row' (($names -contains 'Downloads') -and ($names -contains 'More') -and ($names -contains 'Settings') -and ($names -contains 'New tab') -and ($names -contains 'first') -and ($names -contains 'second')) ($names -join ', ')
 $edit = [Native]::FindWindowExW($hwnd, [IntPtr]::Zero, 'Edit', [NullString]::Value)
 [void][Native]::SendMessageW($edit, 0xC, [IntPtr]::Zero, 'typed here')
 [void](Wait-For { ($script:read = Read-Field $edit) -eq 'Address|typed here' } 3)

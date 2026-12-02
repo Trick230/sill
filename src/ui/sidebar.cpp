@@ -391,32 +391,36 @@ bool Sidebar::HasStar() const {
   return !editing_ && tab && IsWorthKeeping(tab->url);
 }
 
+// Only downloads, extensions and settings stand there; the menu has history and bookmarks.
 RECT Sidebar::FooterRect(int from_left) const {
+  int place = 0;  // from the profile in a bar, from the left in a column
+  switch (from_left) {
+    case 1:
+      place = is_bar() ? 2 : 0;
+      break;
+    case 3:
+      place = 1;
+      break;
+    case 4:
+      place = is_bar() ? 0 : 2;
+      break;
+    default:
+      return {};
+  }
+  return FooterSlot(place);
+}
+
+RECT Sidebar::FooterSlot(int place) const {
   const int size = Scale(metrics::kNavButton, dpi_);
   if (is_bar()) {
-    // Only downloads, extensions and settings stand in a bar; the menu has the rest.
-    int place = 0;
-    switch (from_left) {
-      case 1:
-        place = 2;
-        break;
-      case 3:
-        place = 1;
-        break;
-      case 4:
-        place = 0;
-        break;
-      default:
-        return {};
-    }
     const RECT profile = ProfileRect();
     const int right = static_cast<int>(profile.left) -
                       place * (size + Scale(metrics::kRowGap, dpi_)) -
                       Scale(metrics::kRowGap, dpi_);
     return {right - size, profile.top, right, profile.bottom};
   }
-  const int left = left_ + Scale(metrics::kMargin - 2, dpi_) +
-                   from_left * (size + Scale(metrics::kRowGap, dpi_));
+  const int left =
+      left_ + Scale(metrics::kMargin - 2, dpi_) + place * (size + Scale(metrics::kRowGap, dpi_));
   const int top = height_ - Scale(metrics::kMargin, dpi_) - size;
   return {left, top, left + size, top + size};
 }
@@ -433,7 +437,7 @@ RECT Sidebar::NewTabRect() const {
 }
 
 RECT Sidebar::MoreRect() const {
-  if (!is_bar()) return {};
+  if (!is_bar()) return FooterSlot(3);  // after the others
   const int right = static_cast<int>(CaptionButtonRect(2).left) - Scale(metrics::kGap, dpi_);
   const RECT button = NavigationRect(0);
   return {right - (button.right - button.left), button.top, right, button.bottom};
@@ -445,7 +449,7 @@ RECT Sidebar::ProfileRect() const {
     const RECT button = NavigationRect(0);
     return {right - (button.right - button.left), button.top, right, button.bottom};
   }
-  const RECT button = FooterRect(0);
+  const RECT button = FooterSlot(0);
   const int size = static_cast<int>(button.right - button.left);
   const int right = left_ + width() - Scale(metrics::kMargin - 2, dpi_);
   return {right - size, button.top, right, button.bottom};
@@ -480,7 +484,7 @@ RECT Sidebar::SpaceRect(size_t index) const {
     const int from = start + static_cast<int>(index) * pitch;
     return {from, button.top, from + size, button.bottom};
   }
-  const int top = static_cast<int>(FooterRect(0).top) - StripHeight() +
+  const int top = static_cast<int>(FooterSlot(0).top) - StripHeight() +
                   static_cast<int>(index) / columns * pitch;
   const int left =
       left_ + Scale(metrics::kMargin - 2, dpi_) + static_cast<int>(index) % columns * pitch;
@@ -606,7 +610,7 @@ RECT Sidebar::ListRect() const {
   const RECT above = AddressRect();
   const LONG top = above.bottom + Scale(metrics::kGap, dpi_) + GridHeight();
   return {above.left, top, above.right,
-          std::max(top, FooterRect(0).top - Scale(metrics::kGap, dpi_) - StripHeight())};
+          std::max(top, FooterSlot(0).top - Scale(metrics::kGap, dpi_) - StripHeight())};
 }
 
 int Sidebar::RowPitch() const {
@@ -780,15 +784,11 @@ std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
                                SpaceRect(i), L"Space");
     item->selected = tile.active;
   }
-  if (!is_bar()) add(Kind::kHistory, 0, Role::kButton, L"History", FooterRect(0), L"Ctrl+H");
   add(Kind::kDownloads, 0, Role::kButton, L"Downloads", FooterRect(1), L"Ctrl+J");
-  if (!is_bar()) {
-    add(Kind::kBookmarks, 0, Role::kButton, L"Bookmarks", FooterRect(2), L"Ctrl+Shift+O");
-  }
   add(Kind::kExtensions, 0, Role::kButton, L"Extensions", FooterRect(3));
   add(Kind::kSettings, 0, Role::kButton, L"Settings", FooterRect(4), L"Ctrl+,");
+  add(Kind::kMore, 0, Role::kButton, L"More", MoreRect());
   add(Kind::kProfile, 0, Role::kButton, L"Profiles and spaces", ProfileRect());
-  if (is_bar()) add(Kind::kMore, 0, Role::kButton, L"More", MoreRect());
   return out;
 }
 
@@ -1063,14 +1063,10 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
 }
 
 void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
-  if (!is_bar()) PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
   PaintButton(painter, theme, Kind::kDownloads, kGlyphDownloads, FooterRect(1), true);
-  if (!is_bar()) {
-    PaintButton(painter, theme, Kind::kBookmarks, kGlyphBookmarks, FooterRect(2), true);
-  }
   PaintButton(painter, theme, Kind::kExtensions, kGlyphExtensions, FooterRect(3), true);
   PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(4), true);
-  if (is_bar()) PaintButton(painter, theme, Kind::kMore, kGlyphMore, MoreRect(), true);
+  PaintButton(painter, theme, Kind::kMore, kGlyphMore, MoreRect(), true);
   if (downloading_ < 0) return;
   const RECT button = FooterRect(1);
   const auto left = static_cast<float>(button.left + Scale(4, dpi_));

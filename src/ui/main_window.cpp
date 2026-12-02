@@ -1263,7 +1263,8 @@ void MainWindow::ShowMoreMenu() {
             item(Command::kFind, L"Find in the page", L"Ctrl+F", 0xE721),
             item(Command::kDevTools, L"Developer tools", L"F12", 0xE943), MenuLine(),
             item(Command::kSettings, L"Settings", L"Ctrl+,", 0xE713)},
-           {button.left, button.bottom + Scale(metrics::kGap / 2, dpi_)},
+           {button.left,
+            sidebar_.is_bar() ? button.bottom + Scale(metrics::kGap / 2, dpi_) : button.top},
            [this](std::optional<int> chosen) {
              if (chosen && *chosen > 0) callbacks_.on_command(static_cast<Command>(*chosen - 1));
            });

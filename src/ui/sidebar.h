@@ -138,7 +138,7 @@ class Sidebar {
 
   RECT AddressRect() const;
   RECT SiteRect() const;  // the button of the site, in the address
-  RECT MoreRect() const;  // of the menu of a bar; nothing in a column
+  RECT MoreRect() const;  // of the menu of the rest
   RECT FooterRect(int from_left) const;
 
   // Where things should be changed: the model, the hover or the scroll. Without motion everything
@@ -186,6 +186,7 @@ class Sidebar {
   RECT StarRect() const;  // in the address
   bool HasStar() const;
   RECT CaptionButtonRect(int from_right) const;
+  RECT FooterSlot(int place) const;  // where a button of the footer can stand
   const Bookmarks& Marks() const;
   size_t LooseTiles() const;  // of bookmarks outside folders; the folders come after them
   int TileColumns() const;
