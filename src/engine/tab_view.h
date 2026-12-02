@@ -63,6 +63,7 @@ class TabViewDelegate {
                             std::wstring origin) = 0;
   // True when the key is a Sill shortcut and the page must not see it.
   virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
+  virtual void OnViewFocused() = 0;  // the page took the keyboard, as a click on it does
 
  protected:
   ~TabViewDelegate() = default;

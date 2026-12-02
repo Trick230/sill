@@ -1308,6 +1308,11 @@ void MainWindow::OnTabClosing(TabId id) {
   if (id == press_.tab) EndDrag();
 }
 
+// As a click elsewhere in the window does: the address being typed is left.
+void MainWindow::OnHostPageFocused() {
+  if (field_.visible() && field_.in_column()) HideField();
+}
+
 void MainWindow::OnHostLoading(TabId id, bool loading) {
   sidebar_.SetLoading(id, loading);
   Animate();

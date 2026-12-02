@@ -102,7 +102,7 @@ RECT Sidebar::Bounds() const {
 int Sidebar::LeastWidth() const {
   if (!is_bar()) return 0;
   const int used = static_cast<int>(NavigationRect(2).right) + bar_ -
-                   static_cast<int>(NewTabRect().left) + StripHeight();
+                   static_cast<int>(FooterRect(0).left) + StripHeight();
   // Not more than half a common screen, however many spaces there are.
   return std::min(used + Scale(160 + 2 * metrics::kGap, dpi_) + Scale(20, dpi_), Scale(860, dpi_));
 }
@@ -359,7 +359,8 @@ RECT Sidebar::AddressRect() const {
     const int height = Scale(metrics::kAddressHeight, dpi_);
     const int above = (Scale(metrics::kCaptionHeight, dpi_) - height) / 2;
     const int from = static_cast<int>(NavigationRect(2).right) + Scale(metrics::kGap, dpi_);
-    const int to = static_cast<int>(NewTabRect().left) - Scale(metrics::kGap, dpi_) - StripHeight();
+    const int to =
+        static_cast<int>(FooterRect(0).left) - Scale(metrics::kGap, dpi_) - StripHeight();
     // In the middle of the window, while it fits there.
     const int half = std::min({Scale(kBarAddress, dpi_) / 2, bar_ / 2 - from, to - bar_ / 2});
     if (half >= Scale(120, dpi_)) {
@@ -404,10 +405,15 @@ RECT Sidebar::FooterRect(int from_left) const {
   return {left, top, left + size, top + size};
 }
 
-// One of the bar: in the column it is the last row.
+// In the column it is the last row; in a bar it follows the last tab, as far as there is room.
 RECT Sidebar::NewTabRect() const {
   if (!is_bar()) return RowRect(model_.tabs().size());
-  return FooterRect(-1);
+  const RECT list = ListRect();
+  const int size = Scale(metrics::kNavButton, dpi_);
+  const int left = std::min(static_cast<int>(std::lround(ShownStart(new_tab_.value()))),
+                            static_cast<int>(list.right));
+  const int top = static_cast<int>(list.top + list.bottom - size) / 2;
+  return {left, top, left + size, top + size};
 }
 
 RECT Sidebar::ProfileRect() const {
@@ -446,8 +452,8 @@ RECT Sidebar::SpaceRect(size_t index) const {
   const int pitch = Scale(metrics::kNavButton + metrics::kRowGap, dpi_);
   const int size = Scale(metrics::kNavButton, dpi_);
   if (is_bar()) {
-    const RECT button = NewTabRect();
-    const int start = static_cast<int>(button.left) - StripHeight();
+    const RECT button = FooterRect(0);
+    const int start = static_cast<int>(button.left) - Scale(metrics::kGap, dpi_) - StripHeight();
     const int from = start + static_cast<int>(index) * pitch;
     return {from, button.top, from + size, button.bottom};
   }
@@ -568,9 +574,11 @@ size_t Sidebar::NearestTile(POINT point) const {
 
 RECT Sidebar::ListRect() const {
   if (is_bar()) {
+    // With room at the end for the button of a new tab.
     const int side = Scale(metrics::kMargin - 2, dpi_);
     const int from = Scale(metrics::kCaptionHeight, dpi_);
-    return {side, from, std::max(side, bar_ - side), from + Scale(kBarTabs, dpi_)};
+    const int end = bar_ - side - Scale(metrics::kNavButton + kTileGap, dpi_);
+    return {side, from, std::max(side, end), from + Scale(kBarTabs, dpi_)};
   }
   const RECT above = AddressRect();
   const LONG top = above.bottom + Scale(metrics::kGap, dpi_) + GridHeight();
@@ -871,16 +879,16 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
     painter.Text(kGlyphTune, SiteRect(), TextStyle::kIcon,
                  hover_.kind == Kind::kSite ? theme.text : theme.text_muted, TextAlign::kCenter);
   }
-  // Always there for a page that is kept, and under the pointer for the others.
+  // Full for a page that is kept, an outline for the others.
   const bool kept = Marks().Contains(tab.url);
   const Color color = kept || hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
-  if (kept || hover > 0) {
+  {  // always there, as the button of the site is
     const RECT star = StarRect();
     painter.PushScale(static_cast<float>(star.left + star.right) / 2,
                       static_cast<float>(star.top + star.bottom) / 2,
                       PressScale(Kind::kStar, 0, kStarDepth));
-    painter.Text(kept ? kGlyphStarFull : kGlyphStar, star, TextStyle::kIcon,
-                 Faded(color, kept ? 1.0f : hover), TextAlign::kCenter);
+    painter.Text(kept ? kGlyphStarFull : kGlyphStar, star, TextStyle::kIcon, color,
+                 TextAlign::kCenter);
     painter.PopScale();
   }
 }

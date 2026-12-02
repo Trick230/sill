@@ -49,6 +49,7 @@ class TabHostDelegate {
   // The page area has something new to say: a page appeared, stopped or could not start.
   virtual void OnHostPageChanged() = 0;
   virtual void OnHostLoading(TabId id, bool loading) = 0;
+  virtual void OnHostPageFocused() = 0;  // the user went into the page
   // One that is not kept is of a private page.
   virtual void OnHostIcon(const std::wstring& url, const std::string& png, bool keep) = 0;
 
@@ -218,6 +219,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
                     std::wstring origin) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;
+  void OnViewFocused() override {
+    if (delegate_) delegate_->OnHostPageFocused();
+  }
 
  private:
   struct Page {

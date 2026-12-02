@@ -197,6 +197,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnHostFullscreen(bool on) override;
   void OnHostPageChanged() override;
   void OnHostLoading(TabId id, bool loading) override;
+  void OnHostPageFocused() override;
   void OnHostIcon(const std::wstring& url, const std::string& png, bool keep) override;
 
  private:

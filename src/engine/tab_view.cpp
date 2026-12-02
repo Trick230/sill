@@ -314,6 +314,11 @@ void TabView::ConfigureSettings() {
 
 void TabView::Subscribe() {
   EventRegistrationToken token;
+  controller_->add_GotFocus(
+      SILL_CALLBACK(FocusChangedEventHandler,
+                    [this](ICoreWebView2Controller*, IUnknown*) { delegate_->OnViewFocused(); })
+          .get(),
+      &token);
   controller_->add_AcceleratorKeyPressed(
       SILL_CALLBACK(
           AcceleratorKeyPressedEventHandler,
