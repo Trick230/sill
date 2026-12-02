@@ -16,7 +16,8 @@ using Kind = SidebarHit::Kind;
 constexpr wchar_t kGlyphMinimize[] = L"\uE921";
 constexpr wchar_t kGlyphMaximize[] = L"\uE922";
 constexpr wchar_t kGlyphRestore[] = L"\uE923";
-constexpr wchar_t kGlyphClose[] = L"\uE8BB";
+constexpr wchar_t kGlyphClose[] = L"\uE711";
+constexpr wchar_t kGlyphWindowClose[] = L"\uE8BB";  // drawn by the font, as Windows does
 constexpr wchar_t kGlyphAdd[] = L"\uE710";
 constexpr wchar_t kGlyphBack[] = L"\uE72B";
 constexpr wchar_t kGlyphForward[] = L"\uE72A";
@@ -35,12 +36,12 @@ constexpr wchar_t kGlyphExtensions[] = L"\uEA86";
 constexpr int kStarWidth = 30;
 // Of the bookmarks, in device-independent pixels.
 constexpr int kTileWidth = 38;  // at least
-constexpr int kTileHeight = 34;
+constexpr int kTileHeight = 30;
 constexpr int kTileGap = 4;
 constexpr size_t kTileRows = 3;
 // Of the bar over the page.
-constexpr int kBarTabs = 34;        // high
-constexpr int kBarTile = 28;        // high
+constexpr int kBarTabs = 30;        // high
+constexpr int kBarTile = 24;        // high
 constexpr int kBarTileWidth = 170;  // at most
 constexpr int kBarTabWidth = 216;   // at most, with the gap
 constexpr int kBarTabLeast = 44;
@@ -821,7 +822,7 @@ void Sidebar::PaintCaption(Painter& painter, const Theme& theme, bool maximized)
   PaintButton(painter, theme, Kind::kMinimize, kGlyphMinimize, CaptionButtonRect(2), true);
   PaintButton(painter, theme, Kind::kMaximize, maximized ? kGlyphRestore : kGlyphMaximize,
               CaptionButtonRect(1), true);
-  PaintButton(painter, theme, Kind::kClose, kGlyphClose, CaptionButtonRect(0), true);
+  PaintButton(painter, theme, Kind::kClose, kGlyphWindowClose, CaptionButtonRect(0), true);
 }
 
 void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {

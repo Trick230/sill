@@ -38,7 +38,7 @@ constexpr UINT kAgainMs = 2'000;
 constexpr float kFadeSeconds = 0.1f;
 constexpr uint64_t kCloseKey = 1;
 
-constexpr wchar_t kGlyphClose[] = L"\uE8BB";
+constexpr wchar_t kGlyphClose[] = L"\uE711";
 
 }  // namespace
 

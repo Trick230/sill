@@ -34,7 +34,7 @@ constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphUp[] = L"\uE70E";
 constexpr wchar_t kGlyphDown[] = L"\uE70D";
-constexpr wchar_t kGlyphClose[] = L"\uE8BB";
+constexpr wchar_t kGlyphClose[] = L"\uE711";
 
 LONGLONG Ticks() {
   LARGE_INTEGER now;

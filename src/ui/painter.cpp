@@ -1,7 +1,12 @@
 #include "ui/painter.h"
 
+#include <cctype>
+#include <charconv>
 #include <cmath>
+#include <cstring>
 #include <iterator>
+
+#include "ui/vector_icons.h"
 
 namespace sill {
 namespace {
@@ -14,6 +19,111 @@ D2D1_RECT_F ToRect(const RECT& r) {
 D2D1_COLOR_F ToColor(Color c) {
   return D2D1::ColorF(static_cast<float>(c.r) / 255.0f, static_cast<float>(c.g) / 255.0f,
                       static_cast<float>(c.b) / 255.0f, static_cast<float>(c.a) / 255.0f);
+}
+
+// An SVG path of lines and curves, as the icons have them. False for what it does not know.
+bool ReadPath(const char* path, ID2D1GeometrySink* sink) {
+  const char* at = path;
+  const char* const end = path + std::strlen(path);
+  const auto skip = [&] {
+    while (at < end && (std::isspace(static_cast<unsigned char>(*at)) || *at == ',')) ++at;
+  };
+  const auto number = [&](float& value) {
+    skip();
+    const auto [next, error] = std::from_chars(at, end, value);
+    if (error != std::errc()) return false;
+    at = next;
+    return true;
+  };
+  D2D1_POINT_2F now{};
+  D2D1_POINT_2F start{};
+  D2D1_POINT_2F control{};  // the last of a curve, for the smooth ones after it
+  char command = 0;
+  char last = 0;
+  bool open = false;
+  while (true) {
+    skip();
+    if (at >= end) break;
+    if (std::isalpha(static_cast<unsigned char>(*at))) command = *at++;
+    if (command == 0) return false;
+    const bool relative = std::islower(static_cast<unsigned char>(command)) != 0;
+    const auto point = [&](D2D1_POINT_2F& p) {
+      if (!number(p.x) || !number(p.y)) return false;
+      if (relative) p.x += now.x, p.y += now.y;
+      return true;
+    };
+    const char kind = static_cast<char>(std::toupper(static_cast<unsigned char>(command)));
+    D2D1_POINT_2F to{};
+    switch (kind) {
+      case 'M':
+        if (!point(to)) return false;
+        if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        sink->BeginFigure(to, D2D1_FIGURE_BEGIN_FILLED);
+        open = true;
+        now = start = to;
+        command = relative ? 'l' : 'L';  // more points after it are lines
+        break;
+      case 'L':
+        if (!point(to)) return false;
+        sink->AddLine(to);
+        now = to;
+        break;
+      case 'H':
+        if (!number(to.x)) return false;
+        to = {relative ? now.x + to.x : to.x, now.y};
+        sink->AddLine(to);
+        now = to;
+        break;
+      case 'V':
+        if (!number(to.y)) return false;
+        to = {now.x, relative ? now.y + to.y : to.y};
+        sink->AddLine(to);
+        now = to;
+        break;
+      case 'Q':
+      case 'T': {
+        D2D1_POINT_2F middle{};
+        if (kind == 'Q') {
+          if (!point(middle)) return false;
+        } else {
+          const bool smooth = last == 'Q' || last == 'T';
+          middle = smooth ? D2D1::Point2F(2 * now.x - control.x, 2 * now.y - control.y) : now;
+        }
+        if (!point(to)) return false;
+        sink->AddQuadraticBezier(D2D1::QuadraticBezierSegment(middle, to));
+        control = middle;
+        now = to;
+        break;
+      }
+      case 'C':
+      case 'S': {
+        D2D1_POINT_2F first{};
+        D2D1_POINT_2F second{};
+        if (kind == 'C') {
+          if (!point(first)) return false;
+        } else {
+          const bool smooth = last == 'C' || last == 'S';
+          first = smooth ? D2D1::Point2F(2 * now.x - control.x, 2 * now.y - control.y) : now;
+        }
+        if (!point(second) || !point(to)) return false;
+        sink->AddBezier(D2D1::BezierSegment(first, second, to));
+        control = second;
+        now = to;
+        break;
+      }
+      case 'Z':
+        if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+        open = false;
+        now = start;
+        command = 0;
+        break;
+      default:
+        return false;
+    }
+    last = kind;
+  }
+  if (open) sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+  return true;
 }
 }  // namespace
 
@@ -52,7 +162,7 @@ void Painter::CreateFormats(UINT dpi) {
       {13, DWRITE_FONT_WEIGHT_NORMAL, true},  {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
       {16, DWRITE_FONT_WEIGHT_MEDIUM, false}, {12, DWRITE_FONT_WEIGHT_MEDIUM, false},
       {14, DWRITE_FONT_WEIGHT_BOLD, false},   {16, DWRITE_FONT_WEIGHT_NORMAL, true},
-      {19, DWRITE_FONT_WEIGHT_BOLD, false},   {10, DWRITE_FONT_WEIGHT_NORMAL, true}};
+      {19, DWRITE_FONT_WEIGHT_BOLD, false},   {12, DWRITE_FONT_WEIGHT_NORMAL, true}};
   for (size_t i = 0; i < kStyles; ++i) {
     const Style& style = kStyle[i];
     float size = style.size * static_cast<float>(dpi) / 96.0f;
@@ -245,6 +355,44 @@ void Painter::Image(const uint32_t* pixels, int size, const RECT& rect, float op
   }
 }
 
+ID2D1PathGeometry* Painter::Shape(wchar_t glyph) {
+  const auto [it, fresh] = shapes_.try_emplace(glyph);
+  if (!fresh) return it->second.get();
+  const char* path = IconPath(glyph);
+  ComPtr<ID2D1PathGeometry> shape;
+  ComPtr<ID2D1GeometrySink> sink;
+  if (!path || FAILED(d2d_->CreatePathGeometry(shape.Out())) || FAILED(shape->Open(sink.Out()))) {
+    return nullptr;
+  }
+  sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+  const bool read = ReadPath(path, sink.get());
+  if (FAILED(sink->Close()) || !read) return nullptr;
+  it->second = std::move(shape);
+  return it->second.get();
+}
+
+// An icon of one glyph, as a shape where there is one. The box of the path has a margin of a
+// twelfth on each side: the shape grows by as much, to stand as large as the glyph of the font.
+bool Painter::DrawShape(std::wstring_view text, const RECT& place, Color color) {
+  if (text.size() != 1) return false;
+  ID2D1PathGeometry* shape = Shape(text[0]);
+  ID2D1SolidColorBrush* brush = shape ? Brush(color) : nullptr;
+  if (!brush) return false;
+  constexpr float kBox = 960;
+  constexpr float kGrow = 1.25f;
+  const float size = static_cast<float>(place.right - place.left) * kGrow;
+  const float x = static_cast<float>(place.left + place.right) / 2 - size / 2;
+  const float y = static_cast<float>(place.top + place.bottom) / 2 + size / 2;
+  D2D1_MATRIX_3X2_F now{};
+  target_->GetTransform(&now);
+  target_->SetTransform(D2D1::Matrix3x2F::Scale(size / kBox, size / kBox) *
+                        D2D1::Matrix3x2F::Translation(x, y) *
+                        *D2D1::Matrix3x2F::ReinterpretBaseType(&now));
+  target_->FillGeometry(shape, brush);
+  target_->SetTransform(now);
+  return true;
+}
+
 void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, Color color,
                    TextAlign align) {
   IDWriteTextFormat* format = formats_[static_cast<size_t>(style)].get();
@@ -253,12 +401,16 @@ void Painter::Text(std::wstring_view text, const RECT& rect, TextStyle style, Co
   format->SetTextAlignment(align == TextAlign::kCenter ? DWRITE_TEXT_ALIGNMENT_CENTER
                                                        : DWRITE_TEXT_ALIGNMENT_LEADING);
   RECT place = rect;
-  if (const int size = sizes_[static_cast<size_t>(style)];
-      size > 0 && align == TextAlign::kCenter) {
+  const int size = sizes_[static_cast<size_t>(style)];
+  if (size > 0 && align == TextAlign::kCenter) {
     place.left += (rect.right - rect.left - size) / 2;
     place.top += (rect.bottom - rect.top - size) / 2;
     place.right = place.left + size;
     place.bottom = place.top + size;
+    if (DrawShape(text, place, color)) return;
+  } else if (size > 0) {
+    const LONG top = (rect.top + rect.bottom - size) / 2;
+    if (DrawShape(text, {rect.left, top, rect.left + size, top + size}, color)) return;
   }
   target_->DrawText(text.data(), static_cast<UINT32>(text.size()), format, ToRect(place), brush,
                     D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);

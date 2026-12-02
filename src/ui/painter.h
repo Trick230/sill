@@ -8,6 +8,7 @@
 #include <dwrite_3.h>
 
 #include <cstdint>
+#include <map>
 #include <string_view>
 
 #include "engine/com.h"
@@ -77,6 +78,8 @@ class Painter {
   void CreateTextLook();
   void CreateFormats(UINT dpi);
   ID2D1SolidColorBrush* Brush(Color color);
+  ID2D1PathGeometry* Shape(wchar_t glyph);  // of an icon drawn as a shape; made once
+  bool DrawShape(std::wstring_view text, const RECT& place, Color color);
 
   ComPtr<ID2D1Factory> d2d_;
   ComPtr<IDWriteFactory5> dwrite_;
@@ -85,7 +88,8 @@ class Painter {
   ComPtr<ID2D1DCRenderTarget> target_;
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<IDWriteTextFormat> formats_[kStyles];
-  int sizes_[kStyles]{};  // of the icons, in pixels
+  int sizes_[kStyles]{};                                 // of the icons, in pixels
+  std::map<wchar_t, ComPtr<ID2D1PathGeometry>> shapes_;  // empty for a path that could not be read
   D2D1_MATRIX_3X2_F scales_[4]{};
   int scaled_ = 0;
   UINT format_dpi_ = 0;

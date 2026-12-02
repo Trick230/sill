@@ -46,7 +46,7 @@ constexpr UINT_PTR kHoverTimer = 2;
 constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphCheck[] = L"\uE73E";
-constexpr wchar_t kGlyphClose[] = L"\uE8BB";
+constexpr wchar_t kGlyphClose[] = L"\uE711";
 
 WNDPROC edit_proc = nullptr;  // that of Windows
 

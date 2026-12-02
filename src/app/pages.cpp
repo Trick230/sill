@@ -839,7 +839,7 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
          L"Next to this one", L"At the end", s.new_tab_last);
   either(kLinkPlace, L"\uE71B", L"A link in a new tab opens", L"", L"Next to this one",
          L"At the end", s.link_last);
-  either(kAfterClose, L"\uE8BB", L"Closing a tab goes to", L"", L"The one beside it",
+  either(kAfterClose, L"\uE711", L"Closing a tab goes to", L"", L"The one beside it",
          L"The last one used", s.close_to_last);
   add(kTabsCategory,
       Switch(kBookmarksOver, L"\uE734",

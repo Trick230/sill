@@ -67,6 +67,7 @@ add_library(sill_ui STATIC
   ui/problem_view.cpp
   ui/main_window.cpp
   ui/painter.cpp
+  ui/vector_icons.cpp
   ui/menu.cpp
   ui/panel.cpp
   ui/popover.cpp
