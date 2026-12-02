@@ -10,8 +10,8 @@ struct SpringSpec {
 
 // One spring for things that go somewhere, one for things that make room, one length for things
 // that appear or leave. The same few everywhere make the interface feel like a single piece.
-inline constexpr SpringSpec kGlide{0.34f, 0.82f};
-inline constexpr SpringSpec kSettle{0.30f, 0.86f};
+inline constexpr SpringSpec kGlide{0.24f, 1.0f};
+inline constexpr SpringSpec kSettle{0.22f, 1.0f};
 inline constexpr float kQuickSeconds = 0.14f;
 
 class Spring {
