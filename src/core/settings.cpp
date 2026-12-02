@@ -61,6 +61,7 @@ std::string EncodeSettings(const Settings& settings) {
   out += '\n';
   Put(out, "blocking", settings.blocking ? "1" : "0");
   Put(out, "strict", settings.strict ? "1" : "0");
+  if (!settings.lists.empty()) Put(out, "lists", settings.lists);
   Put(out, "budget_mb", std::to_string(settings.budget_mb));
   Put(out, "suspend_minutes", std::to_string(settings.suspend_minutes));
   Put(out, "discard_minutes", std::to_string(settings.discard_minutes));
@@ -103,6 +104,9 @@ Settings DecodeSettings(std::string_view data) {
       ReadSwitch(value, settings.blocking);
     } else if (name == "strict") {
       ReadSwitch(value, settings.strict);
+    } else if (name == "lists") {
+      if (std::ranges::all_of(value, [](char c) { return c > ' ' && c < 0x7F; }))
+        settings.lists = value;
     } else if (name == "budget_mb") {
       ReadNumber(value, kBudget, settings.budget_mb);
     } else if (name == "suspend_minutes") {

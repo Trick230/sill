@@ -20,6 +20,8 @@ std::wstring ProgramFor(const std::wstring& scheme);
 
 bool FileExists(const std::wstring& path);
 std::wstring DownloadsFolder();
+// The language of the user, as two or three lower-case letters ("pt"), or nothing.
+std::string UserLanguage();
 
 // Empty when the user changes their mind.
 std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current);

@@ -7,6 +7,7 @@ add_library(sill_core STATIC
   core/discard_policy.cpp
   core/download_list.cpp
   core/extension_package.cpp
+  core/filter_lists.cpp
   core/filter_rules.cpp
   core/history.cpp
   core/json.cpp

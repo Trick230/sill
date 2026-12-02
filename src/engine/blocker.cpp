@@ -237,7 +237,12 @@ List FetchList(const std::wstring& url, const std::wstring& dir) {
     if (auto text = ReadWholeFile(copy)) return {std::move(text), true};
   }
   auto text = Download(url, kMaxListBytes);
-  if (text && (text->starts_with("[Adblock") || text->starts_with("! "))) {
+  // A list starts with a comment or a header, and a page of an error with neither.
+  const auto is_list = [](std::string_view s) {
+    if (s.starts_with("\xEF\xBB\xBF")) s.remove_prefix(3);  // a mark of UTF-8
+    return s.starts_with('[') || s.starts_with('!');
+  };
+  if (text && is_list(*text)) {
     WriteFileAtomic(copy, *text);
     DeleteFileW((copy + L".bak").c_str());
     return {std::move(text), true};
@@ -363,6 +368,13 @@ bool Blocker::ListsAreOld() const {
   const auto age = FileAgeMs(config_.dir + kListsFile);
   return !age || *age > kMaxAgeMs ||
          ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists, Trust());
+}
+
+void Blocker::SetLists(std::vector<std::wstring> lists) {
+  if (!enabled() || lists.empty() || lists == config_.lists) return;
+  config_.lists = std::move(lists);
+  last_attempt_ms_ = 0;  // not a retry
+  if (!stores_.empty()) StartUpdate();
 }
 
 void Blocker::SetStrict(bool strict) {

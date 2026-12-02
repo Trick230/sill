@@ -39,6 +39,8 @@ class Blocker {
 
   // The engine's own tracking prevention, for every site.
   void SetStrict(bool strict);
+  // Other lists, read at once. Blocking is not turned on or off here.
+  void SetLists(std::vector<std::wstring> lists);
 
   // The engine runs: installs rules it does not have yet, and refreshes old lists.
   void OnViewCreated(const std::wstring& store);

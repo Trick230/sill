@@ -158,8 +158,9 @@ class Pages {
   InternalPage page_ = InternalPage::kNone;
   std::wstring query_;
   std::wstring note_;
-  int category_ = 0;  // of the settings
-  int asked_ = 0;     // the action that waits to be confirmed
+  bool all_regions_ = false;  // in the settings, regional lists of every language
+  int category_ = 0;          // of the settings
+  int asked_ = 0;             // the action that waits to be confirmed
   uint64_t asked_at_ = 0;
   std::optional<std::vector<Visit>> visits_;  // while the history page is in front
   std::optional<SuggestionSource> suggestions_;

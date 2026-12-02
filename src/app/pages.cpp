@@ -5,6 +5,7 @@
 #include <set>
 #include <utility>
 
+#include "core/filter_lists.h"
 #include "core/lower_case.h"
 #include "core/url_input.h"
 #include "core/utf.h"
@@ -71,6 +72,8 @@ enum Action {
   kLinkPlace,
   kAfterClose,
   kBookmarksOver,
+  kToggleList,
+  kAllRegions,
   kCategory,  // and on, one for each
 };
 
@@ -974,6 +977,22 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       Switch(kStrict, L"\uE83D", L"Strict tracking prevention",
              L"Of the engine, for every site. Turn off if sign-ins or embeds fail", s.strict));
   if (s.blocking) {
+    const std::string language = UserLanguage();
+    const std::vector<const FilterList*> chosen = ChosenLists(s.lists, language);
+    for (const FilterList& list : FilterLists()) {
+      const bool on = std::ranges::find(chosen, &list) != chosen.end();
+      // Regional lists of other languages only when asked for.
+      if (IsRegional(list) && !on && !all_regions_ && !ForLanguage(list, language)) continue;
+      out.push_back({.category = kBlockingCategory,
+                     .row = Switch(kToggleList, IsRegional(list) ? L"" : L"", list.name,
+                                   list.detail, on),
+                     .target = {.time = 0, .url = FromUtf8(list.id), .download = 0}});
+    }
+    if (!all_regions_) {
+      PanelRow row = Card(L"", L"Lists of other regions", L"For sites in other languages");
+      row.buttons.push_back({.action = kAllRegions, .text = L"Show", .on = false});
+      add(kBlockingCategory, std::move(row));
+    }
     for (const std::wstring& site : callbacks_.allowed_sites()) {
       PanelRow row = Card(L"\uE774", site, L"Not blocked");
       row.buttons.push_back({.action = kBlockAgain, .text = L"Block again", .on = false});
@@ -1163,6 +1182,12 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kBlockAgain:
       callbacks_.block_again(target.url);
+      break;
+    case kToggleList:
+      s.lists = ToggleList(s.lists, UserLanguage(), ToUtf8(target.url));
+      break;
+    case kAllRegions:
+      all_regions_ = true;
       break;
     case kRemoveExtension:
     case kOptionsExtension:

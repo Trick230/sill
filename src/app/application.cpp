@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "app/install.h"
+#include "core/filter_lists.h"
 #include "core/passwords.h"
 #include "core/session_codec.h"
 #include "core/url_input.h"
@@ -25,6 +26,15 @@ constexpr UINT kSaveDelayMs = 1'500;
 constexpr UINT kMaintainPeriodMs = 15'000;
 constexpr UINT kRearmLowMemoryMs = 5'000;
 constexpr ULONG kTimerToleranceMs = 1'000;  // lets Windows batch wake-ups
+
+// The addresses of the filter lists chosen in the settings.
+std::vector<std::wstring> ListAddresses(const Settings& settings) {
+  std::vector<std::wstring> out;
+  for (const FilterList* list : ChosenLists(settings.lists, UserLanguage())) {
+    out.emplace_back(list->url);
+  }
+  return out;
+}
 
 // End-to-end tests only, see --test-hooks.
 constexpr UINT kTestQuery = WM_APP + 100;
@@ -177,15 +187,7 @@ TabHost::Config Application::HostConfig() {
     config.filter_lists = options_.filter_lists;
     config.trusted_lists = options_.trusted_lists;
   } else if (options_.blocking && settings_.blocking) {
-    config.filter_lists = {L"https://easylist.to/easylist/easylist.txt",
-                           L"https://easylist.to/easylist/easyprivacy.txt",
-                           L"https://pgl.yoyo.org/adservers/"
-                           L"serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext",
-                           L"https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
-                           L"https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
-                           L"https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
-                           L"https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
-                           L"https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt"};
+    config.filter_lists = ListAddresses(settings_);
   }
   return config;
 }
@@ -1004,6 +1006,7 @@ void Application::ApplySettings() {
   WriteFileAtomic(settings_path_, EncodeSettings(settings_));
   host_.SetLimits(LimitsFrom(options_, settings_));
   host_.SetStrict(settings_.strict);
+  if (options_.filter_lists.empty()) host_.SetFilterLists(ListAddresses(settings_));
   host_.SetColorScheme(settings_.look.theme);
   host_.SetLinkLast(settings_.link_last);
   model_.SetCloseToLast(settings_.close_to_last);

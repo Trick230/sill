@@ -7,6 +7,7 @@ add_executable(unit_tests
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp
   unit/extension_package_test.cpp
+  unit/filter_lists_test.cpp
   unit/filter_rules_test.cpp
   unit/json_test.cpp
   unit/json_text_test.cpp

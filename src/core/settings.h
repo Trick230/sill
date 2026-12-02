@@ -39,6 +39,8 @@ struct Settings {
 
   bool blocking = true;
   bool strict = true;  // the engine's own tracking prevention
+  std::string
+      lists;  // ids of the filter lists in use, between commas; empty for those of the start
   int64_t budget_mb = 600;
   int64_t suspend_minutes = 1;
   int64_t discard_minutes = 5;

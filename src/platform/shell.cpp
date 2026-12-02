@@ -112,6 +112,14 @@ std::wstring DownloadsFolder() {
   return out;
 }
 
+std::string UserLanguage() {
+  wchar_t name[LOCALE_NAME_MAX_LENGTH] = {};
+  if (GetUserDefaultLocaleName(name, LOCALE_NAME_MAX_LENGTH) == 0) return {};
+  std::string out;
+  for (const wchar_t* c = name; *c >= L'a' && *c <= L'z'; ++c) out += static_cast<char>(*c);
+  return out;
+}
+
 std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current) {
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,

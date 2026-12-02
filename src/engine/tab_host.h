@@ -153,6 +153,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetLinkLast(bool on) { link_last_ = on; }  // new tabs of pages: after all, or next to it
   void SetLimits(const DiscardLimits& limits) { limits_ = limits; }
   void SetStrict(bool strict) { blocker_.SetStrict(strict); }
+  void SetFilterLists(std::vector<std::wstring> lists) { blocker_.SetLists(std::move(lists)); }
   // Cookies, cache and the rest, of every site. False when the engine does not run.
   bool ClearBrowsingData();
   // With everything in it. Its pages are gone already. `done` once the engine did.
