@@ -63,6 +63,26 @@ TEST(ScriptletsLeftOut) {
   CHECK(scripts.Index().empty());
 }
 
+TEST(ScriptletsOfTrustedListsOnly) {
+  const std::string_view list =
+      "a.example##+js(rpnt, script, ads, none)\na.example##+js(trusted-set, x, json:{\"y\":1})\n"
+      "a.example##+js(trusted-click-element, '#b')\na.example##+js(trusted-rpfr, a, b, /x/)\n";
+  Scriptlets untrusted;
+  untrusted.AddList(list);
+  CHECK(untrusted.Index().empty() && untrusted.skipped() == 4);
+  Scriptlets trusted;
+  trusted.AddList(list, true);
+  const std::string script = ScriptFor(trusted.Index(), "a.example");
+  CHECK(script.find("[\"rpnt\",\"script\",\"ads\",\"none\"]") != std::string::npos);
+  CHECK(script.find("[\"tset\",\"x\",\"json:{\\\"y\\\":1}\"]") != std::string::npos);
+  CHECK(script.find("[\"click\",\"#b\"]") != std::string::npos);
+  CHECK(script.find("[\"rpfr\",\"a\",\"b\",\"/x/\"]") != std::string::npos);
+  // Without what to look for, they would change every script.
+  Scriptlets bare;
+  bare.AddList("a.example##+js(rpnt, script)\na.example##+js(trusted-prevent-fetch)\n", true);
+  CHECK(bare.Index().empty());
+}
+
 TEST(ScriptletsForEveryEnding) {
   const std::string_view list = "site.*##+js(nowoif)\n";
   CHECK(!Script(list, "www.site.example").empty());

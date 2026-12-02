@@ -14,6 +14,7 @@ struct Options {
   std::optional<uint64_t> suspend_after_ms;  // --suspend-after-ms=N
   bool blocking = true;                      // --no-blocking
   std::vector<std::wstring> filter_lists;    // --filter-list=URL, instead of the built-in ones
+  std::vector<std::wstring> trusted_lists;   // --trusted-filter-list=URL, one of them, trusted
   bool install = false;                      // --install, and nothing else
   bool uninstall = false;                    // --uninstall
   bool test_hooks = false;                   // --test-hooks

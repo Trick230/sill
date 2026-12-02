@@ -12,7 +12,8 @@ namespace sill {
 
 class Scriptlets {
  public:
-  void AddList(std::string_view text);
+  // A trusted list may also use the kinds that can do anything in a page.
+  void AddList(std::string_view text, bool trusted = false);
 
   // One line per host, sorted: the host, then a tab and a call for each filter. Read by ScriptFor.
   std::string Index() const;
@@ -20,7 +21,7 @@ class Scriptlets {
   size_t skipped() const { return skipped_; }
 
  private:
-  void AddFilter(std::string_view hosts, bool exception, std::string_view call);
+  void AddFilter(std::string_view hosts, bool exception, std::string_view call, bool trusted);
 
   // For each host, calls, and with a leading '-' those to leave out.
   std::map<std::string, std::set<std::string>, std::less<>> sites_;

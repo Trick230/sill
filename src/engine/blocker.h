@@ -23,6 +23,9 @@ class Blocker {
     std::wstring dir;                 // rules, rebuilt when missing
     std::wstring marker_path;         // inside the engine profile, so both are lost together
     std::vector<std::wstring> lists;  // addresses of filter lists; none turns blocking off
+    // Lists that may use the script filters that can do anything, like the lists of uBlock Origin
+    // itself. Those are always trusted.
+    std::vector<std::wstring> trusted;
   };
   // A live page of a store, or null when there is none.
   using ViewProvider = std::function<ICoreWebView2*(const std::wstring& store)>;
@@ -64,6 +67,7 @@ class Blocker {
   // The allowed entry that covers the host, which may be a parent domain.
   std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
   bool ListsAreOld() const;
+  std::vector<bool> Trust() const;  // of each list, whether its script filters may do anything
   struct Store {
     std::string installed;  // generation the engine has
     bool installing = false;

@@ -17,6 +17,7 @@ Options ParseCommandLine() {
   constexpr std::wstring_view kBudget = L"--budget-mb=";
   constexpr std::wstring_view kSuspendAfter = L"--suspend-after-ms=";
   constexpr std::wstring_view kFilterList = L"--filter-list=";
+  constexpr std::wstring_view kTrustedList = L"--trusted-filter-list=";
   Options options;
   int count = 0;
   wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &count);
@@ -38,6 +39,9 @@ Options ParseCommandLine() {
       options.suspend_after_ms = std::wcstoull(argument.data() + kSuspendAfter.size(), nullptr, 10);
     } else if (argument.starts_with(kFilterList)) {
       options.filter_lists.emplace_back(argument.substr(kFilterList.size()));
+    } else if (argument.starts_with(kTrustedList)) {
+      options.filter_lists.emplace_back(argument.substr(kTrustedList.size()));
+      options.trusted_lists.emplace_back(argument.substr(kTrustedList.size()));
     } else if (argument == L"--no-blocking") {
       options.blocking = false;
     } else if (argument == L"--install") {

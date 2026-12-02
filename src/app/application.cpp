@@ -175,6 +175,7 @@ TabHost::Config Application::HostConfig() {
   config.on_zoom = [zoom_path](const SiteZoom& zoom) { WriteFileAtomic(zoom_path, zoom.Encode()); };
   if (!options_.filter_lists.empty()) {
     config.filter_lists = options_.filter_lists;
+    config.trusted_lists = options_.trusted_lists;
   } else if (options_.blocking && settings_.blocking) {
     config.filter_lists = {L"https://easylist.to/easylist/easylist.txt",
                            L"https://easylist.to/easylist/easyprivacy.txt",

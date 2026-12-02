@@ -54,6 +54,7 @@ Other page shortcuts, such as zoom and print, are WebView2's own.
 | `--suspend-after-ms=N` | Time out of sight before a page is suspended, 60000 by default, 1000 at least |
 | `--no-blocking` | No content blocking and no list downloads |
 | `--filter-list=URL` | Uses this list instead of the built-in ones. Can be repeated. https only, except localhost |
+| `--trusted-filter-list=URL` | The same, for a list whose script filters may do anything in a page, as those of uBlock Origin may |
 | `--test-hooks` | Messages for the end-to-end tests |
 
 ## History, downloads and settings

@@ -46,6 +46,39 @@ constexpr std::pair<std::string_view, std::string_view> kNames[] = {
     {"prevent-xhr", "xhr"},
 };
 
+// Only for trusted lists: these write any text into a page, or act in it.
+constexpr std::pair<std::string_view, std::string_view> kTrustedNames[] = {
+    {"rpnt", "rpnt"},
+    {"replace-node-text", "rpnt"},
+    {"trusted-rpnt", "rpnt"},
+    {"trusted-replace-node-text", "rpnt"},
+    {"trusted-set", "tset"},
+    {"trusted-set-constant", "tset"},
+    {"trusted-replace-argument", "targ"},
+    {"trusted-set-cookie", "tcookie"},
+    {"trusted-set-local-storage-item", "tlocal"},
+    {"trusted-set-session-storage-item", "tsession"},
+    {"trusted-click-element", "click"},
+    {"trusted-set-attr", "attr"},
+    {"trusted-rpfr", "rpfr"},
+    {"trusted-replace-fetch-response", "rpfr"},
+    {"trusted-replace-xhr-response", "rpxr"},
+    {"trusted-prevent-fetch", "tfetch"},
+    {"trusted-prevent-xhr", "txhr"},
+};
+
+using Name = std::pair<std::string_view, std::string_view>;
+
+const Name* FindName(std::string_view name, bool trusted) {
+  if (const auto* found = std::ranges::find(kNames, name, &Name::first);
+      found != std::end(kNames)) {
+    return found;
+  }
+  if (!trusted) return nullptr;
+  const auto* found = std::ranges::find(kTrustedNames, name, &Name::first);
+  return found == std::end(kTrustedNames) ? nullptr : found;
+}
+
 std::string_view Trim(std::string_view s) {
   while (!s.empty() && s.front() == ' ') s.remove_prefix(1);
   while (!s.empty() && s.back() == ' ') s.remove_suffix(1);
@@ -110,28 +143,28 @@ void AppendQuoted(std::string& out, std::string_view text) {
 
 }  // namespace
 
-void Scriptlets::AddList(std::string_view text) {
-  ForEachFilterLine(text, [this](std::string_view line) {
+void Scriptlets::AddList(std::string_view text, bool trusted) {
+  ForEachFilterLine(text, [this, trusted](std::string_view line) {
     const size_t marker = line.find("#+js(");
     if (marker == std::string_view::npos || !line.ends_with(')')) return;
     const std::string_view before = line.substr(0, marker);
     const std::string_view call = line.substr(marker + 5, line.size() - marker - 6);
     if (before.ends_with("#@")) {
-      AddFilter(before.substr(0, before.size() - 2), true, call);
+      AddFilter(before.substr(0, before.size() - 2), true, call, trusted);
     } else if (before.ends_with('#')) {
-      AddFilter(before.substr(0, before.size() - 1), false, call);
+      AddFilter(before.substr(0, before.size() - 1), false, call, trusted);
     }
   });
 }
 
-void Scriptlets::AddFilter(std::string_view hosts, bool exception, std::string_view call) {
+void Scriptlets::AddFilter(std::string_view hosts, bool exception, std::string_view call,
+                           bool trusted) {
   std::string entry;
   if (!call.empty()) {
     const std::vector<std::string> arguments = SplitArguments(call);
-    const auto name = std::ranges::find(kNames, std::string_view(arguments[0]),
-                                        &std::pair<std::string_view, std::string_view>::first);
+    const Name* name = FindName(arguments[0], trusted);
     const bool printable = std::ranges::none_of(call, [](char c) { return c >= 0 && c < ' '; });
-    if (name == std::end(kNames) || !printable) {
+    if (!name || !printable) {
       ++skipped_;
       return;
     }
@@ -139,10 +172,14 @@ void Scriptlets::AddFilter(std::string_view hosts, bool exception, std::string_v
     // Without a pattern these would stop everything. The lists use that form to look around.
     const std::string_view kind = name->second;
     const bool needs_pattern = kind == "timeout" || kind == "interval" || kind == "listener" ||
-                               kind == "fetch" || kind == "xhr";
-    const bool bare = std::ranges::all_of(arguments.begin() + 1, arguments.end(),
-                                          [](const std::string& a) { return a.empty(); });
-    if (needs_pattern && bare) {
+                               kind == "fetch" || kind == "xhr" || kind == "tfetch" ||
+                               kind == "txhr";
+    bool bare = std::ranges::all_of(arguments.begin() + 1, arguments.end(),
+                                    [](const std::string& a) { return a.empty(); });
+    // The text to look for comes after the name of the node.
+    if (kind == "rpnt") bare = arguments.size() < 3 || arguments[2].empty() || arguments[2] == "''";
+    const bool needs_text = needs_pattern || kind == "rpnt";
+    if (needs_text && bare) {
       ++skipped_;
       return;
     }

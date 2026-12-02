@@ -67,6 +67,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::wstring extensions_dir;
     std::function<void()> on_extensions;  // the list changed
     std::vector<std::wstring> filter_lists;
+    std::vector<std::wstring>
+        trusted_lists;  // of those, the ones whose script filters may do anything
     DiscardLimits limits;
     std::function<uint64_t()> clock;
     std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;

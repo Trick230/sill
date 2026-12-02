@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <optional>
 #include <thread>
 #include <utility>
@@ -212,9 +213,12 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
   return out;
 }
 
-std::string JoinLists(const std::vector<std::wstring>& lists) {
-  std::string out = "6\n";  // raised when the same lists give other files
-  for (const std::wstring& list : lists) out += ToUtf8(list) + '\n';
+// What the files on disk were made from. A trusted list has a "+" before it: it gives other files.
+std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted) {
+  std::string out = "7\n";  // raised when the same lists give other files
+  for (size_t i = 0; i < lists.size(); ++i) {
+    out += (trusted[i] ? "+" : "") + ToUtf8(lists[i]) + '\n';
+  }
   return out;
 }
 
@@ -240,21 +244,27 @@ List FetchList(const std::wstring& url, const std::wstring& dir) {
   return {ReadWholeFile(copy), false};
 }
 
+// The lists of uBlock Origin itself (not the copies of others it keeps beside them), which it
+// trusts with every kind of script filter.
+constexpr std::wstring_view kTrustedPrefix = L"https://ublockorigin.github.io/uAssets/filters/";
+
 // Rules know hosts, not ports.
 std::string SiteOf(std::wstring_view host) { return ToUtf8(host.substr(0, host.find(L':'))); }
 
 // Worker thread. Lists that do not answer are left out, or used as they were. The first one is the
 // base: without it nothing changes.
-bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir,
-                 const std::wstring& extension_dir) {
+bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted,
+                 const std::wstring& dir, const std::wstring& extension_dir) {
   if (!EnsureDirectory(dir)) return false;
   std::vector<std::string> texts;
+  std::vector<bool> texts_trusted;
   bool all_fresh = true;
   for (size_t i = 0; i < lists.size(); ++i) {
     List list = FetchList(lists[i], dir);
     all_fresh &= list.fresh;
     if (list.text) {
       texts.push_back(std::move(*list.text));
+      texts_trusted.push_back(trusted[i]);
     } else if (i == 0) {
       return false;
     }
@@ -266,7 +276,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
   CosmeticRules cosmetic;
   for (const std::string& text : texts) cosmetic.AddList(text);
   Scriptlets scripts;
-  for (const std::string& text : texts) scripts.AddList(text);
+  for (size_t i = 0; i < texts.size(); ++i) scripts.AddList(texts[i], texts_trusted[i]);
   const std::string json = rules.ToJson();
   const std::string css = cosmetic.GenericCss();
   const std::string exceptions = cosmetic.GenericExceptions();
@@ -279,7 +289,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::wstring& dir
          WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
          WriteFileAtomic(dir + kRulesHashFile, Hash(json + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
-         (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists)));
+         (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists, trusted)));
 }
 
 }  // namespace
@@ -332,10 +342,19 @@ std::string Blocker::Generation() const {
               : std::string();
 }
 
+std::vector<bool> Blocker::Trust() const {
+  std::vector<bool> out;
+  for (const std::wstring& list : config_.lists) {
+    out.push_back(list.starts_with(kTrustedPrefix) ||
+                  std::ranges::find(config_.trusted, list) != config_.trusted.end());
+  }
+  return out;
+}
+
 bool Blocker::ListsAreOld() const {
   const auto age = FileAgeMs(config_.dir + kListsFile);
   return !age || *age > kMaxAgeMs ||
-         ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists);
+         ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists, Trust());
 }
 
 void Blocker::SetStrict(bool strict) {
@@ -403,9 +422,9 @@ void Blocker::StartUpdate() {
   updating_ = true;
   last_attempt_ms_ = now;
   const std::weak_ptr<int> alive = alive_;
-  std::thread([this, alive, post = ui_thread_.Poster(), lists = config_.lists, dir = config_.dir,
-               extension_dir = extension_dir_] {
-    const bool ok = UpdateRules(lists, dir, extension_dir);
+  std::thread([this, alive, post = ui_thread_.Poster(), lists = config_.lists, trusted = Trust(),
+               dir = config_.dir, extension_dir = extension_dir_] {
+    const bool ok = UpdateRules(lists, trusted, dir, extension_dir);
     post([this, alive, ok] {
       if (alive.expired()) return;
       updating_ = false;
