@@ -115,6 +115,8 @@ class TabView {
   bool CanGoForward() const;
   void ScrollTo(double y);
   void Run(const std::wstring& script) { view_->ExecuteScript(script.c_str(), nullptr); }
+  // The largest video of the page floats over the other windows, or comes back when one does.
+  void ToggleFloatingVideo();
   void Show(const RECT& bounds);
   void Hide();
   void SetBounds(const RECT& bounds);

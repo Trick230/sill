@@ -1143,6 +1143,8 @@ PopoverPage Application::MakeSiteCard() {
       Does::kBlocking);
   add({.text = L"Sound", .glyph = tab->muted ? L"" : L"", .toggle = tab->muted ? 0 : 1},
       Does::kSound);
+  add({.text = L"Floating video", .detail = L"Over the other windows", .glyph = L"\uE8A7"},
+      Does::kFloat);
   for (const SitePermission& one : host_.permissions()) {
     if (OriginOf(one.origin) != origin) continue;
     add({.text = one.name,
@@ -1185,6 +1187,10 @@ void Application::OnSiteCard(Popover::Part part, size_t index) {
       break;
     case Does::kSound:
       host_.SetMuted(tab->id, !tab->muted);
+      break;
+    case Does::kFloat:
+      host_.ToggleFloatingVideo(tab->id);
+      window_.HidePopover();
       break;
     case Does::kForget:
       host_.ForgetPermission(row.permission);

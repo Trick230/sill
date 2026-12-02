@@ -269,6 +269,31 @@ void TabView::SetCanvasColor(COLORREF color) {
   }
 }
 
+void TabView::ToggleFloatingVideo() {
+  // As a click of the user would: the page lets only a gesture start it. In frames of the same site
+  // too, where most players are.
+  constexpr wchar_t kScript[] =
+      LR"js((() => {
+  if (document.pictureInPictureElement) return void document.exitPictureInPicture();
+  const videos = [];
+  const look = (doc) => {
+    try {
+      videos.push(...doc.querySelectorAll('video'));
+      for (const frame of doc.querySelectorAll('iframe')) if (frame.contentDocument) look(frame.contentDocument);
+    } catch {}
+  };
+  look(document);
+  const size = (v) => v.clientWidth * v.clientHeight + (v.paused ? 0 : 1e9);
+  const video = videos.filter((v) => v.readyState > 0 && !v.disablePictureInPicture).sort((a, b) => size(b) - size(a))[0];
+  if (video) video.requestPictureInPicture().catch(() => {});
+})())js";
+  view_->CallDevToolsProtocolMethod(
+      L"Runtime.evaluate",
+      (L"{\"expression\":" + ToJsonString(kScript) + L",\"userGesture\":true,\"silent\":true}")
+          .c_str(),
+      nullptr);
+}
+
 void TabView::CountBlocked() {
   if (counting_) return;
   counting_ = true;

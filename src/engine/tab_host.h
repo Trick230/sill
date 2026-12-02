@@ -111,6 +111,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
                                        // unless its page asks not to be left and the user stays.
   void Close(TabId id);
   void SetMuted(TabId id, bool muted);
+  void ToggleFloatingVideo(TabId id);
   void ResetZoom();
   double ActiveZoom() const;  // of the page in front, 1 when it has none
   // Cookies, storage and cache of one origin, in the profile of the page in front.

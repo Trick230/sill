@@ -124,7 +124,7 @@ class Application : public TabModelObserver {
   bool site_card_ = false;        // or that of the site
   // What each row of the site's card does.
   struct SiteRow {
-    enum class Does { kNothing, kBlocking, kSound, kForget, kZoom, kClear } does{};
+    enum class Does { kNothing, kBlocking, kSound, kFloat, kForget, kZoom, kClear } does{};
     SitePermission permission;
   };
   std::vector<SiteRow> site_rows_;

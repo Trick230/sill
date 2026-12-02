@@ -794,6 +794,10 @@ void TabHost::SetCountBlocked(bool on) {
   }
 }
 
+void TabHost::ToggleFloatingVideo(TabId id) {
+  if (TabView* view = ViewOf(id)) view->ToggleFloatingVideo();
+}
+
 uint32_t TabHost::BlockedOn(TabId id) const {
   const TabView* view = ViewOf(id);
   return view ? view->blocked() : 0;
