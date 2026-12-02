@@ -526,10 +526,11 @@ void MainWindow::PlacePageButton() {
 }
 
 Popover::Place MainWindow::CardPlace(InternalPage page) const {
-  const RECT button = sidebar_.FooterRect(page == InternalPage::kHistory      ? 0
-                                          : page == InternalPage::kDownloads  ? 1
-                                          : page == InternalPage::kExtensions ? 3
-                                                                              : 2);
+  RECT button = sidebar_.FooterRect(page == InternalPage::kHistory      ? 0
+                                    : page == InternalPage::kDownloads  ? 1
+                                    : page == InternalPage::kExtensions ? 3
+                                                                        : 2);
+  if (IsRectEmpty(&button)) button = sidebar_.MoreRect();  // its button is in the menu of the bar
   Popover::Place place;
   if (sidebar_.is_bar()) {
     place.at_right = place.below = true;
@@ -1109,6 +1110,9 @@ void MainWindow::InvokeAccessible(const AccessibleItem& item) {
     case Kind::kSite:
       if (callbacks_.on_site_card) callbacks_.on_site_card();
       break;
+    case Kind::kMore:
+      ShowMoreMenu();
+      break;
     default:
       if (const auto command = CommandOf(kind)) {
         callbacks_.on_command(*command);
@@ -1237,6 +1241,32 @@ void MainWindow::OnTabMenu(TabId id, POINT point) {
         if (std::ranges::find(closing, model_.active_id()) != closing.end()) model_.Select(id);
         for (const TabId other : closing) host_.Close(other);
       });
+}
+
+void MainWindow::ShowMoreMenu() {
+  const auto glyph = [](int code) { return std::wstring(1, static_cast<wchar_t>(code)); };
+  const auto item = [&](Command command, const wchar_t* text, const wchar_t* keys, int code) {
+    return MenuItem{.id = static_cast<int>(command) + 1,
+                    .text = text,
+                    .keys = keys,
+                    .children = {},
+                    .glyph = glyph(code)};
+  };
+  const RECT button = sidebar_.MoreRect();
+  ShowMenu({item(Command::kNewTab, L"New tab", L"Ctrl+T", 0xE710),
+            item(Command::kPrivate, L"Private tabs", L"Ctrl+Shift+N", 0xE727), MenuLine(),
+            item(Command::kHistory, L"History", L"Ctrl+H", 0xE81C),
+            item(Command::kDownloads, L"Downloads", L"Ctrl+J", 0xE896),
+            item(Command::kBookmarks, L"Bookmarks", L"Ctrl+Shift+O", 0xE728),
+            item(Command::kShowExtensions, L"Extensions", L"", 0xEA86), MenuLine(),
+            item(Command::kZoomReset, L"Usual size", L"Ctrl+0", 0xE8E9),
+            item(Command::kFind, L"Find in the page", L"Ctrl+F", 0xE721),
+            item(Command::kDevTools, L"Developer tools", L"F12", 0xE943), MenuLine(),
+            item(Command::kSettings, L"Settings", L"Ctrl+,", 0xE713)},
+           {button.left, button.bottom + Scale(metrics::kGap / 2, dpi_)},
+           [this](std::optional<int> chosen) {
+             if (chosen && *chosen > 0) callbacks_.on_command(static_cast<Command>(*chosen - 1));
+           });
 }
 
 void MainWindow::OnFieldMenu(POINT point) {
@@ -1471,6 +1501,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
     }
     case Kind::kSite:
       if (callbacks_.on_site_card) callbacks_.on_site_card();
+      break;
+    case Kind::kMore:
+      ShowMoreMenu();
       break;
     case Kind::kStar:
       callbacks_.on_command(Command::kToggleBookmark);

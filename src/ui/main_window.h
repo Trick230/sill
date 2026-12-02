@@ -213,6 +213,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnTileMenu(size_t tile, POINT point);
   void OnTabMenu(TabId id, POINT point);
   void OnFieldMenu(POINT point);
+  void ShowMoreMenu();  // of a bar: what does not stand in it
   void EndDrag();
   void OnFocus();
   bool OnCopyData(const COPYDATASTRUCT& data);

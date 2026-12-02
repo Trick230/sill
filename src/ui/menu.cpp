@@ -352,7 +352,7 @@ int Menu::Width() const {
     }
     if (!item.children.empty()) width += static_cast<float>(S(kMark));
     widest = std::max(widest, width);
-    marks |= item.checked;
+    marks |= item.checked || !item.glyph.empty();
   }
   const int wanted =
       static_cast<int>(std::ceil(widest)) + 2 * S(kPad + kLead) + (marks ? S(kMark) : 0) + 1;
@@ -530,10 +530,15 @@ void Menu::PaintRow(size_t index) {
     painter_.FillRound(row, static_cast<float>(S(metrics::kButtonRadius)),
                        Faded(theme_.hover, shown));
   }
-  const bool marks = std::ranges::any_of(items_, &MenuItem::checked);
+  const bool marks = std::ranges::any_of(
+      items_, [](const MenuItem& one) { return one.checked || !one.glyph.empty(); });
   int left = static_cast<int>(row.left) + S(kLead);
   if (marks) {
-    if (item.checked) {
+    if (!item.glyph.empty()) {
+      painter_.Text(item.glyph, {left - S(4), row.top, left + S(kMark) - S(8), row.bottom},
+                    TextStyle::kIcon, item.enabled ? theme_.text_muted : theme_.text_faint,
+                    TextAlign::kCenter);
+    } else if (item.checked) {
       painter_.Text(kGlyphCheck, {left - S(4), row.top, left + S(kMark) - S(8), row.bottom},
                     TextStyle::kIcon, theme_.text, TextAlign::kCenter);
     }

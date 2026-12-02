@@ -34,6 +34,7 @@ constexpr wchar_t kGlyphSound[] = L"\uE767";
 constexpr wchar_t kGlyphMuted[] = L"\uE74F";
 constexpr wchar_t kGlyphPin[] = L"\uE718";
 constexpr wchar_t kGlyphExtensions[] = L"\uEA86";
+constexpr wchar_t kGlyphMore[] = L"\uE712";
 constexpr int kStarWidth = 30;
 // Of the bookmarks, in device-independent pixels.
 constexpr int kTileWidth = 38;  // at least
@@ -102,7 +103,7 @@ RECT Sidebar::Bounds() const {
 int Sidebar::LeastWidth() const {
   if (!is_bar()) return 0;
   const int used = static_cast<int>(NavigationRect(2).right) + bar_ -
-                   static_cast<int>(FooterRect(0).left) + StripHeight();
+                   static_cast<int>(FooterRect(1).left) + StripHeight();
   // Not more than half a common screen, however many spaces there are.
   return std::min(used + Scale(160 + 2 * metrics::kGap, dpi_) + Scale(20, dpi_), Scale(860, dpi_));
 }
@@ -360,7 +361,7 @@ RECT Sidebar::AddressRect() const {
     const int above = (Scale(metrics::kCaptionHeight, dpi_) - height) / 2;
     const int from = static_cast<int>(NavigationRect(2).right) + Scale(metrics::kGap, dpi_);
     const int to =
-        static_cast<int>(FooterRect(0).left) - Scale(metrics::kGap, dpi_) - StripHeight();
+        static_cast<int>(FooterRect(1).left) - Scale(metrics::kGap, dpi_) - StripHeight();
     // In the middle of the window, while it fits there.
     const int half = std::min({Scale(kBarAddress, dpi_) / 2, bar_ / 2 - from, to - bar_ / 2});
     if (half >= Scale(120, dpi_)) {
@@ -393,9 +394,24 @@ bool Sidebar::HasStar() const {
 RECT Sidebar::FooterRect(int from_left) const {
   const int size = Scale(metrics::kNavButton, dpi_);
   if (is_bar()) {
+    // Only downloads, extensions and settings stand in a bar; the menu has the rest.
+    int place = 0;
+    switch (from_left) {
+      case 1:
+        place = 2;
+        break;
+      case 3:
+        place = 1;
+        break;
+      case 4:
+        place = 0;
+        break;
+      default:
+        return {};
+    }
     const RECT profile = ProfileRect();
     const int right = static_cast<int>(profile.left) -
-                      (4 - from_left) * (size + Scale(metrics::kRowGap, dpi_)) -
+                      place * (size + Scale(metrics::kRowGap, dpi_)) -
                       Scale(metrics::kRowGap, dpi_);
     return {right - size, profile.top, right, profile.bottom};
   }
@@ -416,9 +432,16 @@ RECT Sidebar::NewTabRect() const {
   return {left, top, left + size, top + size};
 }
 
+RECT Sidebar::MoreRect() const {
+  if (!is_bar()) return {};
+  const int right = static_cast<int>(CaptionButtonRect(2).left) - Scale(metrics::kGap, dpi_);
+  const RECT button = NavigationRect(0);
+  return {right - (button.right - button.left), button.top, right, button.bottom};
+}
+
 RECT Sidebar::ProfileRect() const {
   if (is_bar()) {
-    const int right = static_cast<int>(CaptionButtonRect(2).left) - Scale(metrics::kGap, dpi_);
+    const int right = static_cast<int>(MoreRect().left) - Scale(metrics::kRowGap, dpi_);
     const RECT button = NavigationRect(0);
     return {right - (button.right - button.left), button.top, right, button.bottom};
   }
@@ -452,7 +475,7 @@ RECT Sidebar::SpaceRect(size_t index) const {
   const int pitch = Scale(metrics::kNavButton + metrics::kRowGap, dpi_);
   const int size = Scale(metrics::kNavButton, dpi_);
   if (is_bar()) {
-    const RECT button = FooterRect(0);
+    const RECT button = FooterRect(1);
     const int start = static_cast<int>(button.left) - Scale(metrics::kGap, dpi_) - StripHeight();
     const int from = start + static_cast<int>(index) * pitch;
     return {from, button.top, from + size, button.bottom};
@@ -648,6 +671,7 @@ SidebarHit Sidebar::HitTest(POINT point) const {
     if (Contains(SpaceRect(i), point)) return {.kind = Kind::kSpace, .tile = i};
   }
   if (Contains(ProfileRect(), point)) return {Kind::kProfile, kNoTab};
+  if (Contains(MoreRect(), point)) return {Kind::kMore, kNoTab};
   if (Contains(FooterRect(0), point)) return {Kind::kHistory, kNoTab};
   if (Contains(FooterRect(1), point)) return {Kind::kDownloads, kNoTab};
   if (Contains(FooterRect(2), point)) return {Kind::kBookmarks, kNoTab};
@@ -756,12 +780,15 @@ std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
                                SpaceRect(i), L"Space");
     item->selected = tile.active;
   }
-  add(Kind::kHistory, 0, Role::kButton, L"History", FooterRect(0), L"Ctrl+H");
+  if (!is_bar()) add(Kind::kHistory, 0, Role::kButton, L"History", FooterRect(0), L"Ctrl+H");
   add(Kind::kDownloads, 0, Role::kButton, L"Downloads", FooterRect(1), L"Ctrl+J");
-  add(Kind::kBookmarks, 0, Role::kButton, L"Bookmarks", FooterRect(2), L"Ctrl+Shift+O");
+  if (!is_bar()) {
+    add(Kind::kBookmarks, 0, Role::kButton, L"Bookmarks", FooterRect(2), L"Ctrl+Shift+O");
+  }
   add(Kind::kExtensions, 0, Role::kButton, L"Extensions", FooterRect(3));
   add(Kind::kSettings, 0, Role::kButton, L"Settings", FooterRect(4), L"Ctrl+,");
   add(Kind::kProfile, 0, Role::kButton, L"Profiles and spaces", ProfileRect());
+  if (is_bar()) add(Kind::kMore, 0, Role::kButton, L"More", MoreRect());
   return out;
 }
 
@@ -1036,11 +1063,14 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
 }
 
 void Sidebar::PaintFooter(Painter& painter, const Theme& theme) const {
-  PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
+  if (!is_bar()) PaintButton(painter, theme, Kind::kHistory, kGlyphHistory, FooterRect(0), true);
   PaintButton(painter, theme, Kind::kDownloads, kGlyphDownloads, FooterRect(1), true);
-  PaintButton(painter, theme, Kind::kBookmarks, kGlyphBookmarks, FooterRect(2), true);
+  if (!is_bar()) {
+    PaintButton(painter, theme, Kind::kBookmarks, kGlyphBookmarks, FooterRect(2), true);
+  }
   PaintButton(painter, theme, Kind::kExtensions, kGlyphExtensions, FooterRect(3), true);
   PaintButton(painter, theme, Kind::kSettings, kGlyphSettings, FooterRect(4), true);
+  if (is_bar()) PaintButton(painter, theme, Kind::kMore, kGlyphMore, MoreRect(), true);
   if (downloading_ < 0) return;
   const RECT button = FooterRect(1);
   const auto left = static_cast<float>(button.left + Scale(4, dpi_));

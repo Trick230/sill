@@ -13,6 +13,7 @@ struct MenuItem {
   bool enabled = true;
   bool checked = false;
   std::vector<MenuItem> children;
+  std::wstring glyph{};  // an icon before the text
 };
 
 inline MenuItem MenuLine() { return {}; }

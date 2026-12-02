@@ -55,6 +55,13 @@ Test-That 'the site has its card' (Wait-For { $script:card = [Native]::FindWindo
 Start-Sleep -Milliseconds 300; Save-Shot 'site-card' $card
 [void][Native]::SendMessageW($card, 0x100, [IntPtr]0x1B, [IntPtr]::Zero)  # Escape
 Test-That 'which Escape closes' (Wait-For { -not [Shown]::IsWindowVisible($card) } 5)
+Test-That 'the bar keeps only some buttons' ((Find-Part 'Downloads' $type::Button) -and (Find-Part 'Settings' $type::Button) -and -not (Find-Part 'History' $type::Button) -and -not (Find-Part 'Bookmarks' $type::Button))
+(Find-Part 'More' $type::Button).GetCurrentPattern($invoke).Invoke()
+$more = [IntPtr]::Zero
+Test-That 'and the rest in a menu' (Wait-For { $script:more = [Native]::FindWindowExW([IntPtr]::Zero, [IntPtr]::Zero, 'SillMenu', [NullString]::Value); $more -ne [IntPtr]::Zero -and [Shown]::IsWindowVisible($more) } 5)
+Start-Sleep -Milliseconds 300; Save-Shot 'more-menu' $more
+[void][Native]::SendMessageW($more, 0x100, [IntPtr]0x1B, [IntPtr]::Zero)  # Escape
+[void](Wait-For { -not [Shown]::IsWindowVisible($more) } 3)
 
 (Find-Part 'third page' $type::TabItem).GetCurrentPattern($select).Select()
 Test-That 'a tab is chosen' (Wait-For { (Find-Part 'third page' $type::TabItem).GetCurrentPattern($select).Current.IsSelected } 5)
