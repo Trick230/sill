@@ -257,6 +257,7 @@ class Sidebar {
   std::map<TabId, Row> rows_;
   std::vector<Row> leaving_;
   Tween selection_;
+  TabId card_tab_ = kNoTab;  // that the card was last aimed at
   Tween shown_scroll_;
   Tween new_tab_;
   Tween pitch_;  // of the tabs in a bar, which make room for each other

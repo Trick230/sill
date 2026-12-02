@@ -166,6 +166,12 @@ void TabHost::OnViewFound(TabId id, int index, int count) {
   if (delegate_ && id == find_tab_) delegate_->OnHostFound(index, count);
 }
 
+int TabHost::tools_stage() const {
+  if (!tools_shown_) return 0;
+  if (!tools_) return 1;
+  return tools_->ready() ? 3 : 2;
+}
+
 void TabHost::ToggleDevTools() {
   const TabId id = model_.active_id();
   if (tools_tab_ == id) {

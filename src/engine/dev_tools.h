@@ -33,6 +33,7 @@ class DevTools {
   void SetSize(int width, int height);
   void SetVisible(bool visible);
   void Focus();
+  bool ready() const { return ready_; }  // they have the document of the page
   void NotifyMoved();
   // Shows the element at a point of the page, in its own pixels.
   void Inspect(POINT point);

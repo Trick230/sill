@@ -77,6 +77,8 @@ void Panel::Set(PanelPage page, bool fresh) {
     pictures_.clear();
     slides_.clear();
     shown_scroll_.Snap(static_cast<float>(scroll_));
+    entered_.Snap(false);
+    entered_.GoTo(true);
   }
   hovers_.clear();
   AimMotion(fresh && !nav_kept);
@@ -155,6 +157,13 @@ void Panel::AimMotion(bool at_once) {
     if (at_once || is_new) fade.Snap(on);
     fade.GoTo(on);
   };
+  const auto move = [at_once](Tween& tween, bool is_new, float to) {
+    if (at_once || is_new) {
+      tween.Snap(to);
+    } else {
+      tween.GoTo(to);
+    }
+  };
   for (size_t i = 0; i < rows_.size(); ++i) {
     const PanelRow& row = rows_[i];
     if (row.has_switch) {
@@ -169,14 +178,14 @@ void Panel::AimMotion(bool at_once) {
     } else if (row.choices && !row.buttons.empty()) {
       const RECT to = ChoiceRect(i);
       if (to.right <= to.left) continue;  // a value that is none of them
-      // From the edge of the row, so that a resize does not move it. A choice shows at once.
-      Slide& slide = slides_[row.buttons[0].action];
-      slide.x.Snap(static_cast<float>(to.left - RowRect(i).left));
-      slide.width.Snap(static_cast<float>(to.right - to.left));
+      // From the edge of the row, so that a resize does not move it.
+      const auto [it, is_new] = slides_.try_emplace(row.buttons[0].action);
+      move(it->second.x, is_new, static_cast<float>(to.left - RowRect(i).left));
+      move(it->second.width, is_new, static_cast<float>(to.right - to.left));
     }
   }
   for (size_t i = 0; i < nav_.size(); ++i) {
-    if (nav_[i].on) nav_y_.Snap(static_cast<float>(NavRect(i).top));  // at once, as a choice
+    if (nav_[i].on) move(nav_y_, nav_y_.target() == 0, static_cast<float>(NavRect(i).top));
   }
 }
 
@@ -191,20 +200,22 @@ bool Panel::Step(float seconds) {
     moving |= f.moving();
   };
   tween(shown_scroll_, kGlide);
-  tween(nav_y_, kGlide);
+  tween(nav_y_, kSwitch);
+  fade(entered_);
   for (auto& [key, f] : hovers_) fade(f);
   std::erase_if(hovers_, [](const auto& h) { return !h.second.moving() && h.second.value() == 0; });
   for (auto& [action, f] : switches_) fade(f);
   for (auto& [action, f] : pictures_) fade(f);
   for (auto& [action, slide] : slides_) {
-    tween(slide.x, kGlide);
-    tween(slide.width, kGlide);
+    tween(slide.x, kSwitch);
+    tween(slide.width, kSwitch);
   }
   return moving;
 }
 
 void Panel::SnapMotion() {
   shown_scroll_.Snap(static_cast<float>(scroll_));
+  entered_.Snap(true);
   hovers_.clear();
   if (KeyOf(hover_) != 0) hovers_[KeyOf(hover_)].Snap(true);
   if (hover_.button != kNone) hovers_[KeyOf({hover_.row, 0, kNone, kNone})].Snap(true);
@@ -993,6 +1004,11 @@ void Panel::Paint(Painter& painter, const Theme& theme) const {
     PaintRow(painter, theme, i);
   }
   shift_ = 0;
+  // Comes out of the colour of the page, in place: nothing slides.
+  if (const float in = entered_.value(); in < 1) {
+    painter.FillRound({start - S(40), ViewTop() - S(40), area_.right, area_.bottom}, corners_,
+                      Faded(Color(theme.solid), 1 - in));
+  }
   painter.PopClip();
 }
 

@@ -100,6 +100,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // The developer tools of the active page, beside it. Closes them when they are there.
   void ToggleDevTools();
   bool tools_visible() const { return tools_shown_; }
+  // For the tests: 0 none, 1 their place is there, 2 their view, 3 they show the page.
+  int tools_stage() const;
   RECT ToolsGap() const;  // between the page and them, where they are resized
   void SetToolsWidth(int pixels);
   void SetToolsAllowed(bool allowed);  // not over a page that fills the screen// Closes the tab,

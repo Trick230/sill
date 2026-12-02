@@ -12,6 +12,8 @@ struct TweenSpec {
 inline constexpr TweenSpec kGlide{0.18f};
 inline constexpr TweenSpec kSettle{0.18f};
 inline constexpr float kQuickSeconds = 0.14f;
+// A choice that moves to another place: there is a way between them, and it is short.
+inline constexpr TweenSpec kSwitch{0.12f};
 
 // Goes somewhere in a set time: off quickly, straight through the middle, and gently into place.
 // Never past it. A new place starts a new way from where it is.

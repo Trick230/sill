@@ -50,7 +50,8 @@ enum TestQuery : WPARAM {
   kSpace,
   kExtension,
   kPageButton,
-  kFrames
+  kFrames,
+  kToolsStage,
 };
 
 // Not one of those that are kept.
@@ -1517,6 +1518,9 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kFrames:
       *result = static_cast<LRESULT>(FrameClock::frames());
+      break;
+    case kToolsStage:
+      *result = host_.tools_stage();
       break;
     case kPageButton:
       *result = window_.page_button_visible();

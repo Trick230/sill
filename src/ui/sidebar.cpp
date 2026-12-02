@@ -183,6 +183,11 @@ void Sidebar::SetLoading(TabId id, bool loading) {
 }
 void Sidebar::Sync(bool motion) {
   const bool first = rows_.empty();
+  // Where the card stands now, on the tab it was aimed at: the model may have another in front.
+  float card_was = selection_.value();
+  if (const auto was = rows_.find(card_tab_); was != rows_.end() && !selection_.moving()) {
+    card_was = was->second.y.value();
+  }
   const auto pitch = static_cast<float>(RowPitch());
   // Rows whose tab is gone leave from where they are.
   for (auto it = rows_.begin(); it != rows_.end();) {
@@ -224,9 +229,17 @@ void Sidebar::Sync(bool motion) {
   } else {
     pitch_.GoTo(pitch);
     new_tab_.GoTo(y);
-    if (drag_ == kNoTab) selection_.GoTo(selected);
+    // Another tab in front: the card goes there from where it was, quickly. Otherwise it is
+    // where its row is.
+    if (model_.active_id() != card_tab_ && drag_ == kNoTab) {
+      selection_.Snap(card_was);
+      selection_.GoTo(selected);
+    } else if (drag_ == kNoTab) {
+      selection_.GoTo(selected);
+    }
     shown_scroll_.GoTo(static_cast<float>(scroll_));
   }
+  card_tab_ = model_.active_id();
   for (size_t i = 0; i < kKinds; ++i) {
     const bool on = static_cast<size_t>(hover_.kind) == i;
     hovers_[i].GoTo(on);
@@ -257,7 +270,7 @@ bool Sidebar::Step(float seconds) {
   turn_ = std::fmod(turn_ + seconds * kTurnsPerSecond * 6.2831853f, 6.2831853f);
   new_tab_.Step(seconds, kSettle);
   pitch_.Step(seconds, kSettle);
-  selection_.Step(seconds, kGlide);
+  selection_.Step(seconds, kSwitch);
   shown_scroll_.Step(seconds, kGlide);
   for (Fade& hover : hovers_) {
     hover.Step(seconds);
@@ -289,8 +302,9 @@ float Sidebar::PressScale(Kind kind, size_t tile, float depth) const {
   return 1 - depth * press_.value() / 100;
 }
 
-// Where the tab in front is, at once: no glide from the one before, only the motion of its row.
+// Where the card of the tab in front is: on its way from the one before, or with its row.
 float Sidebar::CardAt() const {
+  if (selection_.moving()) return selection_.value();
   const auto row = rows_.find(model_.active_id());
   return row == rows_.end() ? selection_.value() : row->second.y.value();
 }

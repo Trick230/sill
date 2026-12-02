@@ -37,7 +37,7 @@ $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
 $cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; ZoomReset = 23; IgnoreProblem = 24; ShowExtensions = 25; AddExtension = 26; Private = 27; SelectSpace = 28; SelectTab = 37 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11; Dialog = 12; Link = 13; ZoomSign = 14; Notices = 15; Values = 16; Space = 17; Extension = 18; PageButton = 19; Frames = 20 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11; Dialog = 12; Link = 13; ZoomSign = 14; Notices = 15; Values = 16; Space = 17; Extension = 18; PageButton = 19; Frames = 20; ToolsStage = 21 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
@@ -101,7 +101,8 @@ function Send-Mouse([int]$message, [int]$x, [int]$y, [int]$buttons = 0) {
   [void][Native]::SendMessageW($hwnd, $message, [IntPtr]$buttons, [IntPtr]$position)
 }
 # Middle of a tab row, see ui\sidebar.cpp.
-function Get-RowY([int]$index) { 88 + 36 * $index + 17 }
+# Of a tab of the column: under the caption, the address and a gap, a row and its gap apart.
+function Get-RowY([int]$index) { 78 + 32 * $index + 15 }
 function Get-PageColor {
   $r = New-Object Native+Rect; [void][Native]::GetWindowRect($hwnd, [ref]$r)
   $bitmap = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
@@ -458,6 +459,26 @@ try {
   Start-Sleep -Seconds 2; Save-Shot 'tools'
   Send-Command $cmd.DevTools
   Test-That 'and close' (Wait-For { (Get-State Tools) -eq 0 } 3)
+  # How long they take to come, and the longest the window could not answer meanwhile: on this
+  # page, then on one that is large.
+  $open = {
+    $watch = [Diagnostics.Stopwatch]::StartNew(); Send-Command $cmd.DevTools
+    $view = 0; $shown = 0; $stall = 0; $settled = 0
+    while ($watch.ElapsedMilliseconds -lt 15000 -and ($shown -eq 0 -or $watch.ElapsedMilliseconds -lt $shown + 1500)) {
+      $before = $watch.ElapsedMilliseconds
+      $stage = Get-State ToolsStage
+      $stall = [math]::Max($stall, $watch.ElapsedMilliseconds - $before)
+      if ($stage -ge 2 -and $view -eq 0) { $view = $watch.ElapsedMilliseconds }
+      if ($stage -ge 3 -and $shown -eq 0) { $shown = $watch.ElapsedMilliseconds }
+      Start-Sleep -Milliseconds 5
+    }
+    Send-Command $cmd.DevTools; [void](Wait-For { (Get-State Tools) -eq 0 } 3); Start-Sleep -Milliseconds 500
+    "view $view ms, page $shown ms, window held $stall ms"
+  }
+  $small = & $open
+  [void](Invoke-Page $port "$url/plain" 'void (() => { const s = document.createElement("style"); s.textContent = Array.from({ length: 400 }, (_, i) => `.c${i} > div:nth-child(${i % 7 + 1}) { color: rgb(${i % 255}, 0, 0); margin: ${i % 9}px }`).join("\n"); document.head.append(s); const f = document.createDocumentFragment(); for (let i = 0; i < 2000; i++) { const d = document.createElement("div"); d.className = `c${i % 400}`; d.innerHTML = "<div><span>x</span><b>y</b></div>".repeat(5); f.append(d) } document.body.append(f) })()')
+  $large = & $open
+  "  note  developer tools: $small; on a large page $large"
   $marks = { if (Test-Path "$data\bookmarks.txt") { [IO.File]::ReadAllText("$data\bookmarks.txt") } else { '' } }
   Send-Command $cmd.ToggleBookmark
   Test-That 'a page is kept as a bookmark' ((& $marks).Contains("$url/plain`tplain"))

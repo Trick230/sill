@@ -193,6 +193,7 @@ class Panel {
   };
   Tween shown_scroll_;
   Tween nav_y_;
+  Fade entered_;                     // a page that comes, out of the colour under it
   std::map<uint64_t, Fade> hovers_;  // only those that are lit or still fading
   std::map<int, Fade> switches_;     // by the action of the row
   std::map<int, Fade> pictures_;     // by the action of the button
