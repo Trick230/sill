@@ -215,11 +215,13 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 }
 
 // What the files on disk were made from. A trusted list has a "+" before it: it gives other files.
-std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted) {
+std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted,
+                      std::string_view user_filters) {
   std::string out = "8\n";  // raised when the same lists give other files
   for (size_t i = 0; i < lists.size(); ++i) {
     out += (trusted[i] ? "+" : "") + ToUtf8(lists[i]) + '\n';
   }
+  if (!user_filters.empty()) out += "user " + Hash(user_filters) + '\n';
   return out;
 }
 
@@ -260,7 +262,8 @@ std::string SiteOf(std::wstring_view host) { return ToUtf8(host.substr(0, host.f
 // Worker thread. Lists that do not answer are left out, or used as they were. The first one is the
 // base: without it nothing changes.
 bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted,
-                 const std::wstring& dir, const std::wstring& extension_dir) {
+                 const std::string& user_filters, const std::wstring& dir,
+                 const std::wstring& extension_dir) {
   if (!EnsureDirectory(dir)) return false;
   std::vector<std::string> texts;
   std::vector<bool> texts_trusted;
@@ -274,6 +277,10 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>
     } else if (i == 0) {
       return false;
     }
+  }
+  if (!user_filters.empty()) {
+    texts.push_back(user_filters);
+    texts_trusted.push_back(false);
   }
   FilterRules rules;
   for (const std::string& text : texts) rules.AddBadFilters(text);
@@ -297,7 +304,7 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>
          WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
          WriteFileAtomic(dir + kRulesHashFile, Hash(json + regexes + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
-         (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists, trusted)));
+         (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists, trusted, user_filters)));
 }
 
 }  // namespace
@@ -309,6 +316,7 @@ Blocker::Blocker(UiThread& ui_thread, Config config, ViewProvider any_view)
       extension_dir_(config_.dir + L"\\extension") {
   if (!enabled()) return;
   allowed_sites_ = ReadHosts(config_.dir + kSitesFile);
+  user_hash_ = Hash(UserFilters());
 }
 
 std::string Blocker::Manifest() const {
@@ -364,10 +372,24 @@ std::vector<bool> Blocker::Trust() const {
   return out;
 }
 
+std::string Blocker::UserFilters() const {
+  return config_.user_filters.empty() ? std::string()
+                                      : ReadWholeFile(config_.user_filters).value_or(std::string());
+}
+
+void Blocker::CheckUserFilters() {
+  if (!enabled() || stores_.empty() || updating_) return;
+  // Only when they changed: a list that does not answer is not asked for again each time.
+  if (Hash(UserFilters()) == user_hash_) return;
+  last_attempt_ms_ = 0;
+  StartUpdate();
+}
+
 bool Blocker::ListsAreOld() const {
   const auto age = FileAgeMs(config_.dir + kListsFile);
   return !age || *age > kMaxAgeMs ||
-         ReadWholeFile(config_.dir + kListsFile) != JoinLists(config_.lists, Trust());
+         ReadWholeFile(config_.dir + kListsFile) !=
+             JoinLists(config_.lists, Trust(), UserFilters());
 }
 
 void Blocker::SetLists(std::vector<std::wstring> lists) {
@@ -442,9 +464,10 @@ void Blocker::StartUpdate() {
   updating_ = true;
   last_attempt_ms_ = now;
   const std::weak_ptr<int> alive = alive_;
+  user_hash_ = Hash(UserFilters());
   std::thread([this, alive, post = ui_thread_.Poster(), lists = config_.lists, trusted = Trust(),
-               dir = config_.dir, extension_dir = extension_dir_] {
-    const bool ok = UpdateRules(lists, trusted, dir, extension_dir);
+               user = UserFilters(), dir = config_.dir, extension_dir = extension_dir_] {
+    const bool ok = UpdateRules(lists, trusted, user, dir, extension_dir);
     post([this, alive, ok] {
       if (alive.expired()) return;
       updating_ = false;

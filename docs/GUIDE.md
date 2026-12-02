@@ -85,7 +85,7 @@ hold, the middle button opens all of it, and their menu renames or removes them 
 | Tabs | Opening the tabs of the last time, where new tabs and links open, where closing one leads, bookmarks beside the tabs |
 | Memory | When idle pages are suspended and discarded |
 | Downloads | Folder, asking for each file |
-| Blocking | Ads and trackers, tracking prevention, sites where it is off |
+| Blocking | Ads and trackers, tracking prevention, the filter lists and your own filters, sites where it is off |
 | Privacy | How long history is kept, clearing it, clearing the data of sites, what sites were allowed or refused |
 | Keyboard and mouse | Shortcuts and gestures |
 
@@ -165,9 +165,11 @@ Sign-ins may not survive moving the profile to another PC, because the engine en
 Windows account.
 
 ## Content blocking
-On by default. The first page starts the download of EasyList, EasyPrivacy, Peter Lowe's list and five
-uBlock Origin lists; the rules apply as soon as they are ready and are refreshed when older than four
-days. A list that does not answer is used as it was, or left out, and is tried again after an hour at the
+On by default. The first page starts the download of EasyList, EasyPrivacy, Peter Lowe's list, five
+uBlock Origin lists and the regional list of the language of Windows; the rules apply as soon as they are
+ready and are refreshed when older than four days. The settings turn each list on or off, others too
+(cookie notices, annoyances, tracking in addresses, malicious sites, regional lists of other languages),
+and open `my-filters.txt`, the user's own filters, which count once it is saved and Sill is in front again. A list that does not answer is used as it was, or left out, and is tried again after an hour at the
 earliest. Nothing changes without EasyList.
 
 Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" next to its address. It
@@ -175,8 +177,10 @@ covers the subdomains too. Elements are hidden with style sheets: the filters fo
 and not in its frames, and those for one site by Sill. Filters for one site that CSS cannot express (`:has-text`,
 `:upward`, `:matches-css`, `:matches-attr`, `:matches-path`, `:min-text-length`, `:xpath`, `:remove`) are applied by a
 small script on that site only, again when the page changes; `:style` becomes CSS. The script filters of eleven kinds run in the
-pages of the sites they name, from code of Sill: the lists only give names and patterns. Other script filters
-and those the engine cannot express exactly, such as regular expressions, are skipped. Tracking parameters that the
+pages of the sites they name, from code of Sill: the lists only give names and patterns. The lists of uBlock
+Origin itself are trusted with eleven more, which rewrite scripts and answers, set any value, cookie or
+stored item, and click; other lists never reach them. Other script filters, and those the engine cannot
+express exactly, are skipped; regular expressions are kept in the forms that the engine reads as the lists mean them. Tracking parameters that the
 lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not
 to sell or share data (Global Privacy Control). The tracking prevention of the engine is set to strict for the
 whole profile, so Ctrl+Shift+B does not change it. Some blocked scripts, images and

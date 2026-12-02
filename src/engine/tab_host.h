@@ -67,8 +67,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::wstring extensions_dir;
     std::function<void()> on_extensions;  // the list changed
     std::vector<std::wstring> filter_lists;
-    std::vector<std::wstring>
-        trusted_lists;  // of those, the ones whose script filters may do anything
+    // Of those, the ones whose script filters may do anything.
+    std::vector<std::wstring> trusted_lists;
+    std::wstring user_filters;  // a file of the user's own filters, read with the lists
     DiscardLimits limits;
     std::function<uint64_t()> clock;
     std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;
@@ -154,6 +155,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetLimits(const DiscardLimits& limits) { limits_ = limits; }
   void SetStrict(bool strict) { blocker_.SetStrict(strict); }
   void SetFilterLists(std::vector<std::wstring> lists) { blocker_.SetLists(std::move(lists)); }
+  void CheckUserFilters() { blocker_.CheckUserFilters(); }
   // Cookies, cache and the rest, of every site. False when the engine does not run.
   bool ClearBrowsingData();
   // With everything in it. Its pages are gone already. `done` once the engine did.

@@ -42,6 +42,7 @@ class Pages {
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
+    std::function<void()> edit_filters;  // the user's own, in a program for text
     std::function<const std::vector<ExtensionInfo>&()> extensions;
     std::function<void(const ExtensionInfo& info)> open_extension;
     std::function<void(const ExtensionInfo& info)> remove_extension;

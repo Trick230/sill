@@ -30,5 +30,15 @@ Test-That 'rules are installed' (Wait-For { (Get-State Rules) -eq 1 } 15)
 $seen = { try { Invoke-Page $port "$site/regexes" 'document.title' } catch { '' } }
 # Blocked by the expression, let through by its exception, not matched, refused and so left out, by a pattern.
 Test-That 'an expression blocks, its exception lets through, and one the engine would refuse is left out' (Wait-For { (& $seen) -eq '5 0 1 1 1 0' } 8) (& $seen)
+
+'the user''s own filters'
+# Written while Sill runs, they count once its window is in front again.
+[IO.File]::WriteAllText("$data\my-filters.txt", "! mine`r`n/adx.js`r`n")
+[void][Native]::SendMessageW($hwnd, 0x0006, [IntPtr]1, [IntPtr]::Zero)  # WM_ACTIVATE
+$rules = "$data\Blocker\lists.txt"
+Test-That 'they are read with the lists' (Wait-For { (Test-Path $rules) -and ((Get-Content $rules -Raw) -match '(?m)^user ') } 10)
+Start-Sleep -Seconds 1
+[void](Invoke-Page $port "$site/regexes" 'location.reload()')
+Test-That 'and block' (Wait-For { (& $seen) -eq '5 0 1 0 1 0' } 8) (& $seen)
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web

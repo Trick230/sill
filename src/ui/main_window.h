@@ -78,6 +78,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     ExtensionPopup::Callbacks extension;
     std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
     std::function<void()> on_closing;
+    std::function<void()> on_activated;   // the window is in front again
     std::function<void()> on_ending;      // of Windows, which does not wait
     std::function<void()> on_tabs_shown;  // the address in front may be another
     std::function<void()> on_page_shown;  // another tab or address is in front

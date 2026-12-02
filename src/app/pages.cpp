@@ -74,6 +74,7 @@ enum Action {
   kBookmarksOver,
   kToggleList,
   kAllRegions,
+  kEditFilters,
   kCategory,  // and on, one for each
 };
 
@@ -984,15 +985,19 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
       // Regional lists of other languages only when asked for.
       if (IsRegional(list) && !on && !all_regions_ && !ForLanguage(list, language)) continue;
       out.push_back({.category = kBlockingCategory,
-                     .row = Switch(kToggleList, IsRegional(list) ? L"" : L"", list.name,
+                     .row = Switch(kToggleList, IsRegional(list) ? L"\uE774" : L"\uE8FD", list.name,
                                    list.detail, on),
                      .target = {.time = 0, .url = FromUtf8(list.id), .download = 0}});
     }
     if (!all_regions_) {
-      PanelRow row = Card(L"", L"Lists of other regions", L"For sites in other languages");
+      PanelRow row = Card(L"\uE774", L"Lists of other regions", L"For sites in other languages");
       row.buttons.push_back({.action = kAllRegions, .text = L"Show", .on = false});
       add(kBlockingCategory, std::move(row));
     }
+    PanelRow mine =
+        Card(L"\uE70F", L"My filters", L"Your own, in a file of text. They count once it is saved");
+    mine.buttons.push_back({.action = kEditFilters, .text = L"Edit", .on = false});
+    add(kBlockingCategory, std::move(mine));
     for (const std::wstring& site : callbacks_.allowed_sites()) {
       PanelRow row = Card(L"\uE774", site, L"Not blocked");
       row.buttons.push_back({.action = kBlockAgain, .text = L"Block again", .on = false});
@@ -1188,6 +1193,9 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       break;
     case kAllRegions:
       all_regions_ = true;
+      break;
+    case kEditFilters:
+      callbacks_.edit_filters();
       break;
     case kRemoveExtension:
     case kOptionsExtension:

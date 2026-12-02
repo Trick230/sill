@@ -26,6 +26,7 @@ class Blocker {
     // Lists that may use the script filters that can do anything, like the lists of uBlock Origin
     // itself. Those are always trusted.
     std::vector<std::wstring> trusted;
+    std::wstring user_filters;  // a file of the user's own, never trusted; empty for none
   };
   // A live page of a store, or null when there is none.
   using ViewProvider = std::function<ICoreWebView2*(const std::wstring& store)>;
@@ -41,6 +42,8 @@ class Blocker {
   void SetStrict(bool strict);
   // Other lists, read at once. Blocking is not turned on or off here.
   void SetLists(std::vector<std::wstring> lists);
+  // Reads the user's own filters again when the file changed.
+  void CheckUserFilters();
 
   // The engine runs: installs rules it does not have yet, and refreshes old lists.
   void OnViewCreated(const std::wstring& store);
@@ -69,6 +72,7 @@ class Blocker {
   // The allowed entry that covers the host, which may be a parent domain.
   std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
   bool ListsAreOld() const;
+  std::string UserFilters() const;  // the text of the file, or nothing
   std::vector<bool> Trust() const;  // of each list, whether its script filters may do anything
   struct Store {
     std::string installed;  // generation the engine has
@@ -92,6 +96,7 @@ class Blocker {
   std::vector<std::function<void()>> waiting_;
   std::map<std::wstring, Store> stores_;
   uint64_t last_attempt_ms_ = 0;
+  std::string user_hash_;  // of the user's filters the rules were last made with
   bool updating_ = false;
   bool strict_ = true;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);

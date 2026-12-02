@@ -1755,6 +1755,7 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       break;
     case WM_ACTIVATE:
       if (LOWORD(wparam) != WA_INACTIVE && SuggestsOverPage()) InvalidateSuggestions();
+      if (LOWORD(wparam) != WA_INACTIVE && callbacks_.on_activated) callbacks_.on_activated();
       if (LOWORD(wparam) == WA_INACTIVE) {
         suggestion_window_.Hide();
         link_.Hide();

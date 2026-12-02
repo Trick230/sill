@@ -39,3 +39,4 @@ Invoke-Part (Find-Part 'Blocking')
 [void](Wait-For { $null -ne (Find-Part 'EasyPrivacy') } 3)
 $toggle = { param($name) (Find-Part $name).GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState }
 Test-That 'the choice stays after a restart' ((& $toggle 'EasyPrivacy') -eq 'Off' -and (& $toggle 'Cookie notices') -eq 'On')
+Test-That 'and the user''s own filters have a row' ($null -ne (Get-Parts | Where-Object { $_.Current.Name -eq 'Edit' -and $_.Current.HelpText -eq 'My filters' } | Select-Object -First 1))

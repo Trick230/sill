@@ -54,6 +54,7 @@ class Application : public TabModelObserver {
   void OpenExtension(const ExtensionInfo& info);
   PopoverPage ExtensionsCard();
   std::wstring SessionPath(SpaceId space) const;
+  std::wstring UserFiltersPath() const;
   std::wstring StorePath(const wchar_t* name, const std::wstring& store) const;
   std::wstring StoreOfTab(TabId id) const;
   std::wstring HistoryPathOf(TabId id) const;
@@ -93,6 +94,7 @@ class Application : public TabModelObserver {
   void AskEditBookmark(const std::wstring& url);
   void AskRenameFolder(const std::wstring& folder);
   void ApplySettings();
+  void EditUserFilters();  // makes the file when there is none, and opens it
   TabHost::Config HostConfig();
   void OnLowMemory();
   bool OnMessage(UINT message, WPARAM wparam, LRESULT* result);

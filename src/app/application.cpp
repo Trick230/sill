@@ -189,6 +189,7 @@ TabHost::Config Application::HostConfig() {
   } else if (options_.blocking && settings_.blocking) {
     config.filter_lists = ListAddresses(settings_);
   }
+  config.user_filters = UserFiltersPath();
   return config;
 }
 
@@ -210,6 +211,8 @@ int Application::Run(HINSTANCE instance, int show_command) {
     model_.Add(std::move(remote), true);
   };
   callbacks.on_closing = [this] { OnCloseAsked(); };
+  // Back from another program, where the user may have changed their own filters.
+  callbacks.on_activated = [this] { host_.CheckUserFilters(); };
   callbacks.on_ending = [this] { OnClosing(); };
   callbacks.logins = [this](const std::wstring& origin, bool fresh) {
     std::vector<std::wstring> names;
@@ -296,6 +299,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
   pages.block_again = [this](const std::wstring& site) { host_.BlockAgain(site); };
+  pages.edit_filters = [this] { EditUserFilters(); };
   pages.permissions = [this] { return host_.permissions(); };
   pages.is_default_browser = [] { return IsDefaultBrowser(); };
   pages.make_default_browser = [this] {
@@ -1000,6 +1004,23 @@ void Application::OnSpaceAction(SpaceAction action, uint32_t id) {
       AskNewProfile();
       break;
   }
+}
+
+std::wstring Application::UserFiltersPath() const {
+  return options_.data_dir + L"\\my-filters.txt";
+}
+
+void Application::EditUserFilters() {
+  const std::wstring path = UserFiltersPath();
+  if (!FileExists(path)) {
+    WriteFileAtomic(
+        path,
+        "! Your own filters, one on each line, written as in the lists. They count once\r\n"
+        "! you save this file and come back to Sill.\r\n"
+        "! ||ads.example.com^       blocks a site\r\n"
+        "! example.com##.banner     hides what this selector finds on a site\r\n");
+  }
+  OpenPath(window_.hwnd(), path);
 }
 
 void Application::ApplySettings() {
