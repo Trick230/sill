@@ -866,7 +866,6 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
 
 void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
   const size_t count = LooseTiles();
-  const Tab* active = model_.Find(model_.active_id());
   const bool dragging = tile_from_ != tile_to_ && tile_from_ < count && tile_to_ < count;
   // In a bar the name stands beside the icon, and nothing is behind them.
   const auto icon_in = [this](const RECT& rect) {
@@ -912,17 +911,12 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
     }
     const std::wstring& url = Marks().items()[TileBookmark(which)].url;
     const RECT rect = TileRect(i);
-    const bool open = active && active->url == url;
     scaled(rect, i);
-    if (open) {
-      PaintCard(painter, theme, rect);
-    } else if (!is_bar()) {
-      painter.FillRound(rect, Radius(), theme.surface);
-    }
+    if (!is_bar()) painter.FillRound(rect, Radius(), theme.surface);
     const float lit = dragging ? 0.0f : TileLit(Kind::kTile, i);
-    if (lit > 0 && !open) painter.FillRound(rect, Radius(), Faded(theme.hover, lit));
+    if (lit > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, lit));
     PaintIcon(painter, theme, url, icon_in(rect), 1);
-    name_in(rect, TileText(which), open ? 1.0f : lit);
+    name_in(rect, TileText(which), lit);
     painter.PopScale();
   }
 }
