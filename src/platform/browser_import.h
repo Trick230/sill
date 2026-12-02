@@ -15,8 +15,13 @@ struct OtherBrowser {
 
 std::vector<OtherBrowser> OtherBrowsers();
 
-// Of those that are made on Chromium. Without folders.
-std::vector<Visit> BookmarksOf(const OtherBrowser& browser);
+struct ImportedBookmark {
+  Visit page;
+  std::wstring folder;  // the one it is in, "" for none; folders in folders become one each
+};
+
+// Of those that are made on Chromium.
+std::vector<ImportedBookmark> BookmarksOf(const OtherBrowser& browser);
 // The last visits, the oldest first.
 std::vector<Visit> HistoryOf(const OtherBrowser& browser, int days);
 

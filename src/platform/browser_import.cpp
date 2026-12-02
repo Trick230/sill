@@ -21,7 +21,7 @@ constexpr int64_t kEpochSeconds = 11'644'473'600;
 constexpr int64_t kMicroseconds = 1'000'000;
 constexpr int kMaxVisits = 50'000;
 
-void Collect(const Json& node, std::vector<Visit>& out) {
+void Collect(const Json& node, const std::wstring& folder, std::vector<ImportedBookmark>& out) {
   if (node["type"].string == "url") {
     Visit visit;
     visit.time = std::strtoll(node["date_added"].string.c_str(), nullptr, 10) / kMicroseconds -
@@ -29,9 +29,11 @@ void Collect(const Json& node, std::vector<Visit>& out) {
     visit.url = FromUtf8(node["url"].string);
     visit.title = FromUtf8(node["name"].string);
     if (visit.time <= 0) visit.time = UnixNow();  // one without a time would not be read again
-    out.push_back(std::move(visit));
+    out.push_back({std::move(visit), folder});
   }
-  for (const Json& child : node["children"].array) Collect(child, out);
+  const std::wstring inside =
+      node["type"].string == "folder" ? FromUtf8(node["name"].string) : folder;
+  for (const Json& child : node["children"].array) Collect(child, inside, out);
 }
 
 // The one that is part of Windows, loaded only when it is needed.
@@ -127,12 +129,15 @@ std::vector<OtherBrowser> OtherBrowsers() {
   return out;
 }
 
-std::vector<Visit> BookmarksOf(const OtherBrowser& browser) {
-  std::vector<Visit> out;
+std::vector<ImportedBookmark> BookmarksOf(const OtherBrowser& browser) {
+  std::vector<ImportedBookmark> out;
   const auto data = ReadWholeFile(browser.folder + L"\\Bookmarks");
   const auto json = data ? Json::Parse(*data) : std::nullopt;
   if (!json) return out;
-  for (const char* root : {"bookmark_bar", "other", "synced"}) Collect((*json)["roots"][root], out);
+  for (const char* root : {"bookmark_bar", "other", "synced"}) {
+    const Json& node = (*json)["roots"][root];
+    for (const Json& child : node["children"].array) Collect(child, {}, out);
+  }
   return out;
 }
 

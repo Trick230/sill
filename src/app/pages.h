@@ -16,6 +16,7 @@
 #include "engine/downloads.h"
 #include "engine/extensions.h"
 #include "engine/permissions.h"
+#include "platform/browser_import.h"
 #include "ui/panel.h"
 #include "ui/popover.h"
 
@@ -84,7 +85,7 @@ class Pages {
   void OnExtensionsChanged() { OnPermissionsChanged(); }
   void OnPasswordsChanged() { OnPermissionsChanged(); }
   // What another browser kept. How many were new.
-  size_t ImportBookmarks(const std::vector<Visit>& visits);
+  size_t ImportBookmarks(const std::vector<ImportedBookmark>& bookmarks);
   void ImportHistory(std::vector<Visit> visits);
   void Say(std::wstring note);  // in the settings
   void OpenSpaces();            // the settings of them

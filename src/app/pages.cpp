@@ -1100,10 +1100,12 @@ void Pages::Say(std::wstring note) {
   if (page_ == InternalPage::kSettings) Refresh(false);
 }
 
-size_t Pages::ImportBookmarks(const std::vector<Visit>& visits) {
+size_t Pages::ImportBookmarks(const std::vector<ImportedBookmark>& bookmarks) {
   Bookmarks changed = bookmarks_;
   size_t count = 0;
-  for (const Visit& visit : visits) count += changed.Add(visit) ? 1 : 0;
+  for (const ImportedBookmark& one : bookmarks) {
+    count += changed.Add(one.page, Bookmarks::FolderName(one.folder)) ? 1 : 0;
+  }
   return count > 0 && SaveBookmarks(std::move(changed)) ? count : 0;
 }
 
