@@ -33,7 +33,6 @@ constexpr int kPictureWidth = 92;
 constexpr int kPictureHeight = 60;
 constexpr int kPictureText = 24;
 constexpr int kPictureGap = 14;
-constexpr int kEnter = 4;   // how far a page comes from
 constexpr int kBelow = 38;  // more, for the buttons under the text
 constexpr int kTile = 30;
 constexpr int kNavWidth = 208;
@@ -78,8 +77,6 @@ void Panel::Set(PanelPage page, bool fresh) {
     pictures_.clear();
     slides_.clear();
     shown_scroll_.Snap(static_cast<float>(scroll_));
-    entered_.Snap(false);
-    entered_.GoTo(true);
   }
   hovers_.clear();
   AimMotion(fresh && !nav_kept);
@@ -158,13 +155,6 @@ void Panel::AimMotion(bool at_once) {
     if (at_once || is_new) fade.Snap(on);
     fade.GoTo(on);
   };
-  const auto move = [at_once](Tween& tween, bool is_new, float to) {
-    if (at_once || is_new) {
-      tween.Snap(to);
-    } else {
-      tween.GoTo(to);
-    }
-  };
   for (size_t i = 0; i < rows_.size(); ++i) {
     const PanelRow& row = rows_[i];
     if (row.has_switch) {
@@ -179,14 +169,14 @@ void Panel::AimMotion(bool at_once) {
     } else if (row.choices && !row.buttons.empty()) {
       const RECT to = ChoiceRect(i);
       if (to.right <= to.left) continue;  // a value that is none of them
-      const auto [it, is_new] = slides_.try_emplace(row.buttons[0].action);
-      // From the edge of the row, so that a resize does not move it.
-      move(it->second.x, is_new, static_cast<float>(to.left - RowRect(i).left));
-      move(it->second.width, is_new, static_cast<float>(to.right - to.left));
+      // From the edge of the row, so that a resize does not move it. A choice shows at once.
+      Slide& slide = slides_[row.buttons[0].action];
+      slide.x.Snap(static_cast<float>(to.left - RowRect(i).left));
+      slide.width.Snap(static_cast<float>(to.right - to.left));
     }
   }
   for (size_t i = 0; i < nav_.size(); ++i) {
-    if (nav_[i].on) move(nav_y_, nav_y_.target() == 0, static_cast<float>(NavRect(i).top));
+    if (nav_[i].on) nav_y_.Snap(static_cast<float>(NavRect(i).top));  // at once, as a choice
   }
 }
 
@@ -202,7 +192,6 @@ bool Panel::Step(float seconds) {
   };
   tween(shown_scroll_, kGlide);
   tween(nav_y_, kGlide);
-  fade(entered_);
   for (auto& [key, f] : hovers_) fade(f);
   std::erase_if(hovers_, [](const auto& h) { return !h.second.moving() && h.second.value() == 0; });
   for (auto& [action, f] : switches_) fade(f);
@@ -216,7 +205,6 @@ bool Panel::Step(float seconds) {
 
 void Panel::SnapMotion() {
   shown_scroll_.Snap(static_cast<float>(scroll_));
-  entered_.Snap(true);
   hovers_.clear();
   if (KeyOf(hover_) != 0) hovers_[KeyOf(hover_)].Snap(true);
   if (hover_.button != kNone) hovers_[KeyOf({hover_.row, 0, kNone, kNone})].Snap(true);
@@ -981,9 +969,7 @@ void Panel::Paint(Painter& painter, const Theme& theme) const {
                TextAlign::kLeft);
   PaintSearch(painter, theme);
   painter.PushClip({start, ViewTop(), area_.right, area_.bottom});
-  const float in = entered_.value();
-  shift_ = scroll_ - static_cast<int>(std::lround(shown_scroll_.value())) +
-           static_cast<int>(std::lround(static_cast<float>(S(kEnter)) * (1 - in)));
+  shift_ = scroll_ - static_cast<int>(std::lround(shown_scroll_.value()));
   const size_t from = RowAt(ViewTop() - shift_);
   // The frames first, whole even where only a part is in sight.
   size_t group = from;
@@ -1007,12 +993,6 @@ void Panel::Paint(Painter& painter, const Theme& theme) const {
     PaintRow(painter, theme, i);
   }
   shift_ = 0;
-  // Comes out of the page's own colour.
-  if (in < 1) {
-    // The clip cuts what is above and to the left.
-    painter.FillRound({start - S(40), ViewTop() - S(40), area_.right, area_.bottom}, corners_,
-                      Faded(Color(theme.solid), 1 - in));
-  }
   painter.PopClip();
 }
 

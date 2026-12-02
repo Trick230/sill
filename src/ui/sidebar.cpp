@@ -286,6 +286,12 @@ float Sidebar::PressScale(Kind kind, size_t tile, float depth) const {
   return 1 - depth * press_.value() / 100;
 }
 
+// Where the tab in front is, at once: no glide from the one before, only the motion of its row.
+float Sidebar::CardAt() const {
+  const auto row = rows_.find(model_.active_id());
+  return row == rows_.end() ? selection_.value() : row->second.y.value();
+}
+
 void Sidebar::PaintCard(Painter& painter, const Theme& theme, const RECT& rect) const {
   if (theme.shadow.a > 0) {
     RECT below = rect;
@@ -298,7 +304,7 @@ void Sidebar::PaintCard(Painter& painter, const Theme& theme, const RECT& rect) 
 
 // Thin lines between the tabs of a bar, which give way to the one in front and to the pointer.
 void Sidebar::PaintDividers(Painter& painter, const Theme& theme) const {
-  const RECT card = ShownRow(ShownStart(selection_.value()));
+  const RECT card = ShownRow(ShownStart(CardAt()));
   const float gap = static_cast<float>(Scale(kTileGap, dpi_));
   const float inset = static_cast<float>(Scale(10, dpi_));
   const float line = std::max(1.0f, static_cast<float>(dpi_) / 96);
@@ -1000,7 +1006,7 @@ void Sidebar::PaintRow(Painter& painter, const Theme& theme, const Tab& tab,
                Faded(look.active ? theme.text : theme.text_muted, look.presence), TextAlign::kLeft);
   if (closes) {
     const Color glyph = hovered && hover_.kind == Kind::kTabClose ? theme.text : theme.text_muted;
-    painter.Text(kGlyphClose, close, TextStyle::kIcon,
+    painter.Text(kGlyphClose, close, TextStyle::kSmallIcon,
                  Faded(glyph, is_bar() && look.active ? look.presence : look.hover),
                  TextAlign::kCenter);
   }
@@ -1041,7 +1047,7 @@ void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const 
   const RECT list = ListRect();
   painter.PushClip(list);
   if (is_bar()) PaintDividers(painter, theme);
-  PaintCard(painter, theme, ShownRow(ShownStart(selection_.value())));
+  PaintCard(painter, theme, ShownRow(ShownStart(CardAt())));
 
   if (!is_bar() && IsInList(ShownStart(new_tab_.value()))) PaintNewTab(painter, theme);
   for (const Row& row : leaving_) {

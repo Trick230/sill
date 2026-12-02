@@ -16,7 +16,18 @@
 
 namespace sill {
 
-enum class TextStyle { kBody, kTile, kIcon, kMessage, kField, kSmall, kStrong, kGlyph, kTitle };
+enum class TextStyle {
+  kBody,
+  kTile,
+  kIcon,
+  kMessage,
+  kField,
+  kSmall,
+  kStrong,
+  kGlyph,
+  kTitle,
+  kSmallIcon
+};
 enum class TextAlign { kLeft, kCenter };
 
 // One line of text whose letters have a known place.
@@ -61,7 +72,7 @@ class Painter {
             TextAlign align);
 
  private:
-  static constexpr size_t kStyles = 9;
+  static constexpr size_t kStyles = 10;
 
   void CreateTextLook();
   void CreateFormats(UINT dpi);

@@ -52,7 +52,7 @@ void Painter::CreateFormats(UINT dpi) {
       {13, DWRITE_FONT_WEIGHT_NORMAL, true},  {15, DWRITE_FONT_WEIGHT_MEDIUM, false},
       {16, DWRITE_FONT_WEIGHT_MEDIUM, false}, {12, DWRITE_FONT_WEIGHT_MEDIUM, false},
       {14, DWRITE_FONT_WEIGHT_BOLD, false},   {16, DWRITE_FONT_WEIGHT_NORMAL, true},
-      {19, DWRITE_FONT_WEIGHT_BOLD, false}};
+      {19, DWRITE_FONT_WEIGHT_BOLD, false},   {10, DWRITE_FONT_WEIGHT_NORMAL, true}};
   for (size_t i = 0; i < kStyles; ++i) {
     const Style& style = kStyle[i];
     float size = style.size * static_cast<float>(dpi) / 96.0f;

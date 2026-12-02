@@ -213,6 +213,7 @@ class Sidebar {
   void PaintFooter(Painter& painter, const Theme& theme) const;
   void PaintNewTab(Painter& painter, const Theme& theme) const;
   void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
+  float CardAt() const;  // along the tabs
   void PaintCard(Painter& painter, const Theme& theme, const RECT& rect) const;
   void PaintDividers(Painter& painter, const Theme& theme) const;
   // How big what was pressed is drawn: less while held.
