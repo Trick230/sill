@@ -5,6 +5,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/spaces.h"
@@ -52,6 +53,8 @@ class TabModel {
 
   // Where closing the active tab leads: to the last one that was in front, or to its neighbour.
   void SetCloseToLast(bool on) { close_to_last_ = on; }
+  // True once after the last tab of the space in front was closed, and a blank one took its place.
+  bool TakeEmptied() { return std::exchange(emptied_, false); }
 
   void Restore(std::vector<Tab> tabs, size_t active, SpaceId space = kFirstSpace);
   // The tabs of a space that is not in front.
@@ -112,6 +115,7 @@ class TabModel {
   size_t active_ = 0;
   uint64_t turn_ = 0;
   bool close_to_last_ = false;
+  bool emptied_ = false;
   TabId next_id_ = 1;
 };
 

@@ -93,9 +93,12 @@ TEST(CloseLastOpensBlank) {
   model.AddObserver(&recorder);
   model.Restore({}, 0);
   model.SetUrl(model.active_id(), L"a");
+  CHECK(!model.TakeEmptied());
   model.Close(model.active_id());
   CHECK(model.tabs().size() == 1);
   CHECK(model.tabs()[0].IsBlank());
+  CHECK(model.TakeEmptied());
+  CHECK(!model.TakeEmptied());  // once
   CHECK(recorder.current == model.active_id());
   CHECK(model.ReopenClosed());
   CHECK(model.Find(model.active_id())->url == L"a");

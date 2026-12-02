@@ -128,6 +128,7 @@ void TabModel::Close(TabId id) {
   tabs_.erase(tabs_.begin() + static_cast<ptrdiff_t>(index));
   if (tabs_.empty()) {
     active_ = 0;
+    emptied_ = true;
     Add({}, true);
     return;
   }

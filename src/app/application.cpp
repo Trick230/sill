@@ -1243,6 +1243,12 @@ void Application::SaveSession() {
 
 void Application::OnTabsChanged() {
   if (!running_) return;
+  // The last private tab closed ends the private tabs, as closing their window would.
+  if (model_.TakeEmptied() && model_.space() == kPrivateSpace) {
+    ui_thread_.Post([this] {
+      if (running_ && has_private_ && model_.space() == kPrivateSpace) TogglePrivate();
+    });
+  }
   if (!save_pending_) {
     save_pending_ = true;
     SetCoalescableTimer(window_.hwnd(), kSaveTimer, kSaveDelayMs, nullptr, kTimerToleranceMs);

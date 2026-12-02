@@ -79,7 +79,8 @@ Test-That 'and go' ((Get-State Space) -eq 1 -and (Get-State Tabs) -eq 1)
 Send-Command $cmd.Private
 Test-That 'for good' ((Get-State Tabs) -eq 1 -and (Get-State Status) -eq 0)
 Test-That 'the page is gone too' (-not (Get-ChildItem $data -Filter 'session*.txt' | Where-Object { (Get-Content $_.FullName -Raw).Contains('/d') }))
-Send-Command $cmd.Private
+Send-Command $cmd.CloseTab
+Test-That 'closing the last private tab ends them' (Wait-For { (Get-State Space) -eq 1 } 5) "space $(Get-State Space)"
 
 Send-Command ($cmd.SelectSpace + 1)
 Test-That 'clean exit' (Stop-Sill)
