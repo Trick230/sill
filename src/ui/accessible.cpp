@@ -488,6 +488,18 @@ void Accessible::FocusChanged() {
   item->Release();
 }
 
+void Accessible::Announce(const std::wstring& text, bool added) {
+  if (text.empty() || !UiaClientsAreListening()) return;
+  MakeRoot();
+  BSTR said = SysAllocString(text.c_str());
+  BSTR kind = SysAllocString(L"sill");
+  UiaRaiseNotificationEvent(state_->root,
+                            added ? NotificationKind_ItemAdded : NotificationKind_Other,
+                            NotificationProcessing_MostRecent, said, kind);
+  SysFreeString(kind);
+  SysFreeString(said);
+}
+
 void Accessible::Opened() {
   state_->stale = true;
   if (UiaClientsAreListening()) {

@@ -4,12 +4,14 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "core/calendar.h"
 #include "core/pick.h"
+#include "ui/accessible.h"
 #include "ui/hover_fades.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
@@ -61,6 +63,7 @@ class ValuePicker {
     float value = 0;
   };
 
+  std::vector<AccessibleItem> AccessibleItems() const;
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
   LRESULT OnMessage(UINT message, WPARAM wparam, LPARAM lparam);
   void OnKey(UINT key);
@@ -108,6 +111,7 @@ class ValuePicker {
   LONGLONG tick_ = 0;  // of the last step of the fades
   int first_weekday_ = 0;
   Spot hover_;
+  std::unique_ptr<Accessible> accessible_;
   Spot drag_;
   Day shown_;  // a day of the month that is shown
   Day day_;    // chosen, or where the keys are

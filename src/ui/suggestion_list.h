@@ -38,6 +38,9 @@ class SuggestionList {
   // The address under the point, or of the selected row.
   std::optional<std::wstring> At(POINT point) const;
   std::optional<std::wstring> Selected() const;
+  // Of the selected row, as a screen reader says it: its title and address. Empty for none.
+  std::wstring SelectedSaid() const;
+  size_t count() const { return visible() ? RowCount() : 0; }
 
  private:
   static constexpr size_t kNone = static_cast<size_t>(-1);

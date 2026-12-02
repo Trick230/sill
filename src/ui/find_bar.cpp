@@ -45,6 +45,7 @@ LONGLONG Ticks() {
 }  // namespace
 
 FindBar::~FindBar() {
+  accessible_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -63,7 +64,47 @@ bool FindBar::Create(HWND owner, HINSTANCE instance, Callbacks callbacks) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, 0,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke =
+                             [this](const AccessibleItem& item) {
+                               if (visible_) Click(static_cast<Part>(item.which));
+                             },
+                         .focus = [this]() -> std::optional<AccessibleItem> {
+                           if (!visible_ || !HasFocus()) return std::nullopt;
+                           return AccessibleItem{.which = 0};
+                         }});
   return true;
+}
+
+// The field, read with what was found, and the buttons.
+std::vector<AccessibleItem> FindBar::AccessibleItems() const {
+  std::vector<AccessibleItem> out;
+  if (!visible_) return out;
+  RECT field{};
+  GetClientRect(hwnd_, &field);
+  field.right = ButtonRect(Part::kPrevious).left;
+  std::wstring found = text_.empty() ? std::wstring()
+                       : count_ == 0 ? L"No matches"
+                                     : std::to_wstring(index_) + L" of " + std::to_wstring(count_);
+  out.push_back({.kind = 0,
+                 .which = static_cast<int>(Part::kNone),
+                 .role = AccessibleRole::kText,
+                 .name = L"Find on page",
+                 .help = text_.empty() ? found : text_ + L", " + found,
+                 .rect = field});
+  constexpr std::pair<Part, const wchar_t*> kButtons[] = {
+      {Part::kPrevious, L"Previous match"}, {Part::kNext, L"Next match"}, {Part::kClose, L"Close"}};
+  for (const auto& [part, name] : kButtons) {
+    out.push_back({.kind = 0,
+                   .which = static_cast<int>(part),
+                   .role = AccessibleRole::kButton,
+                   .name = name,
+                   .rect = ButtonRect(part),
+                   .enabled = part == Part::kClose || count_ > 0});
+  }
+  return out;
 }
 
 void FindBar::Show(POINT corner, UINT dpi, const Theme& theme, bool motion) {
@@ -139,6 +180,12 @@ void FindBar::SetFound(int index, int count) {
   if (index_ == index && count_ == count) return;
   index_ = index;
   count_ = count;
+  if (accessible_) accessible_->Changed();
+  if (accessible_ && visible_ && !text_.empty()) {
+    accessible_->Announce(count == 0 ? std::wstring(L"No matches")
+                                     : std::to_wstring(index) + L" of " + std::to_wstring(count),
+                          false);
+  }
   if (visible_) InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -155,6 +202,7 @@ void FindBar::SetText(std::wstring text) {
   InvalidateRect(hwnd_, nullptr, FALSE);
   if (text == text_) return;
   text_ = std::move(text);
+  if (accessible_) accessible_->Changed();
   if (text_.empty()) SetFound(0, 0);
   callbacks_.on_text(text_);
 }
@@ -341,6 +389,9 @@ void FindBar::Paint() {
 }
 
 LRESULT FindBar::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (LRESULT result = 0; accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
   switch (message) {
     case WM_PAINT:
@@ -401,6 +452,7 @@ LRESULT CALLBACK FindBar::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
   }
   auto* self = reinterpret_cast<FindBar*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    self->accessible_.reset();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     self->visible_ = false;
     self->hwnd_ = nullptr;

@@ -57,6 +57,9 @@ class Accessible {
   // The keyboard is on another part, or a menu opened. Cheap when no tool listens.
   void FocusChanged();
   void Opened();  // of a menu
+  // Said by a screen reader without moving to it: something that came, or a result. `added` for the
+  // former.
+  void Announce(const std::wstring& text, bool added);
 
   struct State;
 

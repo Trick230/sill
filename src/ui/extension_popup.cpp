@@ -158,6 +158,17 @@ void ExtensionPopup::OnMade(ICoreWebView2Controller* controller, const std::wstr
                     })
           .get(),
       &token);
+  // The name of the window, which screen readers say: the title of the page of the extension.
+  view_->add_DocumentTitleChanged(
+      SILL_CALLBACK(DocumentTitleChangedEventHandler,
+                    [this](ICoreWebView2* sender, IUnknown*) {
+                      CoString title;
+                      if (SUCCEEDED(sender->get_DocumentTitle(title.Out())) && hwnd_) {
+                        SetWindowTextW(hwnd_, title.c_str());
+                      }
+                    })
+          .get(),
+      &token);
   view_->add_WindowCloseRequested(
       SILL_CALLBACK(WindowCloseRequestedEventHandler,
                     [this](ICoreWebView2*, IUnknown*) { PostMessageW(hwnd_, kClose, 0, 0); })

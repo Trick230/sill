@@ -92,6 +92,12 @@ std::optional<std::wstring> SuggestionList::Selected() const {
   return items_[selected_].url;
 }
 
+std::wstring SuggestionList::SelectedSaid() const {
+  if (!visible() || selected_ >= RowCount()) return {};
+  const Suggestion& one = items_[selected_];
+  return one.title.empty() || one.title == one.url ? one.url : one.title + L", " + one.url;
+}
+
 void SuggestionList::Paint(Painter& painter, const Theme& theme) const {
   if (!visible()) return;
   const RECT box = Box();

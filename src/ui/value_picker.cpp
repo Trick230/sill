@@ -73,6 +73,7 @@ Day Today() {
 }  // namespace
 
 ValuePicker::~ValuePicker() {
+  accessible_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
 }
 
@@ -90,7 +91,46 @@ bool ValuePicker::Create(HWND owner, HINSTANCE instance) {
     return false;
   }
   DwmSetWindowAttribute(hwnd_, kCornerPreference, &kRoundCorners, sizeof(kRoundCorners));
+  accessible_ = std::make_unique<Accessible>(
+      hwnd_, 0,
+      Accessible::Source{.items = [this] { return AccessibleItems(); },
+                         .invoke =
+                             [this](const AccessibleItem& item) {
+                               if (visible_)
+                                 Click({.part = static_cast<Part>(item.which), .index = 0});
+                             },
+                         .focus = nullptr});
   return true;
+}
+
+// What it is for, with the value chosen, and the buttons under it. The keys stay with the page,
+// which passes them on, so the value is also said as it changes.
+std::vector<AccessibleItem> ValuePicker::AccessibleItems() const {
+  std::vector<AccessibleItem> out;
+  if (!visible_) return out;
+  RECT all{};
+  GetClientRect(hwnd_, &all);
+  out.push_back({.kind = 0,
+                 .which = static_cast<int>(Part::kNone),
+                 .role = AccessibleRole::kText,
+                 .name = request_.kind == Kind::kColor ? L"Colour"
+                         : HasDays()                   ? L"Calendar"
+                                                       : L"Time",
+                 .help = Value(),
+                 .rect = all});
+  if (request_.kind != Kind::kColor) {
+    out.push_back({.kind = 0,
+                   .which = static_cast<int>(Part::kClear),
+                   .role = AccessibleRole::kButton,
+                   .name = L"Clear",
+                   .rect = FooterRect(Part::kClear)});
+    out.push_back({.kind = 0,
+                   .which = static_cast<int>(Part::kNow),
+                   .role = AccessibleRole::kButton,
+                   .name = HasDays() ? L"Today" : L"Now",
+                   .rect = FooterRect(Part::kNow)});
+  }
+  return out;
 }
 
 void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi, const Theme& theme,
@@ -129,6 +169,11 @@ void ValuePicker::Show(const PickRequest& request, const RECT& anchor, UINT dpi,
   SetWindowPos(hwnd_, HWND_TOP, left, top, size.cx, size.cy, SWP_NOACTIVATE | SWP_SHOWWINDOW);
   WatchMouse(hwnd_, true);
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (accessible_) {
+    accessible_->Changed();
+    accessible_->Opened();
+    accessible_->Announce(Value(), false);
+  }
 }
 
 void ValuePicker::OnPageKey(const std::wstring& key) {
@@ -248,6 +293,10 @@ std::wstring ValuePicker::Value() const {
 void ValuePicker::Change() {
   touched_ = true;
   InvalidateRect(hwnd_, nullptr, FALSE);
+  if (accessible_) {
+    accessible_->Changed();
+    accessible_->Announce(Value(), false);
+  }
   if (put_) put_(Value(), false);
 }
 
@@ -734,6 +783,9 @@ void ValuePicker::Paint() {
 }
 
 LRESULT ValuePicker::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
+  if (LRESULT result = 0; accessible_ && accessible_->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
   switch (message) {
     case WM_PAINT:
@@ -833,6 +885,7 @@ LRESULT CALLBACK ValuePicker::WndProc(HWND hwnd, UINT message, WPARAM wparam, LP
   }
   auto* self = reinterpret_cast<ValuePicker*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
   if (self && message == WM_NCDESTROY) {  // with the window that owns it
+    self->accessible_.reset();
     SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
     self->visible_ = false;
     self->hwnd_ = nullptr;

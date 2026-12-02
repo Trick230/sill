@@ -32,6 +32,7 @@ constexpr int kClose = 26;
 
 constexpr UINT_PTR kLeaveTimer = 1;
 constexpr UINT_PTR kFadeTimer = 2;
+constexpr UINT kChosen = WM_APP + 1;  // by a screen reader, as a click would
 constexpr UINT_PTR kHoverTimer = 3;
 constexpr UINT kLeaveMs = 8'000;
 constexpr UINT kAgainMs = 2'000;
@@ -80,8 +81,49 @@ uint32_t Notices::Show(Notice notice, UINT dpi, const Theme& theme) {
   if (!notice.stays) SetTimer(hwnd, kLeaveTimer, kLeaveMs, nullptr);
   cards_.push_back(
       {.number = number, .hwnd = hwnd, .notice = std::move(notice), .alpha = alpha, .fades = {}});
+  MakeAccessible(cards_.back());
   Arrange();
   return number;
+}
+
+// Read as a title with what it says, and a button to close it; said as soon as it comes. A screen
+// reader's invoke is posted, as ending the card ends this too.
+void Notices::MakeAccessible(Card& card) {
+  const HWND hwnd = card.hwnd;
+  card.accessible = std::make_unique<Accessible>(
+      hwnd, 0,
+      Accessible::Source{.items =
+                             [this, hwnd] {
+                               std::vector<AccessibleItem> out;
+                               const Card* one = Find(hwnd);
+                               if (!one) return out;
+                               RECT all{};
+                               GetClientRect(hwnd, &all);
+                               std::wstring help = one->notice.body;
+                               if (!one->notice.site.empty()) {
+                                 help += (help.empty() ? L"" : L", ") + one->notice.site;
+                               }
+                               out.push_back({.kind = 0,
+                                              .which = 0,
+                                              .role = AccessibleRole::kButton,
+                                              .name = one->notice.title,
+                                              .help = std::move(help),
+                                              .rect = all});
+                               out.push_back({.kind = 0,
+                                              .which = 1,
+                                              .role = AccessibleRole::kButton,
+                                              .name = L"Close",
+                                              .help = one->notice.title,
+                                              .rect = CloseRect()});
+                               return out;
+                             },
+                         .invoke =
+                             [hwnd](const AccessibleItem& item) {
+                               PostMessageW(hwnd, item.which == 0 ? kChosen : WM_CLOSE, 0, 0);
+                             },
+                         .focus = nullptr});
+  card.accessible->Announce(
+      card.notice.title + (card.notice.body.empty() ? L"" : L". " + card.notice.body), true);
 }
 
 void Notices::Remove(uint32_t number) {
@@ -181,6 +223,10 @@ void Notices::Paint(HWND hwnd, const Card& card) {
 LRESULT Notices::OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   Card* card = Find(hwnd);
   if (!card) return DefWindowProcW(hwnd, message, wparam, lparam);
+  if (LRESULT result = 0;
+      card->accessible && card->accessible->OnMessage(message, wparam, lparam, &result)) {
+    return result;
+  }
   const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
   const RECT close = CloseRect();
   switch (message) {
@@ -231,6 +277,9 @@ LRESULT Notices::OnMessage(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
       return 0;
     case WM_CLOSE:
       End(hwnd, false);
+      return 0;
+    case kChosen:
+      End(hwnd, true);
       return 0;
     default:
       return DefWindowProcW(hwnd, message, wparam, lparam);

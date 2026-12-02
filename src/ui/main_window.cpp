@@ -166,10 +166,17 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
     suggestions_.Set(callbacks_.on_suggest(text));
     LayoutSuggestions();
     InvalidateSuggestions();
+    // Told, not moved to: the keyboard stays in the field.
+    if (accessible_ && suggestions_.count() > 0) {
+      const size_t n = suggestions_.count();
+      accessible_->Announce(std::to_wstring(n) + (n == 1 ? L" suggestion" : L" suggestions"),
+                            false);
+    }
   };
   field.on_key = [this](UINT key) {
     if (!suggestions_.Move(key == VK_DOWN ? 1 : -1)) return false;
     InvalidateSuggestions();
+    if (accessible_) accessible_->Announce(suggestions_.SelectedSaid(), false);
     return true;
   };
   field.on_submit = [this](std::wstring text) {

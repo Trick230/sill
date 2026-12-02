@@ -775,6 +775,13 @@ std::vector<AccessibleItem> Sidebar::AccessibleItems() const {
     if (tab.muted || tab.sounding) {
       help += std::wstring(help.empty() ? L"" : L", ") + (tab.muted ? L"Muted" : L"Playing sound");
     }
+    // Groups are colours, so a tab says which one it is in, as they stand together.
+    constexpr const wchar_t* kGroupNames[TabModel::kGroups] = {L"",      L"blue", L"green",
+                                                               L"amber", L"red",  L"purple"};
+    if (tab.group > 0 && tab.group < TabModel::kGroups) {
+      help += std::wstring(help.empty() ? L"" : L", ") + L"In the " + kGroupNames[tab.group] +
+              L" group";
+    }
     const std::wstring name = !tab.title.empty() ? tab.title
                               : tab.IsBlank()    ? L"New tab"
                                                  : DisplayHost(tab.url);

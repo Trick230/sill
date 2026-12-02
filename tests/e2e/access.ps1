@@ -104,4 +104,13 @@ $names = @($inside | ForEach-Object { $_.Current.Name })
 Test-That 'a card is read, with what leads further' (($names -contains 'History') -and ($names -contains 'All history') -and ($names -contains 'first')) ($names -join ', ')
 Invoke-Part ($inside | Where-Object { $_.Current.Name -eq 'All history' } | Select-Object -First 1)
 Test-That 'and followed' (Wait-For { (Get-State Popover) -eq 0 -and (Find-Part 'History' $type::Text) } 3)
+Send-Command ($cmd.SelectTab + 0)
+[void](Wait-For { (Get-State Status) -eq 2 } 5)
+Send-Command $cmd.Find
+[void](Wait-For { $null -ne (Get-Owned 'SillFindBar') } 3); Start-Sleep -Milliseconds 300
+$inside = Get-Inside (Get-Owned 'SillFindBar')
+$names = @($inside | ForEach-Object { "$($_.Current.ControlType.ProgrammaticName):$($_.Current.Name)" })
+Test-That 'the find bar is read: its field and buttons' (($names -contains 'ControlType.Text:Find on page') -and ($names -contains 'ControlType.Button:Next match') -and ($names -contains 'ControlType.Button:Close')) ($names -join ', ')
+Invoke-Part ($inside | Where-Object { $_.Current.Name -eq 'Close' } | Select-Object -First 1)
+Test-That 'and closed from there' (Wait-For { @(Get-Inside (Get-Owned 'SillFindBar')).Count -eq 0 } 3)
 Stop-WebServer $web

@@ -5,8 +5,11 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <string>
+#include <vector>
 
+#include "ui/accessible.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -39,6 +42,7 @@ class FindBar {
 
  private:
   enum class Part { kNone, kPrevious, kNext, kClose };
+  std::vector<AccessibleItem> AccessibleItems() const;
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
   LRESULT OnMessage(UINT message, WPARAM wparam, LPARAM lparam);
@@ -67,6 +71,7 @@ class FindBar {
   bool selected_ = false;  // all of it: what is typed takes its place
   int index_ = 0;
   int count_ = 0;
+  std::unique_ptr<Accessible> accessible_;
   Part hover_ = Part::kNone;
   Part pressed_ = Part::kNone;
   POINT corner_{};

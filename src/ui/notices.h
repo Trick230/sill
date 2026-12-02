@@ -4,9 +4,11 @@
 #include <windows.h>
 
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "ui/accessible.h"
 #include "ui/hover_fades.h"
 #include "ui/icon_cache.h"
 #include "ui/painter.h"
@@ -49,6 +51,7 @@ class Notices {
     int alpha = 255;
     HoverFades fades;
     LONGLONG tick = 0;  // of the last step of the fades
+    std::unique_ptr<Accessible> accessible;
   };
 
   static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
@@ -56,6 +59,7 @@ class Notices {
   Card* Find(HWND hwnd);
   void End(HWND hwnd, bool clicked);
   void Arrange();
+  void MakeAccessible(Card& card);
   void AimClose(HWND hwnd, Card& card);
   void Paint(HWND hwnd, const Card& card);
   RECT CloseRect() const;
