@@ -39,7 +39,6 @@ struct Theme {
   Color raised;       // the tab in front, as a card over the rest
   Color raised_edge;  // around it
   Color shadow;       // under it, where it can be seen
-  Color star;         // of a page that is kept
   Color divider;      // between the column and the page
   Color text;
   Color text_muted;

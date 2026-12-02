@@ -145,7 +145,7 @@ class Sidebar {
   bool only_rings() const { return only_rings_; }  // of the loading, and nothing else moves
 
   bool SetHover(SidebarHit hit);  // true when a repaint is needed
-  // A bookmark or the star gives way under the pointer, and springs back when let go.
+  // A bookmark or the star gives way under the pointer, and settles back when let go.
   void Press(SidebarHit hit, bool motion);
   bool Release();                // true when something springs back
   bool Scroll(int wheel_delta);  // true when a repaint is needed
@@ -215,7 +215,6 @@ class Sidebar {
   void PaintRow(Painter& painter, const Theme& theme, const Tab& tab, const RowLook& look) const;
   void PaintCard(Painter& painter, const Theme& theme, const RECT& rect) const;
   void PaintDividers(Painter& painter, const Theme& theme) const;
-  void PaintBurst(Painter& painter, const Theme& theme) const;
   // How big what was pressed is drawn: less while held, a little more as it springs back.
   float PressScale(SidebarHit::Kind kind, size_t tile, float depth) const;
   void PaintIcon(Painter& painter, const Theme& theme, const std::wstring& url, const RECT& rect,
@@ -263,9 +262,8 @@ class Sidebar {
   }
   SidebarHit pressed_;
   bool held_ = false;
-  Spring press_;      // how far in, in hundredths
-  float burst_ = -1;  // seconds since the star was lit; negative when it was not
-  float turn_ = 0;    // of the loading rings
+  Spring press_;    // how far in, in hundredths
+  float turn_ = 0;  // of the loading rings
   bool only_rings_ = false;
 };
 

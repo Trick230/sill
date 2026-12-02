@@ -49,13 +49,12 @@ constexpr int kBarAddress = 620;  // at most
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
-// Of what is pressed: in quickly, then back past where it was.
+// Of what is pressed: in quickly, then back firmly, hardly past where it was.
 constexpr SpringSpec kPressIn{0.14f, 1.0f};
-constexpr SpringSpec kPressOut{0.36f, 0.42f};
-constexpr float kPressKick = -650;
-constexpr float kStarDepth = 0.24f;
-constexpr float kTileDepth = 0.07f;
-constexpr float kBurstSeconds = 0.5f;
+constexpr SpringSpec kPressOut{0.28f, 0.8f};
+constexpr float kPressKick = -220;
+constexpr float kStarDepth = 0.16f;
+constexpr float kTileDepth = 0.04f;
 constexpr float kMaxLoadingSeconds =
     30;  // a page that never finishes must not keep a timer running
 
@@ -250,8 +249,7 @@ bool Sidebar::Step(float seconds) {
     }
   }
   press_.Step(seconds, held_ ? kPressIn : kPressOut);
-  if (burst_ >= 0) burst_ = burst_ + seconds < kBurstSeconds ? burst_ + seconds : -1.0f;
-  moving |= press_.moving() || burst_ >= 0;
+  moving |= press_.moving();
   for (Row& row : leaving_) row.presence.Step(seconds);
   std::erase_if(leaving_, [](const Row& row) { return !row.presence.moving(); });
   turn_ = std::fmod(turn_ + seconds * kTurnsPerSecond * 6.2831853f, 6.2831853f);
@@ -281,11 +279,10 @@ bool Sidebar::Release() {
   if (!held_) return false;
   held_ = false;
   press_.GoTo(0);
-  // The star bursts when it lights, and springs further.
+  // The star settles a little further when it lights.
   const Tab* tab = model_.Find(model_.active_id());
   const bool lit = pressed_.kind == Kind::kStar && tab && Marks().Contains(tab->url);
-  press_.Push(lit ? 1.6f * kPressKick : kPressKick);
-  if (lit) burst_ = 0;
+  press_.Push(lit ? 1.3f * kPressKick : kPressKick);
   return true;
 }
 
@@ -330,32 +327,6 @@ void Sidebar::PaintDividers(Painter& painter, const Theme& theme) const {
     painter.FillRoundF(x - line / 2, static_cast<float>(row.top) + inset, x + line / 2,
                        static_cast<float>(row.bottom) - inset, line / 2,
                        Faded(theme.divider, strength));
-  }
-}
-
-// Rays from the star as it lights.
-void Sidebar::PaintBurst(Painter& painter, const Theme& theme) const {
-  if (burst_ < 0 || !HasStar()) return;
-  const RECT star = StarRect();
-  const float x = static_cast<float>(star.left + star.right) / 2;
-  const float y = static_cast<float>(star.top + star.bottom) / 2;
-  const float time = burst_ / kBurstSeconds;
-  const float out = 1 - (1 - time) * (1 - time) * (1 - time);
-  const float pixel = static_cast<float>(dpi_) / 96;
-  const float icon = static_cast<float>(Scale(metrics::kIcon, dpi_));
-  const Color color = Faded(theme.star, (1 - time) * (1 - time));
-  const float ring = icon * (0.45f + 0.5f * out);
-  painter.StrokeRound({static_cast<LONG>(x - ring), static_cast<LONG>(y - ring),
-                       static_cast<LONG>(x + ring), static_cast<LONG>(y + ring)},
-                      ring, Faded(color, 0.6f), std::max(1.0f, 1.5f * (1 - time) * pixel));
-  constexpr int kRays = 6;
-  const float dot = std::max(0.6f, 1.6f * (1 - time)) * pixel;
-  for (int i = 0; i < kRays; ++i) {
-    const float angle = 6.2831853f * static_cast<float>(i) / kRays - 1.5707963f;
-    const float reach = icon * (0.55f + 0.6f * out);
-    const float dx = x + reach * std::cos(angle);
-    const float dy = y + reach * std::sin(angle);
-    painter.FillRoundF(dx - dot, dy - dot, dx + dot, dy + dot, dot, color);
   }
 }
 
@@ -880,9 +851,7 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   if (!HasStar()) return;
   // Always there for a page that is kept, and under the pointer for the others.
   const bool kept = Marks().Contains(tab.url);
-  const Color color = kept                         ? theme.star
-                      : hover_.kind == Kind::kStar ? theme.text
-                                                   : theme.text_muted;
+  const Color color = kept || hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
   if (kept || hover > 0) {
     const RECT star = StarRect();
     painter.PushScale(static_cast<float>(star.left + star.right) / 2,
@@ -892,7 +861,6 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
                  Faded(color, kept ? 1.0f : hover), TextAlign::kCenter);
     painter.PopScale();
   }
-  PaintBurst(painter, theme);
 }
 
 void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
