@@ -1318,6 +1318,7 @@ void MainWindow::OnMouseMove(POINT point) {
     const int y = std::abs(static_cast<int>(point.y - tile_press_.start.y));
     if (std::max(x, y) >= Scale(kDragThreshold, dpi_)) tile_press_.dragging = true;
     if (tile_press_.dragging) {
+      sidebar_.Release();
       tile_press_.to = sidebar_.NearestTile(point);
       sidebar_.SetTileDrag(tile_press_.from, tile_press_.to);
       InvalidateSidebar();
@@ -1402,7 +1403,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
       break;
     case Kind::kTile:
       tile_press_ = {.on = true, .from = hit.tile, .to = hit.tile, .start = point};
+      sidebar_.Press(hit, HasMotion());
       SetCapture(hwnd_);
+      Animate();
       break;
     case Kind::kTabSound:
       if (const Tab* tab = model_.Find(hit.tab)) host_.SetMuted(tab->id, !tab->muted);
@@ -1447,6 +1450,9 @@ void MainWindow::OnClick(POINT point, bool middle) {
     }
     case Kind::kStar:
       callbacks_.on_command(Command::kToggleBookmark);
+      sidebar_.Press(hit, HasMotion());
+      SetCapture(hwnd_);  // to know when it is let go
+      Animate();
       break;
     case Kind::kAddress:
       ShowField();
@@ -1789,8 +1795,10 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         if (message == WM_LBUTTONUP) ReleaseCapture();
       }
       if (std::exchange(sizing_tools_, false) && message == WM_LBUTTONUP) ReleaseCapture();
+      if (sidebar_.Release()) Animate();
       EndTilePress(message == WM_LBUTTONUP);
       EndDrag();
+      if (message == WM_LBUTTONUP && GetCapture() == hwnd_) ReleaseCapture();  // the star's
       return 0;
     case WM_MBUTTONDOWN:
       OnClick(PointFrom(lparam), true);

@@ -32,6 +32,10 @@ Theme Theme::From(ThemeChoice choice, bool glass) {
     t.surface = Color(255, 255, 255, 11);
     t.hover = Color(255, 255, 255, 11);
     t.selected = Color(255, 255, 255, 21);
+    t.raised = Color(255, 255, 255, 28);
+    t.raised_edge = Color(255, 255, 255, 16);
+    t.shadow = Color(0, 0, 0, 0);
+    t.star = RGB(240, 178, 70);
     t.divider = Color(255, 255, 255, 24);
     t.text = RGB(237, 237, 237);
     t.text_muted = Color(255, 255, 255, 140);
@@ -45,6 +49,10 @@ Theme Theme::From(ThemeChoice choice, bool glass) {
     t.surface = Color(0, 0, 0, 9);
     t.hover = Color(0, 0, 0, 9);
     t.selected = Color(0, 0, 0, 17);
+    t.raised = RGB(255, 255, 255);
+    t.raised_edge = Color(0, 0, 0, 22);
+    t.shadow = Color(0, 0, 0, 16);
+    t.star = RGB(222, 145, 20);
     t.divider = Color(0, 0, 0, 23);
     t.text = RGB(23, 23, 23);
     t.text_muted = Color(0, 0, 0, 140);

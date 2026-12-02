@@ -25,6 +25,11 @@ void Spring::GoTo(float target) {
   moving_ = moving_ || value_ != target_;
 }
 
+void Spring::Push(float velocity) {
+  velocity_ += velocity;
+  moving_ = true;
+}
+
 void Spring::Step(float seconds, SpringSpec spec) {
   if (!moving_) return;
   const float frequency = kTwoPi / spec.response;

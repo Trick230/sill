@@ -22,6 +22,7 @@ class Spring {
 
   void Snap(float value);
   void GoTo(float target);
+  void Push(float velocity);  // a blow, which carries it past where it goes
   void Step(float seconds, SpringSpec spec);
 
  private:

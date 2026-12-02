@@ -33,6 +33,23 @@ TEST(SpringArrivesAndRests) {
   }
 }
 
+TEST(SpringPushedGoesPastAndComesBack) {
+  Spring spring;
+  spring.Snap(0);
+  spring.Push(-600);
+  CHECK(spring.moving());
+  float lowest = 0;
+  float time = 0;
+  while (spring.moving() && time < 10) {
+    spring.Step(kFrame, {0.36f, 0.45f});
+    time += kFrame;
+    if (spring.value() < lowest) lowest = spring.value();
+  }
+  CHECK(lowest < -10);
+  CHECK(time < 2);
+  CHECK(spring.value() == 0);
+}
+
 TEST(SpringWithoutDistanceDoesNotMove) {
   Spring spring;
   spring.Snap(5);

@@ -156,5 +156,13 @@ Set-Session $titles; Start-Sill; Start-Sleep -Seconds 2
 Save-Shot 'top-many'
 $boxes = @(Get-Parts | Where-Object { $_.Current.ControlType -eq $type::TabItem } | ForEach-Object { $_.Current.BoundingRectangle.Width } | Where-Object { $_ -gt 0 })
 Test-That 'many tabs get narrower, and scroll' ($boxes.Count -ge 20 -and ($boxes | Measure-Object -Maximum).Maximum -lt 60) "$($boxes.Count) in sight, $(($boxes | Measure-Object -Maximum).Maximum) wide"
+# The tab in front stands out in both themes: for the eye, in the shots.
+foreach ($theme in 'light', 'dark') {
+  [void](Stop-Sill); [void](Wait-For { (Get-Engine).Count -eq 0 })
+  [IO.File]::WriteAllText("$data\settings.txt", "sill-settings 1`ntabs_top=1`ntheme=$theme`n", $utf8)
+  Set-Session @("0`t0`t$site/a`tfirst page", "1`t0`t$site/b`tsecond page", "0`t0`t$site/c`tthird page", "0`t0`t$site/c?x`tfourth page")
+  Start-Sill; Start-Sleep -Seconds 2
+  Save-Shot "top-$theme"
+}
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web

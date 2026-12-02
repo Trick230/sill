@@ -1,6 +1,7 @@
 #include "ui/painter.h"
 
 #include <cmath>
+#include <iterator>
 
 namespace sill {
 namespace {
@@ -116,6 +117,21 @@ void Painter::PushClip(const RECT& rect) {
 }
 
 void Painter::PopClip() { target_->PopAxisAlignedClip(); }
+
+void Painter::PushScale(float x, float y, float scale) {
+  D2D1_MATRIX_3X2_F now{};
+  target_->GetTransform(&now);
+  if (scaled_ < static_cast<int>(std::size(scales_))) scales_[scaled_] = now;
+  ++scaled_;
+  target_->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale, D2D1::Point2F(x, y)) *
+                        *D2D1::Matrix3x2F::ReinterpretBaseType(&now));
+}
+
+void Painter::PopScale() {
+  if (scaled_ == 0) return;
+  --scaled_;
+  if (scaled_ < static_cast<int>(std::size(scales_))) target_->SetTransform(scales_[scaled_]);
+}
 
 void Painter::Fill(const RECT& rect, Color color) {
   if (ID2D1SolidColorBrush* brush = Brush(color)) target_->FillRectangle(ToRect(rect), brush);

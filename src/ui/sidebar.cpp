@@ -49,6 +49,13 @@ constexpr int kBarAddress = 620;  // at most
 constexpr COLORREF kCloseHover = RGB(196, 43, 28);
 constexpr COLORREF kWhite = RGB(255, 255, 255);
 constexpr float kTurnsPerSecond = 1.25f;
+// Of what is pressed: in quickly, then back past where it was.
+constexpr SpringSpec kPressIn{0.14f, 1.0f};
+constexpr SpringSpec kPressOut{0.36f, 0.42f};
+constexpr float kPressKick = -650;
+constexpr float kStarDepth = 0.24f;
+constexpr float kTileDepth = 0.07f;
+constexpr float kBurstSeconds = 0.5f;
 constexpr float kMaxLoadingSeconds =
     30;  // a page that never finishes must not keep a timer running
 
@@ -242,6 +249,9 @@ bool Sidebar::Step(float seconds) {
       rings = true;
     }
   }
+  press_.Step(seconds, held_ ? kPressIn : kPressOut);
+  if (burst_ >= 0) burst_ = burst_ + seconds < kBurstSeconds ? burst_ + seconds : -1.0f;
+  moving |= press_.moving() || burst_ >= 0;
   for (Row& row : leaving_) row.presence.Step(seconds);
   std::erase_if(leaving_, [](const Row& row) { return !row.presence.moving(); });
   turn_ = std::fmod(turn_ + seconds * kTurnsPerSecond * 6.2831853f, 6.2831853f);
@@ -259,6 +269,96 @@ bool Sidebar::Step(float seconds) {
   only_rings_ = rings && !moving;
   return moving || rings;
 }
+void Sidebar::Press(SidebarHit hit, bool motion) {
+  if (!motion || (hit.kind != Kind::kStar && hit.kind != Kind::kTile)) return;
+  if (!(pressed_ == hit)) press_.Snap(0);
+  pressed_ = hit;
+  held_ = true;
+  press_.GoTo(100);
+}
+
+bool Sidebar::Release() {
+  if (!held_) return false;
+  held_ = false;
+  press_.GoTo(0);
+  // The star bursts when it lights, and springs further.
+  const Tab* tab = model_.Find(model_.active_id());
+  const bool lit = pressed_.kind == Kind::kStar && tab && Marks().Contains(tab->url);
+  press_.Push(lit ? 1.6f * kPressKick : kPressKick);
+  if (lit) burst_ = 0;
+  return true;
+}
+
+float Sidebar::PressScale(Kind kind, size_t tile, float depth) const {
+  if (pressed_.kind != kind || (kind == Kind::kTile && pressed_.tile != tile)) return 1;
+  return 1 - depth * press_.value() / 100;
+}
+
+void Sidebar::PaintCard(Painter& painter, const Theme& theme, const RECT& rect) const {
+  if (theme.shadow.a > 0) {
+    RECT below = rect;
+    OffsetRect(&below, 0, Scale(1, dpi_));
+    painter.FillRound(below, Radius(), theme.shadow);
+  }
+  painter.FillRound(rect, Radius(), theme.raised);
+  painter.StrokeRound(rect, Radius(), theme.raised_edge);
+}
+
+// Thin lines between the tabs of a bar, which give way to the one in front and to the pointer.
+void Sidebar::PaintDividers(Painter& painter, const Theme& theme) const {
+  const RECT card = ShownRow(ShownStart(selection_.value()));
+  const float gap = static_cast<float>(Scale(kTileGap, dpi_));
+  const float inset = static_cast<float>(Scale(10, dpi_));
+  const float line = std::max(1.0f, static_cast<float>(dpi_) / 96);
+  const auto& tabs = model_.tabs();
+  for (size_t i = 0; i + 1 < tabs.size(); ++i) {
+    const auto here = rows_.find(tabs[i].id);
+    const auto next = rows_.find(tabs[i + 1].id);
+    if (here == rows_.end() || next == rows_.end() || tabs[i].id == drag_ ||
+        tabs[i + 1].id == drag_) {
+      continue;
+    }
+    const RECT row = ShownRow(ShownStart(here->second.y.value()));
+    const float x = static_cast<float>(row.right) + gap / 2;
+    // Out of the way of the card, by how far it is.
+    const float away =
+        std::max(static_cast<float>(card.left) - x, x - static_cast<float>(card.right));
+    float strength = std::clamp(away / gap, 0.0f, 1.0f);
+    strength *= 1 - std::max(here->second.hover.value(), next->second.hover.value());
+    strength *= here->second.presence.value() * next->second.presence.value();
+    if (strength <= 0) continue;
+    painter.FillRoundF(x - line / 2, static_cast<float>(row.top) + inset, x + line / 2,
+                       static_cast<float>(row.bottom) - inset, line / 2,
+                       Faded(theme.divider, strength));
+  }
+}
+
+// Rays from the star as it lights.
+void Sidebar::PaintBurst(Painter& painter, const Theme& theme) const {
+  if (burst_ < 0 || !HasStar()) return;
+  const RECT star = StarRect();
+  const float x = static_cast<float>(star.left + star.right) / 2;
+  const float y = static_cast<float>(star.top + star.bottom) / 2;
+  const float time = burst_ / kBurstSeconds;
+  const float out = 1 - (1 - time) * (1 - time) * (1 - time);
+  const float pixel = static_cast<float>(dpi_) / 96;
+  const float icon = static_cast<float>(Scale(metrics::kIcon, dpi_));
+  const Color color = Faded(theme.star, (1 - time) * (1 - time));
+  const float ring = icon * (0.45f + 0.5f * out);
+  painter.StrokeRound({static_cast<LONG>(x - ring), static_cast<LONG>(y - ring),
+                       static_cast<LONG>(x + ring), static_cast<LONG>(y + ring)},
+                      ring, Faded(color, 0.6f), std::max(1.0f, 1.5f * (1 - time) * pixel));
+  constexpr int kRays = 6;
+  const float dot = std::max(0.6f, 1.6f * (1 - time)) * pixel;
+  for (int i = 0; i < kRays; ++i) {
+    const float angle = 6.2831853f * static_cast<float>(i) / kRays - 1.5707963f;
+    const float reach = icon * (0.55f + 0.6f * out);
+    const float dx = x + reach * std::cos(angle);
+    const float dy = y + reach * std::sin(angle);
+    painter.FillRoundF(dx - dot, dy - dot, dx + dot, dy + dot, dot, color);
+  }
+}
+
 bool Sidebar::ActiveIsBlank() const {
   const Tab* tab = model_.Find(model_.active_id());
   return !tab || tab->IsBlank();
@@ -780,11 +880,19 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
   if (!HasStar()) return;
   // Always there for a page that is kept, and under the pointer for the others.
   const bool kept = Marks().Contains(tab.url);
-  const Color color = hover_.kind == Kind::kStar ? theme.text : theme.text_muted;
+  const Color color = kept                         ? theme.star
+                      : hover_.kind == Kind::kStar ? theme.text
+                                                   : theme.text_muted;
   if (kept || hover > 0) {
-    painter.Text(kept ? kGlyphStarFull : kGlyphStar, StarRect(), TextStyle::kIcon,
+    const RECT star = StarRect();
+    painter.PushScale(static_cast<float>(star.left + star.right) / 2,
+                      static_cast<float>(star.top + star.bottom) / 2,
+                      PressScale(Kind::kStar, 0, kStarDepth));
+    painter.Text(kept ? kGlyphStarFull : kGlyphStar, star, TextStyle::kIcon,
                  Faded(color, kept ? 1.0f : hover), TextAlign::kCenter);
+    painter.PopScale();
   }
+  PaintBurst(painter, theme);
 }
 
 void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
@@ -807,14 +915,21 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
                   rect.right - Scale(metrics::kRowLead - 4, dpi_), rect.bottom},
                  TextStyle::kBody, hover > 0 ? theme.text : theme.text_muted, TextAlign::kLeft);
   };
+  const auto scaled = [&](const RECT& rect, size_t tile) {
+    painter.PushScale(static_cast<float>(rect.left + rect.right) / 2,
+                      static_cast<float>(rect.top + rect.bottom) / 2,
+                      PressScale(Kind::kTile, tile, kTileDepth));
+  };
   for (size_t i = count; i < TileCount(); ++i) {
     const RECT rect = TileRect(i);
+    scaled(rect, i);
     if (!is_bar()) painter.FillRound(rect, Radius(), theme.surface);
     const float hover = dragging ? 0.0f : TileLit(Kind::kTile, i);
     if (hover > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
     painter.Text(kGlyphFolder, is_bar() ? icon_in(rect) : rect, TextStyle::kIcon,
                  hover > 0 ? theme.text : theme.text_muted, TextAlign::kCenter);
     name_in(rect, TileText(i), hover);
+    painter.PopScale();
   }
   for (size_t i = 0; i < count; ++i) {
     // Which bookmark stands here, once the dragged one is let go.
@@ -829,13 +944,17 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
     const std::wstring& url = Marks().items()[TileBookmark(which)].url;
     const RECT rect = TileRect(i);
     const bool open = active && active->url == url;
-    if (open || !is_bar()) {
-      painter.FillRound(rect, Radius(), open ? theme.selected : theme.surface);
+    scaled(rect, i);
+    if (open) {
+      PaintCard(painter, theme, rect);
+    } else if (!is_bar()) {
+      painter.FillRound(rect, Radius(), theme.surface);
     }
     const float lit = dragging ? 0.0f : TileLit(Kind::kTile, i);
     if (lit > 0 && !open) painter.FillRound(rect, Radius(), Faded(theme.hover, lit));
     PaintIcon(painter, theme, url, icon_in(rect), 1);
     name_in(rect, TileText(which), open ? 1.0f : lit);
+    painter.PopScale();
   }
 }
 
@@ -958,7 +1077,8 @@ void Sidebar::PaintNewTab(Painter& painter, const Theme& theme) const {
 void Sidebar::Paint(Painter& painter, const Theme& theme, bool maximized) const {
   const RECT list = ListRect();
   painter.PushClip(list);
-  painter.FillRound(ShownRow(ShownStart(selection_.value())), Radius(), theme.selected);
+  if (is_bar()) PaintDividers(painter, theme);
+  PaintCard(painter, theme, ShownRow(ShownStart(selection_.value())));
 
   if (!is_bar() && IsInList(ShownStart(new_tab_.value()))) PaintNewTab(painter, theme);
   for (const Row& row : leaving_) {

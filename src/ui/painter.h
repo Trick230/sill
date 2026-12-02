@@ -41,6 +41,9 @@ class Painter {
   void Clear(Color color);  // replaces what is there, transparency included
   void PushClip(const RECT& rect);
   void PopClip();
+  // What is drawn until PopScale grows or shrinks about a point.
+  void PushScale(float x, float y, float scale);
+  void PopScale();
   void Fill(const RECT& rect, Color color);
   void FillRound(const RECT& rect, float radius, Color color);
   void StrokeRound(const RECT& rect, float radius, Color color, float line = 1.0f);
@@ -72,6 +75,8 @@ class Painter {
   ComPtr<ID2D1SolidColorBrush> brush_;
   ComPtr<IDWriteTextFormat> formats_[kStyles];
   int sizes_[kStyles]{};  // of the icons, in pixels
+  D2D1_MATRIX_3X2_F scales_[4]{};
+  int scaled_ = 0;
   UINT format_dpi_ = 0;
 };
 
