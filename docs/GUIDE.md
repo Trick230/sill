@@ -122,8 +122,11 @@ says what it may do before it is added. The puzzle button of the column has thos
 pages; the settings turn them off, open their options and remove them. They are looked for newer versions once a day,
 and one that asks for more is not updated by itself. Private tabs have none.
 
-Only extensions of manifest version 3 run, as the engine has no other. What they do when their button is pressed without
-a page of their own, side panels, shortcuts and native programs were not tried or do not work.
+Their shortcuts work while a page is in front, unless Sill uses the same keys, and the settings show them. An extension
+with no page of its own is told that its button was pressed, but is not given the page for it: what it may do there is
+what it was given when it was added.
+
+Only extensions of manifest version 3 run, as the engine has no other. Native programs were not tried.
 
 ## Passwords
 Sill offers to keep the password that a page is sent, and offers those it keeps on a click in the field, for the site

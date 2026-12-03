@@ -256,6 +256,57 @@ std::string ManifestWithKey(std::string_view manifest, std::string_view key_base
   return out;
 }
 
+std::optional<ExtensionCommand> ParseExtensionKeys(std::string_view text) {
+  ExtensionCommand out;
+  out.text = text;
+  std::string_view key;
+  for (size_t from = 0; from <= text.size();) {
+    const size_t end = std::min(text.find('+', from), text.size());
+    const std::string_view part = text.substr(from, end - from);
+    from = end + 1;
+    if (part == "Ctrl") {
+      out.control = true;
+    } else if (part == "Alt") {
+      out.alt = true;
+    } else if (part == "Shift") {
+      out.shift = true;
+    } else if (key.empty()) {
+      key = part;
+    } else {
+      return std::nullopt;
+    }
+  }
+  // Both together are the key that writes other characters.
+  if (key.empty() || out.control == out.alt) return std::nullopt;
+  if (key.size() == 1) {
+    if ((key[0] < 'A' || key[0] > 'Z') && (key[0] < '0' || key[0] > '9')) return std::nullopt;
+    out.key = static_cast<unsigned char>(key[0]);
+    // What every field and page understands.
+    const std::string_view kept = out.shift ? "RVZ" : "ACPRSVXYZ";
+    if (out.control && kept.contains(key[0])) return std::nullopt;
+    return out;
+  }
+  struct Named {
+    const char* name;
+    uint32_t key;
+  };
+  constexpr Named kNamed[] = {
+      {"Space", 0x20},  {"PageUp", 0x21}, {"PageDown", 0x22}, {"End", 0x23},  {"Home", 0x24},
+      {"Left", 0x25},   {"Up", 0x26},     {"Right", 0x27},    {"Down", 0x28}, {"Insert", 0x2D},
+      {"Delete", 0x2E}, {"Comma", 0xBC},  {"Period", 0xBE}};
+  for (const Named& named : kNamed) {
+    if (key == named.name) {
+      out.key = named.key;
+      const bool arrow = out.key >= 0x25 && out.key <= 0x28;
+      const bool edits = out.key == 0x23 || out.key == 0x24 || out.key == 0x2D || out.key == 0x2E;
+      if (out.control && (arrow || edits)) return std::nullopt;                  // in text
+      if (out.alt && !out.shift && arrow && (out.key & 1)) return std::nullopt;  // back, forward
+      return out;
+    }
+  }
+  return std::nullopt;
+}
+
 std::optional<ExtensionManifest> ReadManifest(std::string_view manifest, const Json& messages) {
   const auto json = Json::Parse(manifest);
   if (!json || json->type != Json::Type::kObject) return std::nullopt;
@@ -273,6 +324,17 @@ std::optional<ExtensionManifest> ReadManifest(std::string_view manifest, const J
   out.options = m["options_ui"]["page"].string;
   if (out.options.empty()) out.options = m["options_page"].string;
   out.side_panel = m["side_panel"]["default_path"].string;
+  out.worker = !m["background"]["service_worker"].string.empty();
+  for (const auto& [name, command] : m["commands"].object) {
+    const Json& keys = command["suggested_key"];
+    const std::string& text = keys.type == Json::Type::kString ? keys.string
+                              : keys.Has("windows")            ? keys["windows"].string
+                                                               : keys["default"].string;
+    if (auto found = ParseExtensionKeys(text)) {
+      found->name = name;
+      out.commands.push_back(std::move(*found));
+    }
+  }
   int best = 0;
   for (const Json* icons : {&action["default_icon"], &m["icons"]}) {
     if (icons->type == Json::Type::kString && out.icon.empty()) out.icon = icons->string;

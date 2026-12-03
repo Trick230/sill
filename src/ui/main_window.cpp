@@ -487,6 +487,7 @@ bool MainWindow::CreateSidePanel(HINSTANCE instance) {
 void MainWindow::HideExtensionViews() {
   extension_.Hide();
   side_.Hide();
+  host_.extension_events().Clear();
 }
 
 void MainWindow::ShowSidePanel(const std::wstring& url) {
@@ -1002,7 +1003,7 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
   if (GetKeyState(VK_MENU) < 0) {
     if (control || shift || (key != VK_LEFT && key != VK_RIGHT) ||
         host_.ActiveStatus() != PageStatus::kProblem) {
-      return false;
+      return callbacks_.on_extension_key && callbacks_.on_extension_key(key, repeated);
     }
     PostMessageW(hwnd_, WM_COMMAND,
                  static_cast<WPARAM>(key == VK_LEFT ? Command::kBack : Command::kForward), 0);
@@ -1060,7 +1061,7 @@ bool MainWindow::HandleKey(UINT key, bool repeated) {
              (host_.ActiveStatus() != PageStatus::kLive || find_.HasFocus())) {
     command = Command::kReload;  // a live page reloads itself
   } else {
-    return false;
+    return control && callbacks_.on_extension_key && callbacks_.on_extension_key(key, repeated);
   }
   PostMessageW(hwnd_, WM_COMMAND, static_cast<WPARAM>(command), 0);
   return true;

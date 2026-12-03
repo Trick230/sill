@@ -855,6 +855,9 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
     PanelRow row = Switch(kEnableExtension, L"\uEA86", info.manifest.name, FromUtf8(info.version),
                           info.enabled);
     row.icon_url = ExtensionIconKey(info.item.id);
+    for (const ExtensionCommand& command : info.manifest.commands) {
+      row.detail += L", " + FromUtf8(command.text);
+    }
     if (!info.manifest.options.empty()) {
       row.buttons.push_back({.action = kOptionsExtension, .text = L"Options"});
     }

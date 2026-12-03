@@ -94,6 +94,27 @@ TEST(UpdatesAreRead) {
   CHECK(UpdateVersion("").empty());
 }
 
+TEST(ManifestsNameTheirKeys) {
+  const auto manifest = ReadManifest(
+      R"({"name":"N","version":"1","manifest_version":3,"background":{"service_worker":"w.js"},
+          "commands":{"_execute_action":{"suggested_key":{"default":"Alt+Shift+Up"}},
+                      "go":{"suggested_key":{"default":"Ctrl+Q","windows":"Ctrl+Shift+Y"}},
+                      "none":{"description":"no key"}}})",
+      {});
+  CHECK(manifest && manifest->worker && manifest->commands.size() == 2);
+  CHECK(manifest->commands[0].name == kActionCommand && manifest->commands[0].key == 0x26 &&
+        manifest->commands[0].alt && manifest->commands[0].shift && !manifest->commands[0].control);
+  CHECK(manifest->commands[1].name == "go" && manifest->commands[1].key == 'Y' &&
+        manifest->commands[1].control && manifest->commands[1].shift);
+  for (const char* refused :
+       {"", "Y", "Shift+Y", "Ctrl+Alt+Y", "Ctrl+", "Ctrl+A+B", "Ctrl+C", "Ctrl+P", "Ctrl+Left",
+        "Ctrl+Shift+Z", "Alt+Left", "Ctrl+Nothing", "MediaPlayPause"}) {
+    CHECK(!ParseExtensionKeys(refused));
+  }
+  CHECK(ParseExtensionKeys("Ctrl+Shift+C") && ParseExtensionKeys("Alt+Comma") &&
+        ParseExtensionKeys("Alt+Up"));
+}
+
 TEST(ManifestsNameTheirSidePanel) {
   const auto manifest = ReadManifest(
       R"({"name":"N","version":"1","manifest_version":3,"side_panel":{"default_path":"side.html"}})",

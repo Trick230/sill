@@ -88,7 +88,10 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       extensions_(ui_thread,
                   {.dir = std::move(config.extensions_dir),
                    .any_view = [this](const std::wstring& store) { return AnyView(store); },
-                   .on_changed = std::move(config.on_extensions)}) {
+                   .on_changed = std::move(config.on_extensions)}),
+      extension_events_(ui_thread, [this](std::function<void(ICoreWebView2Controller*)> made) {
+        return parent_ && MakeView(parent_, std::move(made));
+      }) {
   blocker_.SetOnScripts([this] {
     for (const auto& [id, page] : pages_) {
       if (page.view) page.view->RefreshScript();
@@ -820,6 +823,7 @@ bool TabHost::CanGoForward() const {
 void TabHost::CloseAll() {
   if (std::exchange(zoom_saving_, false) && on_zoom_) on_zoom_(zoom_);
   delegate_ = nullptr;
+  extension_events_.Clear();
   RemoveAllPages();
 }
 

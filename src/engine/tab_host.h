@@ -20,6 +20,7 @@
 #include "engine/blocker.h"
 #include "engine/dev_tools.h"
 #include "engine/environment.h"
+#include "engine/extension_events.h"
 #include "engine/extensions.h"
 #include "engine/permissions.h"
 #include "engine/tab_view.h"
@@ -162,6 +163,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void RefreshPermissions();
   void ForgetPermission(const SitePermission& permission);
   Extensions& extensions() { return extensions_; }
+  ExtensionEvents& extension_events() { return extension_events_; }
   // Of the space in front.
   std::wstring ActiveStore() const { return StoreOf(model_.active_id()); }
   bool MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made);
@@ -355,6 +357,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   Environment environment_;
   Blocker blocker_;
   Extensions extensions_;
+  ExtensionEvents extension_events_;
   std::map<TabId, Page> pages_;
   std::unique_ptr<DevTools> tools_;
   std::shared_ptr<int> tools_turn_;  // expires when they are closed before they came

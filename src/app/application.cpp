@@ -65,8 +65,11 @@ enum TestQuery : WPARAM {
   kFrames,
   kToolsStage,
   kBlocked,
-  kSidePanel,        // whether one is shown
-  kToggleSidePanel,  // of the site in front, as no extension can be added in the tests
+  kSidePanel,          // whether one is shown
+  kToggleSidePanel,    // of the site in front, as no extension can be added in the tests
+  kAddLocalExtension,  // the one that the tests put in its folder and list
+  kClickExtension,     // the first one
+  kRunShortcut,        // the first one of it that is not its button
 };
 
 // Not one of those that are kept.
@@ -287,6 +290,9 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.extension.on_open = [this](std::wstring address) {
     ui_thread_.Post([this, address = std::move(address)] { model_.Add(address, true); });
   };
+  callbacks.on_extension_key = [this](UINT key, bool repeated) {
+    return OnExtensionKey(key, repeated);
+  };
   callbacks.on_page_shown = [this] { OnPageShown(); };
   callbacks.panel.on_action = [this](size_t row, int action) { pages_.OnAction(row, action); };
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
@@ -473,7 +479,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     // Shortcuts work wherever the focus is inside Sill's own windows.
-    if (message.message == WM_KEYDOWN &&
+    if ((message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) &&
         window_.HandleKey(static_cast<UINT>(message.wParam),
                           (HIWORD(message.lParam) & KF_REPEAT) != 0)) {
       continue;
@@ -917,9 +923,56 @@ void Application::OpenExtension(const ExtensionInfo& info) {
     }
   } else if (!info.manifest.side_panel.empty()) {
     OpenSidePanel(info);
-  } else if (!info.manifest.options.empty()) {
-    model_.Add(base + FromUtf8(info.manifest.options), true);
+  } else {
+    const auto options = [this, page = info.manifest.options, base] {
+      if (!page.empty()) model_.Add(base + FromUtf8(page), true);
+    };
+    const Tab* tab = model_.Find(model_.active_id());
+    if (!info.manifest.worker || !tab || host_.ActiveStatus() != PageStatus::kLive) {
+      options();
+      return;
+    }
+    window_.HidePopover();
+    host_.extension_events().Click(FromUtf8(info.item.id), tab->url, [options](bool heard) {
+      if (!heard) options();
+    });
   }
+}
+
+bool Application::OnExtensionKey(UINT key, bool repeated) {
+  const Tab* tab = model_.Find(model_.active_id());
+  if (!tab || model_.space() == kPrivateSpace || host_.ActiveStatus() != PageStatus::kLive) {
+    return false;
+  }
+  const bool control = GetKeyState(VK_CONTROL) < 0;
+  const bool alt = GetKeyState(VK_MENU) < 0;
+  const bool shift = GetKeyState(VK_SHIFT) < 0;
+  for (const ExtensionInfo& info : host_.extensions().Of(host_.ActiveStore())) {
+    if (!info.enabled) continue;
+    for (const ExtensionCommand& command : info.manifest.commands) {
+      if (command.key != key || command.control != control || command.alt != alt ||
+          command.shift != shift) {
+        continue;
+      }
+      if (command.name != kActionCommand && !info.manifest.worker) continue;  // nobody to tell
+      if (!repeated) RunExtensionCommand(info, command.name);
+      return true;
+    }
+  }
+  return false;
+}
+
+void Application::RunExtensionCommand(const ExtensionInfo& info, const std::string& name) {
+  // Later, as the key may come from inside a call of the engine.
+  ui_thread_.Post([this, info, name, id = model_.active_id()] {
+    const Tab* tab = model_.Find(model_.active_id());
+    if (!running_ || !tab || tab->id != id || host_.ActiveStatus() != PageStatus::kLive) return;
+    if (name == kActionCommand) {
+      OpenExtension(info);
+    } else if (info.manifest.worker) {
+      host_.extension_events().Shortcut(FromUtf8(info.item.id), name, tab->url, nullptr);
+    }
+  });
 }
 
 void Application::OpenSidePanel(const ExtensionInfo& info) {
@@ -1745,6 +1798,26 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       }
       *result = 1;
       break;
+    case kAddLocalExtension:
+    case kClickExtension:
+    case kRunShortcut: {
+      const std::vector<ExtensionInfo>& all = host_.extensions().Of(host_.ActiveStore());
+      if (options_.data_dir == DefaultDataDir() || all.empty()) break;
+      const ExtensionInfo info = all.front();
+      if (wparam == kAddLocalExtension) {
+        host_.extensions().Install(host_.ActiveStore(), info, [](const std::wstring&) {});
+      } else if (wparam == kClickExtension) {
+        OpenExtension(info);
+      } else {
+        for (const ExtensionCommand& command : info.manifest.commands) {
+          if (command.name == kActionCommand) continue;
+          RunExtensionCommand(info, command.name);
+          break;
+        }
+      }
+      *result = 1;
+      break;
+    }
     case kPageButton:
       *result = window_.page_button_visible();
       break;

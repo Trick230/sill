@@ -76,6 +76,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(Command)> on_command;
     std::function<void(std::wstring)> on_input;  // text submitted in the field
     ExtensionPopup::Callbacks extension;
+    // A key that Sill does not use itself. True when an extension does.
+    std::function<bool(UINT key, bool repeated)> on_extension_key;
     std::function<void(std::wstring)> on_remote_url;  // another Sill process asked to open this
     std::function<void()> on_closing;
     std::function<void()> on_activated;   // the window is in front again

@@ -72,6 +72,8 @@ of the engine. Numbers of profiles and spaces are never given again, as a store 
 `Extensions` brings a package (CRX3) over https, checks that it is signed with the key its id comes from, and gives its
 manifest that key so that the id stays. The engine loads the folder, for each store. To the engine each view is a window
 of its own, so a popup would find itself when it asks for the tab in front: a script answers with the tab seen last.
+The engine has no way to press the button of an extension either: `ExtensionEvents` makes a view of it that is not shown,
+starts its worker over the protocol, has the events of its button and shortcuts told there, and closes the view.
 
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are

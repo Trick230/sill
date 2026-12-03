@@ -59,6 +59,8 @@ class Application : public TabModelObserver {
   void AddExtension();
   void ShowExtensionError(const std::wstring& name, const std::wstring& error);
   void OpenExtension(const ExtensionInfo& info);
+  bool OnExtensionKey(UINT key, bool repeated);
+  void RunExtensionCommand(const ExtensionInfo& info, const std::string& name);
   void OpenSidePanel(const ExtensionInfo& info);
   PopoverPage ExtensionsCard();
   std::wstring SessionPath(SpaceId space) const;

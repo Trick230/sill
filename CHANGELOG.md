@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Shortcuts of extensions, and their button when they have no page of their own.
 - Native window with a tab column and one address and search field.
 - Session saving and restoring, reopening closed tabs, one window per profile.
 - Suspending and discarding of background pages, with checks for unsent text, sound, capture, downloads

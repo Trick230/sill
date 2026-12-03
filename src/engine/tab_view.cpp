@@ -472,7 +472,8 @@ void TabView::Subscribe() {
           [this](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
             COREWEBVIEW2_KEY_EVENT_KIND kind{};
             args->get_KeyEventKind(&kind);
-            if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
+            const bool system = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;  // with Alt
+            if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && !system) return;
             UINT key = 0;
             args->get_VirtualKey(&key);
             COREWEBVIEW2_PHYSICAL_KEY_STATUS status{};
@@ -481,6 +482,7 @@ void TabView::Subscribe() {
               args->put_Handled(TRUE);
               return;
             }
+            if (system) return;
             const auto shared = ComPtr<ICoreWebView2AcceleratorKeyPressedEventArgs>::Share(args);
             if (const auto args2 = SILL_AS(shared, ICoreWebView2AcceleratorKeyPressedEventArgs2);
                 args2 && !IsEngineKey(key)) {

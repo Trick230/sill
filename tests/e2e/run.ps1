@@ -37,7 +37,7 @@ $script:hwnd = [IntPtr]::Zero
 
 # Mirrors enum Command in main_window.h and TestQuery in application.cpp.
 $cmd = @{ NewTab = 0; CloseTab = 1; ReopenTab = 2; NextTab = 3; PrevTab = 4; FocusField = 5; Reload = 6; ToggleBlocking = 8; Back = 9; Forward = 10; History = 11; Downloads = 12; Settings = 13; Bookmarks = 14; ToggleBookmark = 15; ShowHistory = 16; ShowDownloads = 17; ShowBookmarks = 18; Find = 19; FindNext = 20; FindPrevious = 21; DevTools = 22; ZoomReset = 23; IgnoreProblem = 24; ShowExtensions = 25; AddExtension = 26; Private = 27; SelectSpace = 28; SelectTab = 37 }
-$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11; Dialog = 12; Link = 13; ZoomSign = 14; Notices = 15; Values = 16; Space = 17; Extension = 18; PageButton = 19; Frames = 20; ToolsStage = 21; Blocked = 22; SidePanel = 23; ToggleSidePanel = 24 }
+$qry = @{ Tabs = 0; Live = 1; Suspended = 2; Active = 3; CommitMb = 4; Field = 5; Status = 6; Rules = 7; Popover = 8; Found = 9; Tools = 10; Menu = 11; Dialog = 12; Link = 13; ZoomSign = 14; Notices = 15; Values = 16; Space = 17; Extension = 18; PageButton = 19; Frames = 20; ToolsStage = 21; Blocked = 22; SidePanel = 23; ToggleSidePanel = 24; AddLocalExtension = 25; ClickExtension = 26; RunShortcut = 27 }
 $WM_TESTQUERY = 0x8000 + 100; $WM_LOWMEM = 0x8000 + 101
 
 function Test-That([string]$name, [bool]$ok, $detail = '') {
