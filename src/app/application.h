@@ -12,6 +12,7 @@
 #include "app/options.h"
 #include "app/pages.h"
 #include "app/single_instance.h"
+#include "core/form_data.h"
 #include "core/passwords.h"
 #include "core/session_codec.h"
 #include "core/settings.h"
@@ -19,6 +20,7 @@
 #include "core/tab_model.h"
 #include "engine/downloads.h"
 #include "engine/tab_host.h"
+#include "platform/consent.h"
 #include "platform/ui_thread.h"
 #include "ui/main_window.h"
 
@@ -43,6 +45,11 @@ class Application : public TabModelObserver {
   void SaveSession();
   InstallPlaces Places() const;
   void UsePasswords();  // those of the profile in front
+  void UseForms();      // likewise
+  bool SaveForms();
+  // Windows asks for the PIN, face or finger of the user.
+  void AskUser(const std::wstring& message, std::function<void(Consent)> done);
+  void AskForm(bool card, uint32_t id);  // 0 for a new one
   bool SavePasswords();
   void OnLogin(TabId id, Login login);
   void AskLogin(TabId id, Login login);
@@ -111,6 +118,10 @@ class Application : public TabModelObserver {
   Spaces spaces_;
   std::map<SpaceId, std::string> sessions_;  // of spaces that were opened, as they were saved
   bool has_private_ = false;
+  FormData forms_;
+  std::wstring forms_path_;
+  bool forms_read_ = true;  // as of the passwords
+  std::vector<FormEntry> offered_forms_;
   Passwords passwords_;
   std::wstring passwords_path_;
   bool passwords_read_ = true;  // false when the file must not be written over

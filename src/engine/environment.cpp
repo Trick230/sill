@@ -6,6 +6,11 @@
 #include "platform/handle.h"
 
 namespace sill {
+namespace {
+
+int starting = 0;  // what the engine was asked to make and did not answer about yet
+
+}  // namespace
 
 void Environment::Get(ReadyCallback callback) {
   if (environment_) {
@@ -16,17 +21,35 @@ void Environment::Get(ReadyCallback callback) {
   if (waiting_.size() > 1) return;  // already starting
   auto handler = SILL_CALLBACK(CreateCoreWebView2EnvironmentCompletedHandler,
                                [this](HRESULT result, ICoreWebView2Environment* environment) {
+                                 --starting;
                                  Finish(SUCCEEDED(result) ? environment : nullptr);
                                });
   const auto options = MakeEnvironmentOptions();
+  ++starting;
   const HRESULT result = CreateCoreWebView2EnvironmentWithOptions(nullptr, user_data_dir_.c_str(),
                                                                   options.get(), handler.get());
-  if (FAILED(result)) Finish(nullptr);
+  if (FAILED(result)) {
+    --starting;
+    Finish(nullptr);
+  }
 }
+
+bool IsEngineStarting() { return starting > 0; }
 
 HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
                          const std::wstring& store,
-                         ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler) {
+                         ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* asked) {
+  const auto done = ComPtr<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>::Share(asked);
+  const auto counted = SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                                     [done](HRESULT status, ICoreWebView2Controller* controller) {
+                                       --starting;
+                                       done->Invoke(status, controller);
+                                     });
+  ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* const handler = counted.get();
+  const auto start = [](HRESULT result) {
+    if (SUCCEEDED(result)) ++starting;
+    return result;
+  };
   const auto environment10 =
       SILL_AS(ComPtr<ICoreWebView2Environment>::Share(environment), ICoreWebView2Environment10);
   ComPtr<ICoreWebView2ControllerOptions> options;
@@ -43,10 +66,11 @@ HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
     if (const auto options2 = SILL_AS(options, ICoreWebView2ControllerOptions2)) {
       if (*locale) options2->put_ScriptLocale(locale);
     }
-    return environment10->CreateCoreWebView2ControllerWithOptions(parent, options.get(), handler);
+    return start(
+        environment10->CreateCoreWebView2ControllerWithOptions(parent, options.get(), handler));
   }
   if (!store.empty()) return E_NOINTERFACE;
-  return environment->CreateCoreWebView2Controller(parent, handler);
+  return start(environment->CreateCoreWebView2Controller(parent, handler));
 }
 
 void Environment::Finish(ICoreWebView2Environment* environment) {

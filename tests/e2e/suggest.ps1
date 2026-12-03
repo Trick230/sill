@@ -31,7 +31,8 @@ $shell = [PowerShell]::Create()
   }
 }).AddArgument($listener).AddArgument($form)
 [void]$shell.BeginInvoke()
-$web = Start-WebServer @{ '/sign' = $form; '/in' = '<title>in</title>in' }
+$step = '<title>sign in</title><body style="margin:0"><form><input id=u name=u autocomplete=username style="display:block;width:200px;height:30px"></form>'
+$web = Start-WebServer @{ '/sign' = $form; '/in' = '<title>in</title>in'; '/step' = $step }
 $site = $web.Url
 $other = "http://other.test:$otherPort"
 $port = Get-Random -Minimum 20000 -Maximum 40000
@@ -88,6 +89,11 @@ Send-PageButton $port "$site/sign" 50 15 'left'
 Test-That 'where it keeps one, Sill offers it' (Wait-For { (Get-State Menu) -eq 1 } 4)
 Test-That 'and the field asks the engine for nothing' ((Invoke-Page $port "$site/sign" 'u.autocomplete') -eq 'off') "($(Invoke-Page $port "$site/sign" 'u.autocomplete'))"
 Save-Shot 'sill-suggestions'
+[void](Invoke-Protocol $port "$site/sign" 'Input.dispatchKeyEvent' @{ type = 'rawKeyDown'; key = 'Escape'; windowsVirtualKeyCode = 27 })
+# The name on a page of its own, before that of the password.
+Go "$site/sign" "$site/step"; Start-Sleep -Seconds 1
+Send-PageButton $port "$site/step" 50 15 'left'
+Test-That 'also where only the name is asked' (Wait-For { (Get-State Menu) -eq 1 } 4)
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web
 $listener.Stop(); $shell.Dispose()

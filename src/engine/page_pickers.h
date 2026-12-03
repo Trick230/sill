@@ -43,6 +43,9 @@ class PagePickers {
   // Only while the page is of that origin, which it cannot pretend.
   void Fill(long long context, int turn, const std::wstring& origin, const std::wstring& user,
             const std::wstring& password);
+  // `values` is of ToScript. The same is asked of the page.
+  void FillForm(long long context, int turn, const std::wstring& origin,
+                const std::wstring& values);
   // The page does not see the keys, and they are told.
   void KeepKeys(bool keep);
   // The field of the user in a sign-in asks the engine for no suggestions of its own.

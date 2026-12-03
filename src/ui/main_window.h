@@ -104,6 +104,9 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     // password, when one may be made.
     std::function<std::vector<std::wstring>(const std::wstring& origin, bool fresh)> logins;
     std::function<void(size_t index)> on_login_chosen;
+    // The addresses or cards that are kept, and the one that was chosen.
+    std::function<std::vector<std::wstring>(bool card)> forms;
+    std::function<void(size_t index)> on_form_chosen;
     std::function<void()> on_field_closed;
     std::function<void(const std::wstring& uri)> on_outside;
     std::function<void()> on_permissions;  // the list of the host changed
@@ -143,6 +146,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void ShowSidePanel(const std::wstring& url);
   bool side_panel_visible() const { return side_.visible(); }
   bool CreateSidePanel(HINSTANCE instance);
+  // The popup and the side panel: of the profile in front, and gone with it.
+  void HideExtensionViews();
   void SetExtensionIcon(const std::wstring& key, const std::string& png) { icons_.Put(key, png); }
   bool extension_visible() const { return extension_.visible(); }
   // A button over the page, or none.

@@ -15,7 +15,18 @@ struct PickOption {
 };
 
 struct PickRequest {
-  enum class Kind { kList, kDate, kMonth, kWeek, kTime, kDateTime, kColor, kLogin };
+  enum class Kind {
+    kList,
+    kDate,
+    kMonth,
+    kWeek,
+    kTime,
+    kDateTime,
+    kColor,
+    kLogin,
+    kAddress,  // these two as a sign-in: the value is the origin
+    kCard
+  };
 
   Kind kind = Kind::kList;
   int turn = 0;  // to be given back with what is chosen

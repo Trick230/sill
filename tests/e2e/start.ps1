@@ -38,3 +38,15 @@ Test-That 'clean exit' (Stop-Sill)
 Start-As 'Minimized'
 Test-That 'one asked to be minimized is' (Wait-For { [Seen]::IsIconic($hwnd) } 3)
 Test-That 'clean exit' (Stop-Sill)
+
+'closed while the engine starts'
+$web = Start-WebServer @{ '/a' = '<title>a</title>a' }
+$left = 0
+foreach ($i in 1..8) {
+  Set-Session @("1`t0`t$($web.Url)/a`ta")
+  Start-Sill
+  [void](Stop-Sill)
+  if (-not (Wait-For { (Get-Engine).Count -eq 0 } 5)) { $left++; Get-Engine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
+}
+Test-That 'it ends with Sill' ($left -eq 0) "($left of 8 left one)"
+Stop-WebServer $web

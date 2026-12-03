@@ -484,6 +484,11 @@ bool MainWindow::CreateSidePanel(HINSTANCE instance) {
   return side_.CreateDocked(hwnd_, instance, std::move(side));
 }
 
+void MainWindow::HideExtensionViews() {
+  extension_.Hide();
+  side_.Hide();
+}
+
 void MainWindow::ShowSidePanel(const std::wstring& url) {
   constexpr int kSideWidth = 360;  // as other browsers have it
   const bool again = side_.visible() && side_.url() == url;
@@ -623,9 +628,13 @@ void MainWindow::OnHostPick(const PickRequest& request, const RECT& place) {
   RECT control = place;
   MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&control), 2);
   popover_.Hide();
-  if (request.kind == PickRequest::Kind::kLogin) {
+  const bool form =
+      request.kind == PickRequest::Kind::kAddress || request.kind == PickRequest::Kind::kCard;
+  if (form || request.kind == PickRequest::Kind::kLogin) {
     std::vector<MenuItem> logins;
-    for (const std::wstring& name : callbacks_.logins(request.value, request.min == L"new")) {
+    for (const std::wstring& name : form
+                                        ? callbacks_.forms(request.kind == PickRequest::Kind::kCard)
+                                        : callbacks_.logins(request.value, request.min == L"new")) {
       MenuItem item;
       item.id = static_cast<int>(logins.size()) + 1;
       item.text = name;
@@ -636,15 +645,18 @@ void MainWindow::OnHostPick(const PickRequest& request, const RECT& place) {
       return;
     }
     menu_.ShowList(std::move(logins), control, dpi_, theme_, HasMotion(),
-                   [this](std::optional<int> chosen) {
+                   [this, form](std::optional<int> chosen) {
                      login_list_ = false;
                      if (std::exchange(login_held_, false)) host_.HoldKeys(false);
-                     if (chosen) {
+                     if (chosen && form) {
+                       callbacks_.on_form_chosen(static_cast<size_t>(*chosen - 1));
+                     } else if (chosen) {
                        callbacks_.on_login_chosen(static_cast<size_t>(*chosen - 1));
                      } else {
                        host_.Choose(std::nullopt);
                      }
                    });
+    menu_.ArmLater();
     login_list_ = true;
     return;
   }
@@ -859,6 +871,7 @@ void MainWindow::InvalidateSuggestions() {
 }
 
 void MainWindow::ShowPanel(PanelPage page, bool fresh) {
+  side_.Hide();  // it would cover a part of it
   panel_.SetLayout(PageRect(), dpi_);
   panel_.Set(std::move(page), fresh);
   if (accessible_) accessible_->Changed();
@@ -939,6 +952,7 @@ void MainWindow::OnHostPageChanged() {
 void MainWindow::OnHostFullscreen(bool on) {
   if (on == fullscreen_) return;
   menu_.Hide();
+  side_.Hide();
   fullscreen_ = on;
   popover_.Hide();
   if (on) {

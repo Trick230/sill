@@ -75,6 +75,12 @@ class Menu {
   size_t RowAt(POINT point) const;
   bool IsChoice(size_t index) const;
   std::vector<AccessibleItem> AccessibleItems() const;
+
+ public:
+  // For what gives something away: a second click that was meant for the page does not choose.
+  void ArmLater();
+
+ private:
   int S(int size) const { return Scale(size, dpi_); }
 
   Painter& painter_;
@@ -102,7 +108,8 @@ class Menu {
   bool pressed_ = false;  // in here: the button that opened it may still be down
   int alpha_ = 255;
   HoverFades fades_;
-  LONGLONG tick_ = 0;  // of the last step of the fades
+  LONGLONG tick_ = 0;      // of the last step of the fades
+  uint64_t armed_at_ = 0;  // presses of the mouse count from then on
   std::unique_ptr<Accessible> accessible_;
 };
 

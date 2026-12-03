@@ -126,6 +126,18 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void Choose(std::optional<int> index);
   void PutValue(const std::wstring& value, bool last);
   void FillLogin(const std::wstring& user, const std::wstring& password);
+  // The form that was asked about, for later: the user may be asked something first.
+  struct FormPlace {
+    TabId tab = kNoTab;
+    long long context = -1;
+    int turn = 0;
+    std::wstring origin;
+  };
+  FormPlace TakeForm();
+  // Only while its page is the one in front, of the same origin. `values` is of ToScript.
+  void FillForm(const FormPlace& place, const std::wstring& values);
+  // Whether the engine fills addresses itself, in every page.
+  void SetEngineFill(bool on);
   void HoldKeys(bool hold);  // of the active page, or no longer of the one that it was
   // Tabs whose page would ask not to be left, in a moment.
   void AskUnsaved(std::function<void(std::vector<TabId>)> answer);
@@ -325,6 +337,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   int corners_ = 0;
   bool link_last_ = false;
   bool count_blocked_ = false;
+  bool engine_fill_ = true;
   TabId find_tab_ = kNoTab;
   TabId tools_tab_ = kNoTab;
   HWND tools_window_ = nullptr;  // holds them, so that they are not taken for a page

@@ -19,6 +19,10 @@ HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
                          const std::wstring& store,
                          ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* handler);
 
+// Whether the engine, or a page in it, is being started. A process that ends then leaves one of the
+// engine behind that never starts nor ends.
+bool IsEngineStarting();
+
 class Environment {
  public:
   // Null when the WebView2 runtime is missing or failed to start.

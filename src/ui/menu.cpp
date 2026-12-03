@@ -119,6 +119,11 @@ void Menu::ShowList(std::vector<MenuItem> items, const RECT& control, UINT dpi, 
   WatchMouse(hwnd_, true);
 }
 
+void Menu::ArmLater() {
+  constexpr uint64_t kArmMs = 500;
+  armed_at_ = GetTickCount64() + kArmMs;
+}
+
 void Menu::OnPageKey(const std::wstring& key) {
   if (!visible_) return;
   struct Name {
@@ -647,7 +652,7 @@ LRESULT Menu::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       return 0;
     case WM_LBUTTONDOWN:
     case WM_RBUTTONDOWN:
-      pressed_ = true;
+      pressed_ = GetTickCount64() >= armed_at_;
       return 0;
     case WM_LBUTTONUP:
     case WM_RBUTTONUP:

@@ -12,6 +12,7 @@
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "engine/environment.h"
 #include "platform/browser_import.h"
 #include "platform/consent.h"
 #include "platform/crypto.h"
@@ -186,7 +187,12 @@ TabHost::Config Application::HostConfig() {
   config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
     downloads_.OnStarting(args, is_private);
   };
-  config.on_engine_gone = [this] { downloads_.OnEngineGone(); };
+  config.on_engine_gone = [this] {
+    downloads_.OnEngineGone();
+    ui_thread_.Post([this] {
+      if (running_) window_.HideExtensionViews();
+    });
+  };
   const std::wstring zoom_path = options_.data_dir + L"\\zoom.txt";
   config.zoom = SiteZoom::Decode(ReadWholeFile(zoom_path).value_or(""));
   config.on_zoom = [zoom_path](const SiteZoom& zoom) { WriteFileAtomic(zoom_path, zoom.Encode()); };
@@ -243,6 +249,35 @@ int Application::Run(HINSTANCE instance, int show_command) {
     }
     offered_.clear();
     strong_.clear();
+  };
+  callbacks.forms = [this](bool card) {
+    std::vector<std::wstring> names;
+    offered_forms_ = forms_.Of(card);
+    for (const FormEntry& entry : offered_forms_) names.push_back(entry.Label());
+    return names;
+  };
+  callbacks.on_form_chosen = [this](size_t index) {
+    const TabHost::FormPlace place = host_.TakeForm();
+    if (index >= offered_forms_.size()) return;
+    const FormEntry entry = offered_forms_[index];
+    offered_forms_.clear();
+    if (!entry.card) {
+      host_.FillForm(place, ToScript(entry));
+      return;
+    }
+    // Only for the user, and never without asking.
+    AskUser(entry.Label() + L" for " + DisplayHost(place.origin),
+            [this, place, entry](Consent consent) {
+              if (consent == Consent::kGiven) {
+                host_.FillForm(place, ToScript(entry));
+              } else if (consent == Consent::kNoWay) {
+                Question question;
+                question.title = L"The card was not filled in";
+                question.text = L"Set up Windows Hello first: Sill asks it before it gives a card.";
+                question.buttons = {L"OK"};
+                window_.Ask(std::move(question), [](const std::optional<Answer>&) {});
+              }
+            });
   };
   callbacks.on_tabs_shown = [this] { OnTabsShown(); };
   callbacks.extension.make_view = [this](HWND parent,
@@ -326,24 +361,29 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.passwords = [this]() -> const Passwords& { return passwords_; };
   // Only to the user: Windows asks for their PIN, face or finger first, where it can.
   pages.copy_password = [this](const Login& login) {
-    AskConsent(ui_thread_, window_.hwnd(), L"Copy the password for " + DisplayHost(login.origin),
-               [this, login](Consent consent) {
-                 if (consent == Consent::kRefused) {
-                   pages_.Say(L"Not copied.");
-                   return;
-                 }
-                 window_.CopySecret(login.password);
-                 copied_ = login.password;
-                 ui_thread_.PostDelayed(kSecretMs, [this, password = login.password] {
-                   window_.ForgetSecret(password);
-                   if (copied_ == password) copied_.clear();
-                 });
-                 pages_.Say(L"Copied. It leaves the clipboard in half a minute.");
-               });
+    AskUser(L"Copy the password for " + DisplayHost(login.origin), [this, login](Consent consent) {
+      if (consent == Consent::kRefused) {
+        pages_.Say(L"Not copied.");
+        return;
+      }
+      window_.CopySecret(login.password);
+      copied_ = login.password;
+      ui_thread_.PostDelayed(kSecretMs, [this, password = login.password] {
+        window_.ForgetSecret(password);
+        if (copied_ == password) copied_.clear();
+      });
+      pages_.Say(L"Copied. It leaves the clipboard in half a minute.");
+    });
   };
   pages.remove_password = [this](const Login& login) {
     passwords_.Remove(login.origin, login.user, login.never);
     SavePasswords();
+  };
+  pages.forms = [this]() -> const FormData& { return forms_; };
+  pages.edit_form = [this](bool card, uint32_t id) { AskForm(card, id); };
+  pages.remove_form = [this](uint32_t id) {
+    forms_.Remove(id);
+    if (!SaveForms()) pages_.Say(L"It could not be written: it will be back at the next start.");
   };
   pages.import_passwords = [this] { ImportPasswords(); };
   pages.import_browser = [this](size_t index) { ImportBrowser(index); };
@@ -443,7 +483,15 @@ int Application::Run(HINSTANCE instance, int show_command) {
     DispatchMessageW(&message);
     window_.SetDispatching(false);
   }
-  return static_cast<int>(message.wParam);
+  const int code = static_cast<int>(message.wParam);
+  // Closed while the engine starts: what it answers is closed too, and it ends with Sill.
+  constexpr uint64_t kMostMs = 5'000;
+  const uint64_t from = GetTickCount64();
+  while (IsEngineStarting() && GetTickCount64() - from < kMostMs) {
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+  }
+  return code;
 }
 
 Session Application::ReadSession(SpaceId space) const {
@@ -516,6 +564,7 @@ void Application::UseStore() {
   const Space& space = spaces_.active();
   const bool is_private = model_.space() == kPrivateSpace;
   UsePasswords();
+  UseForms();
   pages_.SetStore(is_private ? std::wstring() : StorePath(L"history", spaces_.StoreOf(space)),
                   StorePath(L"bookmarks", spaces_.StoreOf(space.profile)));
   window_.OnBookmarksChanged();
@@ -569,6 +618,7 @@ void Application::SwitchSpace(SpaceId space) {
     }
   }
   SaveSession();
+  window_.HideExtensionViews();
   model_.SwitchSpace(space);
   UseStore();
   SaveSpaces();
@@ -618,6 +668,86 @@ void Application::UsePasswords() {
   // Of another user of Windows, or damaged: it stays as it is.
   passwords_read_ = kept.has_value();
   if (kept) passwords_ = std::move(*kept);
+}
+
+void Application::AskUser(const std::wstring& message, std::function<void(Consent)> done) {
+  if (!options_.test_hooks || options_.data_dir == DefaultDataDir()) {
+    AskConsent(ui_thread_, window_.hwnd(), message, std::move(done));
+    return;
+  }
+  // The dialog of Windows cannot be answered in the tests: a file says what it would.
+  const std::string said = ReadWholeFile(options_.data_dir + L"/consent.txt").value_or("");
+  done(said == "given" ? Consent::kGiven : said == "none" ? Consent::kNoWay : Consent::kRefused);
+}
+
+void Application::UseForms() {
+  const std::wstring store = spaces_.StoreOf(spaces_.active().profile);
+  const std::wstring path =
+      options_.data_dir + L"\\forms" + (store.empty() ? L"" : L"-") + store + L".bin";
+  if (path == forms_path_) return;
+  forms_path_ = path;
+  forms_ = {};
+  forms_read_ = true;
+  const auto read = [](const std::wstring& from) {
+    const auto data = ReadWholeFile(from);
+    const auto plain = data ? Unprotect(*data) : std::nullopt;
+    return plain ? FormData::Decode(*plain) : std::nullopt;
+  };
+  if (FileExists(path) || FileExists(path + L".bak")) {
+    auto kept = read(path);
+    if (!kept) kept = read(path + L".bak");
+    forms_read_ = kept.has_value();  // of another user of Windows, or damaged: it stays as it is
+    if (kept) forms_ = std::move(*kept);
+  }
+  host_.SetEngineFill(forms_.items().empty());
+}
+
+bool Application::SaveForms() {
+  const auto data = forms_read_ ? Protect(forms_.Encode()) : std::nullopt;
+  const bool ok = data && WriteFileAtomic(forms_path_, *data);
+  if (ok) DeleteFileW((forms_path_ + L".bak").c_str());  // it has what was removed
+  // Two that suggest at once would cover each other.
+  host_.SetEngineFill(forms_.items().empty());
+  pages_.OnPasswordsChanged();
+  return ok;
+}
+
+void Application::AskForm(bool card, uint32_t id) {
+  if (!forms_read_) {
+    pages_.Say(L"The file of them could not be read, so it is left as it is.");
+    return;
+  }
+  const FormEntry* kept = forms_.Find(id);
+  Question question;
+  question.title = card   ? (kept ? L"Edit card" : L"New card")
+                   : kept ? L"Edit address"
+                          : L"New address";
+  question.text =
+      card ? L"Kept on this PC only, without the code on its back. Windows Hello is asked "
+             L"before it is filled in."
+           : L"Kept on this PC only, protected by Windows for you.";
+  for (const FormField& field : card ? CardFields() : AddressFields()) {
+    question.fields.push_back(
+        {.label = field.label, .text = kept ? kept->Value(field.name) : std::wstring()});
+  }
+  question.buttons = {L"Save", L"Cancel"};
+  window_.Ask(std::move(question),
+              [this, card, id, path = forms_path_](const std::optional<Answer>& answer) {
+                if (!IsYes(answer)) return;
+                if (path != forms_path_) return;  // another profile is in front by now
+                auto entry = MakeEntry(card, answer->fields);
+                if (!entry) {
+                  pages_.Say(card ? L"Not kept: the number or the date is not right."
+                                  : L"Not kept: it needs a name or a street.");
+                  return;
+                }
+                entry->id = id;
+                if (!forms_.Put(std::move(*entry))) {
+                  pages_.Say(L"Not kept: there are too many.");
+                  return;
+                }
+                pages_.Say(SaveForms() ? L"Kept." : L"It could not be written.");
+              });
 }
 
 bool Application::SavePasswords() {
@@ -994,6 +1124,7 @@ void Application::AskDeleteProfile(ProfileId profile) {
     EraseStore(spaces_.StoreOf(profile));
     EraseFile(StorePath(L"bookmarks", spaces_.StoreOf(profile)));
     EraseFile(options_.data_dir + L"\\passwords-" + spaces_.StoreOf(profile) + L".bin");
+    EraseFile(options_.data_dir + L"\\forms-" + spaces_.StoreOf(profile) + L".bin");
     SaveSpaces();
   });
 }
@@ -1500,6 +1631,8 @@ void Application::OnClosing() {
   window_.HideDialog();
   window_.ClearNotices();
   ShowWindow(window_.hwnd(), SW_HIDE);
+  // While messages still run: their views are closed here, not with the window.
+  window_.HideExtensionViews();
   if (!copied_.empty()) window_.ForgetSecret(copied_);
   host_.CloseAll();
   PostQuitMessage(0);

@@ -571,32 +571,39 @@ bool TabHost::IsBusy(TabId id) const {
 
 void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
   // Not inside the engine's own call.
-  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, context,
-                   request = std::move(request)] {
-    if (alive.expired() || !delegate_) return;
-    TabView* view = ViewOf(id);
-    if (!view) return;
-    const RECT page = PageBounds();
-    const LONG left = page.left + request.x;
-    const LONG top = page.top + request.y;
-    // Only what is seen of it: a page may not cover what is around.
-    const RECT whole{left, top, left + request.width, top + request.height};
-    RECT seen{};
-    // A sign-in is only offered to the site that is in front, whatever the page says.
-    const bool wrong = request.kind == PickRequest::Kind::kLogin &&
-                       (request.value != OriginOf(view->Source()) || StoreOf(id) == kPrivateStore);
-    if (wrong || id != model_.active_id() || !view->visible() ||
-        !IntersectRect(&seen, &whole, &page)) {
-      view->pickers().Closed(context, request.turn);
-      return;
-    }
-    delegate_->OnHostPickClosed();  // the one before
-    pick_tab_ = id;
-    pick_context_ = context;
-    pick_turn_ = request.turn;
-    pick_origin_ = request.kind == PickRequest::Kind::kLogin ? request.value : std::wstring();
-    delegate_->OnHostPick(request, seen);
-  });
+  ui_thread_.Post(
+      [this, alive = std::weak_ptr<int>(alive_), id, context, request = std::move(request)] {
+        if (alive.expired() || !delegate_) return;
+        TabView* view = ViewOf(id);
+        if (!view) return;
+        const RECT page = PageBounds();
+        const LONG left = page.left + request.x;
+        const LONG top = page.top + request.y;
+        // Only what is seen of it: a page may not cover what is around.
+        const RECT whole{left, top, left + request.width, top + request.height};
+        RECT seen{};
+        // A sign-in is only offered to the site that is in front, whatever the page says.
+        const bool secret = request.kind == PickRequest::Kind::kLogin ||
+                            request.kind == PickRequest::Kind::kAddress ||
+                            request.kind == PickRequest::Kind::kCard;
+        // A card only where nobody on the way reads it.
+        const bool open = request.kind == PickRequest::Kind::kCard &&
+                          !request.value.starts_with(L"https://") &&
+                          !request.value.starts_with(L"http://localhost:");
+        const bool wrong = secret && (open || request.value != OriginOf(view->Source()) ||
+                                      StoreOf(id) == kPrivateStore);
+        if (wrong || id != model_.active_id() || !view->visible() ||
+            !IntersectRect(&seen, &whole, &page)) {
+          view->pickers().Closed(context, request.turn);
+          return;
+        }
+        delegate_->OnHostPickClosed();  // the one before
+        pick_tab_ = id;
+        pick_context_ = context;
+        pick_turn_ = request.turn;
+        pick_origin_ = secret ? request.value : std::wstring();
+        delegate_->OnHostPick(request, seen);
+      });
 }
 
 void TabHost::OnViewHere(TabId id, long long context, const std::wstring& origin) {
@@ -630,6 +637,27 @@ void TabHost::FillLogin(const std::wstring& user, const std::wstring& password) 
   TabView* view = ViewOf(std::exchange(pick_tab_, kNoTab));
   if (!view || pick_origin_.empty() || pick_origin_ != OriginOf(view->Source())) return;
   view->pickers().Fill(pick_context_, pick_turn_, pick_origin_, user, password);
+}
+
+TabHost::FormPlace TabHost::TakeForm() {
+  return {std::exchange(pick_tab_, kNoTab), pick_context_, pick_turn_, pick_origin_};
+}
+
+void TabHost::FillForm(const FormPlace& place, const std::wstring& values) {
+  TabView* view = ViewOf(place.tab);
+  if (!view || place.tab != model_.active_id() || place.origin.empty() ||
+      place.origin != OriginOf(view->Source())) {
+    return;
+  }
+  view->pickers().FillForm(place.context, place.turn, place.origin, values);
+}
+
+void TabHost::SetEngineFill(bool on) {
+  if (on == engine_fill_) return;
+  engine_fill_ = on;
+  for (auto& [id, page] : pages_) {
+    if (page.view) page.view->SetEngineFill(on);
+  }
 }
 
 void TabHost::HoldKeys(bool hold) {
@@ -898,6 +926,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
     return;
   }
   if (blocker_.enabled() && count_blocked_) view->CountBlocked();
+  view->SetEngineFill(engine_fill_);  // kept by the engine for the whole profile
   it->second.view = std::move(view);
   ApplyScheme(it->second.view->core());
   if (const Tab* tab = model_.Find(id); tab && tab->muted) it->second.view->SetMuted(true);

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/bookmarks.h"
+#include "core/form_data.h"
 #include "core/history.h"
 #include "core/internal_pages.h"
 #include "core/passwords.h"
@@ -55,6 +56,9 @@ class Pages {
     std::function<const Passwords&()> passwords;
     std::function<void(const Login& login)> copy_password;
     std::function<void(const Login& login)> remove_password;
+    std::function<const FormData&()> forms;
+    std::function<void(bool card, uint32_t id)> edit_form;  // 0 for a new one
+    std::function<void(uint32_t id)> remove_form;
     std::function<void()> import_passwords;
     std::function<void(size_t browser)> import_browser;  // of OtherBrowsers()
     std::function<const Spaces&()> spaces;

@@ -9,6 +9,7 @@ add_library(sill_core STATIC
   core/extension_package.cpp
   core/filter_lists.cpp
   core/filter_rules.cpp
+  core/form_data.cpp
   core/history.cpp
   core/json.cpp
   core/json_text.cpp

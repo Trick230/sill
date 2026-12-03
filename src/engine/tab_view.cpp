@@ -277,15 +277,17 @@ void TabView::ToggleFloatingVideo() {
   // too, where most players are.
   constexpr wchar_t kScript[] =
       LR"js((() => {
-  if (document.pictureInPictureElement) return void document.exitPictureInPicture();
   const videos = [];
+  let floating = null;
   const look = (doc) => {
     try {
+      if (doc.pictureInPictureElement) floating = doc;
       videos.push(...doc.querySelectorAll('video'));
       for (const frame of doc.querySelectorAll('iframe')) if (frame.contentDocument) look(frame.contentDocument);
     } catch {}
   };
   look(document);
+  if (floating) return void floating.exitPictureInPicture();
   const size = (v) => v.clientWidth * v.clientHeight + (v.paused ? 0 : 1e9);
   const video = videos.filter((v) => v.readyState > 0 && !v.disablePictureInPicture).sort((a, b) => size(b) - size(a))[0];
   if (video) video.requestPictureInPicture().catch(() => {});
@@ -317,7 +319,7 @@ void TabView::ToggleReadingView(bool dark) {
   const copy = (from, to) => {
     for (const n of from.childNodes) {
       if (n.nodeType === 3) { to.append(n.textContent); continue; }
-      if (n.nodeType !== 1 || n.closest('nav, aside, footer, form, button, script, style, noscript')) continue;
+      if (n.nodeType !== 1 || n.matches('nav, aside, footer, button, script, style, noscript')) continue;
       if (!keep.has(n.tagName)) { copy(n, to); continue; }
       const e = document.createElement(n.tagName);
       if (n.tagName === 'IMG') { if (!n.currentSrc && !n.src) continue; e.src = n.currentSrc || n.src; e.alt = n.alt || ''; }
@@ -442,6 +444,14 @@ void TabView::ConfigureSettings() {
         COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS |
         COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN |
         COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS);
+  }
+}
+
+void TabView::SetEngineFill(bool on) {
+  ComPtr<ICoreWebView2Settings> settings;
+  if (FAILED(view_->get_Settings(settings.Out()))) return;
+  if (const auto settings4 = SILL_AS(settings, ICoreWebView2Settings4)) {
+    settings4->put_IsGeneralAutofillEnabled(on ? TRUE : FALSE);
   }
 }
 

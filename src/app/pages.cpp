@@ -76,6 +76,10 @@ enum Action {
   kAllRegions,
   kEditFilters,
   kCountBlocked,
+  kNewAddress,
+  kNewCard,
+  kEditForm,
+  kRemoveForm,
   kCategory,  // and on, one for each
 };
 
@@ -89,6 +93,7 @@ enum Category {
   kDownloadsCategory,
   kBlockingCategory,
   kPasswordsCategory,
+  kFormsCategory,
   kPrivacy,
   kKeyboard,
   kAbout
@@ -99,17 +104,12 @@ struct CategoryLook {
   const wchar_t* name;
 };
 constexpr CategoryLook kCategories[] = {
-    {L"\uE713", L"General"},
-    {L"\uE790", L"Appearance"},
-    {L"\uE737", L"Tabs"},
-    {L"\uE716", L"Profiles and spaces"},
-    {L"\uE950", L"Memory"},
-    {L"\uEA86", L"Extensions"},
-    {L"\uE896", L"Downloads"},
-    {L"\uEA18", L"Blocking"},
-    {L"\uE8D7", L"Passwords"},
-    {L"\uE72E", L"Privacy"},
-    {L"\uE765", L"Keyboard and mouse"},
+    {L"\uE713", L"General"},   {L"\uE790", L"Appearance"},
+    {L"\uE737", L"Tabs"},      {L"\uE716", L"Profiles and spaces"},
+    {L"\uE950", L"Memory"},    {L"\uEA86", L"Extensions"},
+    {L"\uE896", L"Downloads"}, {L"\uEA18", L"Blocking"},
+    {L"\uE8D7", L"Passwords"}, {L"\uE779", L"Addresses and cards"},
+    {L"\uE72E", L"Privacy"},   {L"\uE765", L"Keyboard and mouse"},
     {L"\uE946", L"About"},
 };
 
@@ -888,6 +888,25 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
          .row = std::move(row),
          .target = {.time = login.never ? 1 : 0, .url = login.origin + L'\n' + login.user}});
   }
+  PanelRow address =
+      Card(L"\uE779", L"Addresses",
+           L"Offered in forms. While one is kept, the engine suggests nothing of its own");
+  address.buttons.push_back({.action = kNewAddress, .text = L"Add"});
+  add(kFormsCategory, std::move(address));
+  PanelRow card = Card(L"\uE8C7", L"Cards",
+                       L"Without their code. Windows Hello is asked before one is filled in");
+  card.buttons.push_back({.action = kNewCard, .text = L"Add"});
+  add(kFormsCategory, std::move(card));
+  for (const FormEntry& entry : callbacks_.forms().items()) {
+    PanelRow row = Card(entry.card ? L"\uE8C7" : L"\uE779", entry.Label(),
+                        entry.card ? entry.Value("cc-exp") : entry.Value("address-level2"));
+    // A card is not shown again, so it is only removed.
+    if (!entry.card) row.buttons.push_back({.action = kEditForm, .text = L"Edit"});
+    row.buttons.push_back({.action = kRemoveForm, .text = L"Remove"});
+    out.push_back({.category = kFormsCategory,
+                   .row = std::move(row),
+                   .target = {.time = static_cast<int64_t>(entry.id), .url = {}}});
+  }
   for (size_t i = 0; i < other_browsers_.size(); ++i) {
     PanelRow row = Card(L"\uE8B5", L"Import from " + other_browsers_[i],
                         L"Bookmarks, and the history of the last 90 days");
@@ -1243,6 +1262,16 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       }
       break;
     }
+    case kNewAddress:
+    case kNewCard:
+      callbacks_.edit_form(action == kNewCard, 0);
+      return;
+    case kEditForm:
+      callbacks_.edit_form(false, static_cast<uint32_t>(target.time));
+      return;
+    case kRemoveForm:
+      callbacks_.remove_form(static_cast<uint32_t>(target.time));
+      break;
     case kImportPasswords:
       callbacks_.import_passwords();
       return;

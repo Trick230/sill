@@ -143,6 +143,7 @@ class TabView {
 
   // Counts from now on the requests that blocking stops, as the process of the page sees them:
   // frames of other sites are not in it.
+  void SetEngineFill(bool on);  // of addresses and of what was typed before
   void CountBlocked();
   // Unless `turn_off` is false, the requests are no longer followed: the developer tools may need
   // them.

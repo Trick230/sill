@@ -79,6 +79,9 @@ constexpr wchar_t kScript[] =
   const isText = (e) => e?.localName === 'input' && ['text', 'email', 'tel'].includes(e.type) &&
       !e.readOnly && !e.matches(':disabled');
   const isSeen = (e) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden';
+  // What the page says a field is for, also after Sill told the engine to leave it.
+  const hushed = new WeakMap();
+  const hintOf = (e) => hushed.get(e) ?? (e.getAttribute('autocomplete') || '').toLowerCase();
   // Not codes that are good once, nor those of cards.
   const isSecret = (e) => e?.localName === 'input' && e.type === 'password' && !e.readOnly &&
       !e.matches(':disabled') && !/one-time-code|cc-/.test(e.autocomplete || '') &&
@@ -89,12 +92,12 @@ constexpr wchar_t kScript[] =
     const all = inputsNear(e);
     const secrets = all.filter(isSecret);
     if (secrets.length === 0) {
-      const named = isText(e) && /username|email/.test(e.autocomplete || '') ||
-          (isText(e) && e.type === 'email' && e.autocomplete !== 'off');
+      const named = isText(e) && (/username|email/.test(hintOf(e)) ||
+          (e.type === 'email' && hintOf(e) !== 'off'));
       return named ? { user: e, secrets, news: [], current: null, at: e } : null;
     }
     const before = all.slice(0, all.indexOf(secrets[0])).filter(isText);
-    const user = before.find((f) => /username/.test(f.autocomplete)) || before[before.length - 1] || null;
+    const user = before.find((f) => /username/.test(hintOf(f))) || before[before.length - 1] || null;
     if (e !== user && !secrets.includes(e)) return null;
     const made = secrets.filter((f) => f.autocomplete === 'new-password');
     // Without a hint: the same one twice, after the current one when there are three.
@@ -108,14 +111,100 @@ constexpr wchar_t kScript[] =
   // own suggestions, so that only Sill's are there. Before the engine hears of the press.
   let quiet = false;
   const hush = (e) => {
-    if (!quiet || !isText(e) || e.autocomplete === 'off') return;
+    if (!quiet || !isText(e) || hushed.has(e) || e.autocomplete === 'off') return;
     const login = loginAt(e);
-    if (login?.user === e) e.setAttribute('autocomplete', 'off');
+    if (login?.user !== e) return;
+    hushed.set(e, hintOf(e));
+    e.setAttribute('autocomplete', 'off');
   };
   addEventListener('pointerdown', (event) => { if (event.isTrusted) hush(first(event)); }, true);
   addEventListener('focusin', (event) => { if (event.isTrusted) hush(first(event)); }, true);
-  const offer = (e) => {
+  // Addresses and cards: what a field is for, said by the page, or told by its name. Never the code
+  // of a card.
+  const addressKinds = ['name', 'given-name', 'family-name', 'email', 'tel', 'street-address',
+    'address-line1', 'address-line2', 'address-level1', 'address-level2', 'postal-code', 'country',
+    'country-name'];
+  const cardKinds = ['cc-name', 'cc-number', 'cc-exp', 'cc-exp-month', 'cc-exp-year'];
+  const guesses = [
+    ['cc-exp-month', /card.?exp.*month|cc.?exp.*month|card.?month/],
+    ['cc-exp-year', /card.?exp.*year|cc.?exp.*year|card.?year/],
+    ['cc-number', /card.?num|cc.?num|numero.?cart/], ['cc-exp', /card.?exp|cc.?exp|validade/],
+    ['postal-code', /zip|postal|postcode|codigo.?postal|\bcep\b/], ['email', /e-?mail/],
+    ['tel', /phone|\btel\b|telefone|telemovel/], ['address-level2', /\b(city|town|cidade|localidade)\b/],
+    ['country-name', /\b(country|pais)\b/], ['street-address', /\b(street|address|morada|endereco)\b/],
+    ['name', /\bfull.?name\b|^name$|^nome$/],
+  ];
+  const kindOf = (e) => {
+    const select = e?.localName === 'select' && !e.multiple;
+    if (!select && !isText(e) && !(e?.localName === 'input' && ['number', 'month'].includes(e.type))) return '';
+    if (e.matches(':disabled') || !isSeen(e)) return '';
+    const tokens = hintOf(e).trim().split(/\s+/);
+    const told = tokens[tokens.length - 1];
+    if (addressKinds.includes(told) || cardKinds.includes(told)) return told;
+    if (told && told !== 'on') return '';
+    if (e.type === 'email') return 'email';
+    // In words: "shipCity" and "ship_city" are both "ship city".
+    const names = [e.name || '', e.id || ''].map((n) =>
+      n.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().replace(/[^a-z]+/g, ' ').trim());
+    const other = /\b(ip|mac|wallet|web|url|bitcoin|search)\b/;
+    return guesses.find(([, test]) => names.some((n) => test.test(n) && !other.test(n)))?.[0] || '';
+  };
+  // Where the user can see it: as large as a field is, in the page, not faint, nothing over it.
+  const isInSight = (e) => {
+    const box = e.getBoundingClientRect();
+    if (box.width < 24 || box.height < 10) return false;
+    let faint = 1;
+    for (let p = e; p instanceof Element; p = p.parentElement || p.getRootNode().host) {
+      faint *= Number(getComputedStyle(p).opacity);
+    }
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    const wide = document.documentElement.scrollWidth, high = document.documentElement.scrollHeight;
+    if (faint < 0.5 || x + scrollX < 0 || y + scrollY < 0 || x + scrollX > wide || y + scrollY > high) return false;
+    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return true;
+    const over = e.getRootNode().elementFromPoint(x, y);
+    return over === e || [...(e.labels || [])].some((l) => l.contains(over));
+  };
+  // A press of the user on the field itself, which the page did not move under it meanwhile.
+  let pressed = null;
+  const inside = (box, event) => event.clientX >= box.left && event.clientX < box.right &&
+      event.clientY >= box.top && event.clientY < box.bottom;
+  addEventListener('pointerdown', (event) => {
+    if (!event.isTrusted) return;
+    const e = first(event);
+    const box = e?.getBoundingClientRect?.();
+    pressed = box && inside(box, event) ? { e, at: String(place(e)) } : null;
+  }, true);
+  const isPressed = (e, event) => event.detail > 0 && pressed?.e === e &&
+      pressed.at === String(place(e)) && inside(e.getBoundingClientRect(), event);
+  // The fields of the same family near it. One that stands alone may be a search, or a newsletter.
+  const formAt = (e) => {
+    const kind = kindOf(e);
+    if (!kind) return null;
+    const card = cardKinds.includes(kind);
+    const all = e.form ? [...e.form.elements]
+        : [...(e.getRootNode().querySelectorAll?.('input, select') || [])];
+    const fields = [];
+    for (const f of all) {
+      const k = kindOf(f);
+      if (k && cardKinds.includes(k) === card) fields.push([k, f]);
+    }
+    return fields.length >= 2 ? { card, fields, at: e } : null;
+  };
+  let form = null;
+  const offerForm = (e) => {
+    if (target || e.localName === 'select' || !isInSight(e)) return false;
+    const found = formAt(e);
+    const at = found && place(e);
+    if (!at || at[2] < 1 || at[3] < 1) return false;
+    form = found;
+    where = at.join();
+    sendPlaced(found.card ? 'card' : 'address', ++turn, ...at, self.origin);
+    return true;
+  };
+  const offer = (e, event) => {
+    if (!isPressed(e, event)) return;
     const login = loginAt(e);
+    if (!(login?.secrets.length > 0) && offerForm(e)) return;
     if (!login || target) return;
     const at = place(e);
     if (!at || at[2] < 1 || at[3] < 1) return;
@@ -160,7 +249,7 @@ constexpr wchar_t kScript[] =
   addEventListener('click', (event) => {
     if (!event.isTrusted) return;
     const e = first(event);
-    offer(e);
+    offer(e, event);
     // What sends a form, or stands for it right after the password where there is none.
     const button = e?.closest?.('button, input[type=submit]');
     if (button?.form && button.type === 'submit') {
@@ -211,8 +300,9 @@ constexpr wchar_t kScript[] =
     if (event.isTrusted) note([...event.target.elements].find(isSecret) || [...event.target.elements].find(isText));
   }, true);
   addEventListener('input', () => {
-    if (offered) send('close');
+    if (offered || form) send('close');
     offered = null;
+    form = null;
   }, true);
   addEventListener('keydown', (event) => {
     if (event.isTrusted && event.key === 'Enter') note(first(event));
@@ -221,8 +311,9 @@ constexpr wchar_t kScript[] =
   addEventListener('scroll', away, true);
   addEventListener('resize', away);
   addEventListener('pagehide', () => {
-    if (target || offered) send('close');
+    if (target || offered || form) send('close');
     offered = null;
+    form = null;
     target = null;
     held = false;
   });
@@ -278,6 +369,49 @@ constexpr wchar_t kScript[] =
           : [login.current || login.secrets[0]];
       for (const field of fields) put(field, secret);
       (fields[0] || login.user)?.focus({ preventScroll: true });
+    },
+    fillForm(of, values) {
+      if (of !== turn || !form) return;
+      const { fields, at } = form;
+      form = null;
+      const name = values.name || '';
+      const space = name.lastIndexOf(' ');
+      const [month, year] = (values['cc-exp'] || '').split('/');
+      const all = {
+        ...values,
+        'given-name': space > 0 ? name.slice(0, space) : name,
+        'family-name': space > 0 ? name.slice(space + 1) : '',
+        'address-line1': values['street-address'],
+        'country': values['country-name'],
+        'cc-exp-month': month,
+        'cc-exp-year': year && '20' + year,
+      };
+      for (const [kind, e] of fields) {
+        let value = all[kind];
+        // As it was found: still there, seen and of the same kind.
+        if (!value || !e.isConnected || kindOf(e) !== kind || !isInSight(e)) continue;
+        // What the user wrote stays, but for the field that was pressed.
+        if (e !== at && (e.localName === 'select' ? e.selectedIndex > 0 : e.value)) continue;
+        if (e.type === 'number' && !/^\d+$/.test(value)) continue;
+        if (e.localName === 'select') {
+          const same = (a) => a.trim().toLowerCase() === value.toLowerCase() ||
+              (/^\d+$/.test(a.trim()) && /^\d+$/.test(value) &&
+               (Number(a) === Number(value) || (kind === 'cc-exp-year' && Number(a) === Number(year))));
+          const option = [...e.options].find((o) => same(o.value) || same(o.text));
+          if (!option || option.selected) continue;
+          e.selectedIndex = option.index;
+        } else {
+          if (kind === 'cc-exp-year' && e.maxLength === 2) value = year;
+          if (kind === 'cc-exp' && e.type === 'month') value = '20' + year + '-' + month;
+          // One made for two letters, say, does not hold a name.
+          if (e.maxLength > 0 && value.length > e.maxLength) continue;
+          if (e.value === value) continue;
+          e.value = value;
+        }
+        tell(e, 'input');
+        tell(e, 'change');
+      }
+      at.focus({ preventScroll: true });
     },
     // What comes next. Nothing when it is asked for again.
     next() {
@@ -518,6 +652,13 @@ void PagePickers::Fill(long long context, int turn, const std::wstring& origin,
   Evaluate(context, L"location.origin===" + ToJsonString(origin) + L"&&self.origin===" +
                         ToJsonString(origin) + L"&&self.sill&&sill.fill(" + std::to_wstring(turn) +
                         L',' + ToJsonString(user) + L',' + ToJsonString(password) + L")");
+}
+
+void PagePickers::FillForm(long long context, int turn, const std::wstring& origin,
+                           const std::wstring& values) {
+  Evaluate(context, L"location.origin===" + ToJsonString(origin) + L"&&self.origin===" +
+                        ToJsonString(origin) + L"&&self.sill&&sill.fillForm(" +
+                        std::to_wstring(turn) + L',' + values + L")");
 }
 
 void PagePickers::Closed(long long context, int turn) {

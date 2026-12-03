@@ -86,6 +86,7 @@ hold, the middle button opens all of it, and their menu renames or removes them 
 | Memory | When idle pages are suspended and discarded |
 | Downloads | Folder, asking for each file |
 | Blocking | Ads and trackers, tracking prevention, the filter lists and your own filters, sites where it is off |
+| Addresses and cards | What forms are filled with: cards without their code, and only after Windows Hello. Not in frames of other sites, nor in private tabs; cards only over https |
 | Privacy | How long history is kept, clearing it, clearing the data of sites, what sites were allowed or refused |
 | Keyboard and mouse | Shortcuts and gestures |
 
@@ -157,7 +158,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
 `%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
-in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `passwords.bin`, `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
+in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `passwords.bin`, `forms.bin` (addresses and cards), `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.
 
