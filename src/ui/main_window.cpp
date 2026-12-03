@@ -258,7 +258,10 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
 }
 
 void MainWindow::Show(int show_command) {
-  ShowWindow(hwnd_, show_command);
+  // A program that hides the windows of what it starts may open a link.
+  ShowWindow(hwnd_, show_command == SW_HIDE ? SW_SHOWNORMAL : show_command);
+  // The first call may be given the same way by Windows, whatever it asks for.
+  if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOWNORMAL);
   UpdateWindow(hwnd_);
 }
 
@@ -1561,6 +1564,7 @@ bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
   std::wstring url(static_cast<const wchar_t*>(data.lpData), length);
   if (!url.empty() && !IsWebUrl(url)) return false;
   if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
+  if (!IsWindowVisible(hwnd_)) ShowWindow(hwnd_, SW_SHOWNORMAL);
   SetForegroundWindow(hwnd_);
   if (!url.empty() && callbacks_.on_remote_url) callbacks_.on_remote_url(std::move(url));
   return true;
