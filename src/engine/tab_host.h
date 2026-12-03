@@ -76,7 +76,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;
     // That holds the cookies and the rest of a tab.
     std::function<std::wstring(TabId id)> store_of;
-    std::function<void(ICoreWebView2DownloadStartingEventArgs*, bool is_private)> on_download;
+    std::function<void(TabId id, ICoreWebView2DownloadStartingEventArgs*, bool is_private)>
+        on_download;
     std::function<void()> on_engine_gone;
     SiteZoom zoom;
     std::function<void(const SiteZoom&)> on_zoom;
@@ -119,6 +120,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void SetMuted(TabId id, bool muted);
   void ToggleFloatingVideo(TabId id);
   void ToggleReadingView(TabId id, bool dark);
+  bool ShowEngineDownloads(TabId id, bool show);  // over its page
   void ResetZoom();
   double ActiveZoom() const;  // of the page in front, 1 when it has none
   // Cookies, storage and cache of one origin, in the profile of the page in front.
@@ -314,7 +316,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   std::function<uint64_t()> clock_;
   std::function<void(TabId, const std::wstring&, const std::wstring&)> on_visit_;
   std::function<std::wstring(TabId)> store_of_;
-  std::function<void(ICoreWebView2DownloadStartingEventArgs*, bool)> on_download_;
+  std::function<void(TabId, ICoreWebView2DownloadStartingEventArgs*, bool)> on_download_;
   std::function<void()> on_engine_gone_;
   SiteZoom zoom_;
   bool zoom_saving_ = false;

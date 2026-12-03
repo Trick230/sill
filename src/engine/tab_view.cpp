@@ -299,6 +299,16 @@ void TabView::ToggleFloatingVideo() {
       nullptr);
 }
 
+bool TabView::ShowEngineDownloads(bool show) {
+  const auto view9 = SILL_AS(view_, ICoreWebView2_9);
+  if (!view9) return false;
+  engine_list_ = show;  // the engine tells of it inside the call
+  const bool done =
+      SUCCEEDED(show ? view9->OpenDefaultDownloadDialog() : view9->CloseDefaultDownloadDialog());
+  if (!done) engine_list_ = false;
+  return done;
+}
+
 void TabView::ToggleReadingView(bool dark) {
   // The text of the article only, over the page in a root of its own, which its styles do not
   // reach. The part with the most text in paragraphs is taken, and only text, headings, quotes,
@@ -498,6 +508,23 @@ void TabView::Subscribe() {
                     })
           .get(),
       &token);
+  if (const auto view9 = SILL_AS(view_, ICoreWebView2_9)) {
+    view9->add_IsDefaultDownloadDialogOpenChanged(
+        SILL_CALLBACK(IsDefaultDownloadDialogOpenChangedEventHandler,
+                      [this](ICoreWebView2* sender, IUnknown*) {
+                        const auto view =
+                            SILL_AS(ComPtr<ICoreWebView2>::Share(sender), ICoreWebView2_9);
+                        BOOL open = FALSE;
+                        if (!view || FAILED(view->get_IsDefaultDownloadDialogOpen(&open))) return;
+                        if (!open) {
+                          engine_list_ = false;
+                        } else if (!engine_list_) {
+                          view->CloseDefaultDownloadDialog();
+                        }
+                      })
+            .get(),
+        &token);
+  }
   view_->add_WindowCloseRequested(
       SILL_CALLBACK(WindowCloseRequestedEventHandler,
                     [this](ICoreWebView2*, IUnknown*) { delegate_->OnViewCloseRequested(id_); })

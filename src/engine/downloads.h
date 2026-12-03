@@ -4,9 +4,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 
 #include "core/download_list.h"
+#include "core/tab_model.h"
 #include "engine/com.h"
 #include "platform/ui_thread.h"
 
@@ -28,7 +30,15 @@ class Downloads {
 
   // A page starts one. May ask the user where to.
   // Of a private one nothing is written down.
-  void OnStarting(ICoreWebView2DownloadStartingEventArgs* args, bool is_private);
+  void OnStarting(TabId tab, ICoreWebView2DownloadStartingEventArgs* args, bool is_private);
+  // The list of the engine, over the page of a tab: only there can the user answer what it asks
+  // about a file. False when it is not shown.
+  enum class EngineList { kHide, kIfInFront, kShow };
+  void SetEngineList(std::function<bool(TabId tab, EngineList how)> engine_list) {
+    engine_list_ = std::move(engine_list);
+  }
+  bool CanAnswer(uint32_t id) const { return tabs_.contains(id); }
+  void Answer(uint32_t id);
 
   const DownloadList& list() const { return list_; }
 
@@ -42,11 +52,12 @@ class Downloads {
   void RemovePrivate();
 
  private:
-  void Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
+  void Choose(TabId tab, ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
               ComPtr<ICoreWebView2Deferral> deferral, bool is_private);
-  void Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
+  void Follow(TabId tab, ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
               bool is_private);
   void Update(uint32_t id);
+  void Ask(uint32_t id);  // when it still waits
   void Changed(bool save);
   ICoreWebView2DownloadOperation* OperationOf(uint32_t id) const;
 
@@ -58,6 +69,9 @@ class Downloads {
   HWND parent_ = nullptr;
   std::function<void()> changed_;
   std::function<void()> started_;
+  std::function<bool(TabId, EngineList)> engine_list_;
+  std::map<uint32_t, TabId> tabs_;  // of those the engine may ask about
+  std::set<uint32_t> asked_;        // those that it does, or will when they are still checked
   DownloadList list_;
   std::map<uint32_t, ComPtr<ICoreWebView2DownloadOperation>> operations_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);

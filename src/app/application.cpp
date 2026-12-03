@@ -187,9 +187,8 @@ TabHost::Config Application::HostConfig() {
       OnTabsShown();
     });
   };
-  config.on_download = [this](ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
-    downloads_.OnStarting(args, is_private);
-  };
+  config.on_download = [this](TabId id, ICoreWebView2DownloadStartingEventArgs* args,
+                              bool is_private) { downloads_.OnStarting(id, args, is_private); };
   config.on_engine_gone = [this] {
     downloads_.OnEngineGone();
     ui_thread_.Post([this] {
@@ -427,6 +426,15 @@ int Application::Run(HINSTANCE instance, int show_command) {
   pages.window = [this] { return window_.hwnd(); };
   pages_.SetCallbacks(std::move(pages));
   downloads_.Attach(window_.hwnd());
+  downloads_.SetEngineList([this](TabId id, Downloads::EngineList how) {
+    if (!running_) return false;
+    if (how == Downloads::EngineList::kShow) ShowTab(id);
+    if (how != Downloads::EngineList::kHide) {
+      if (model_.active_id() != id || IsIconic(window_.hwnd())) return false;
+      window_.HidePopover();
+    }
+    return host_.ShowEngineDownloads(id, how != Downloads::EngineList::kHide);
+  });
   downloads_.SetChanged([this] {
     window_.SetDownloading(downloads_.list().ActiveProgress());
     pages_.OnDownloadsChanged();

@@ -129,8 +129,26 @@ TEST(DownloadsRoundTrip) {
   CHECK(again.items().size() == 1);
   CHECK(again.items()[0].state == DownloadState::kFailed);  // it was under way
   CHECK(again.items()[0].path == d.path);
+  list.Find(id)->state = DownloadState::kFailed;
+  list.Find(id)->failure = DownloadFailure::kHarmful;
+  again.Decode(list.Encode());
+  CHECK(again.items().size() == 1 && again.items()[0].state == DownloadState::kFailed);
+  CHECK(again.items()[0].failure == DownloadFailure::kHarmful);
+  again.Decode("sill-downloads 1\n1\t10\t0\t0\tu\tp\n1\t99\t0\t0\tu\tp\n");
+  CHECK(again.items().empty());
+  CHECK(FailureText(DownloadFailure::kUnknown) == L"Failed");
   again.Decode("other\n");
   CHECK(again.items().empty());
+}
+
+TEST(DownloadsThatMayBeAskedAbout) {
+  CHECK(MayBeAskedAbout(L"D:/x.y/Setup.EXE") && MayBeAskedAbout(L"a.tar.gz"));
+  CHECK(!MayBeAskedAbout(L"D:/x.exe/file") && !MayBeAskedAbout(L"a.pdf") && !MayBeAskedAbout(L""));
+  Download d;
+  d.received = d.total = 5;
+  CHECK(d.IsBeingChecked());
+  d.received = 4;
+  CHECK(!d.IsBeingChecked());
 }
 
 TEST(DownloadsKeepTheActiveOnes) {

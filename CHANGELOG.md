@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- A program that SmartScreen does not know is asked about, instead of being checked for ever.
+- Downloads that fail, or are refused, say why.
 - Shortcuts of extensions, and their button when they have no page of their own.
 - Native window with a tab column and one address and search field.
 - Session saving and restoring, reopening closed tabs, one window per profile.

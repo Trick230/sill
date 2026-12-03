@@ -3,12 +3,22 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/lower_case.h"
 #include "core/records.h"
 
 namespace sill {
 namespace {
 
 constexpr std::string_view kHeader = "sill-downloads 1";
+
+// Failures that are known are written as states after these.
+constexpr int kFailureFirst = 10;
+
+int WrittenState(const Download& d) {
+  return d.state == DownloadState::kFailed && d.failure != DownloadFailure::kUnknown
+             ? kFailureFirst + static_cast<int>(d.failure)
+             : static_cast<int>(d.state);
+}
 
 }  // namespace
 
@@ -67,7 +77,7 @@ std::string DownloadList::Encode() const {
   out += '\n';
   for (const Download& d : items_) {
     if (d.transient) continue;
-    out += std::to_string(d.time) + '\t' + std::to_string(static_cast<int>(d.state)) + '\t' +
+    out += std::to_string(d.time) + '\t' + std::to_string(WrittenState(d)) + '\t' +
            std::to_string(d.received) + '\t' + std::to_string(d.total) + '\t' + ToField(d.url) +
            '\t' + ToField(d.path) + '\n';
   }
@@ -83,14 +93,17 @@ void DownloadList::Decode(std::string_view data) {
     const auto state = ToNumber(TakeField(line, '\t'));
     const auto received = ToNumber(TakeField(line, '\t'));
     const auto total = ToNumber(TakeField(line, '\t'));
+    const bool failure =
+        state && *state > kFailureFirst && *state < kFailureFirst + kDownloadFailures;
     if (!time || !state || !received || !total || *state < 0 ||
-        *state > static_cast<int>(DownloadState::kCancelled)) {
+        (*state > static_cast<int>(DownloadState::kCancelled) && !failure)) {
       continue;
     }
     Download d;
     d.id = next_id_++;
     d.time = *time;
-    d.state = static_cast<DownloadState>(*state);
+    d.state = failure ? DownloadState::kFailed : static_cast<DownloadState>(*state);
+    if (failure) d.failure = static_cast<DownloadFailure>(*state - kFailureFirst);
     if (d.IsActive()) d.state = DownloadState::kFailed;
     d.received = *received;
     d.total = *total;
@@ -98,6 +111,54 @@ void DownloadList::Decode(std::string_view data) {
     d.path = FromUtf8(line);
     if (!d.path.empty()) items_.push_back(std::move(d));
   }
+}
+
+bool MayBeAskedAbout(std::wstring_view path) {
+  const std::wstring name = LowerCase(FileName(path));
+  const size_t dot = name.rfind(L'.');
+  if (dot == std::wstring::npos) return false;
+  constexpr std::wstring_view kTypes[] = {
+      L"7z",          L"appinstaller", L"appx", L"bat", L"cab",  L"chm",        L"cmd",
+      L"com",         L"cpl",          L"dll",  L"exe", L"gz",   L"hta",        L"img",
+      L"inf",         L"iso",          L"jar",  L"js",  L"jse",  L"lnk",        L"msc",
+      L"msi",         L"msix",         L"msp",  L"pif", L"ps1",  L"rar",        L"reg",
+      L"scr",         L"sys",          L"tar",  L"url", L"vbe",  L"vbs",        L"vhd",
+      L"vhdx",        L"wsf",          L"xll",  L"xz",  L"zip",  L"appxbundle", L"msu",
+      L"application", L"jnlp",         L"tgz",  L"bz2", L"docm", L"xlsm",       L"pptm",
+      L"psm1",        L"scf",          L"ws",   L"wsh", L"vb",   L"msixbundle"};
+  return std::ranges::find(kTypes, std::wstring_view(name).substr(dot + 1)) != std::end(kTypes);
+}
+
+std::wstring FailureText(DownloadFailure failure) {
+  switch (failure) {
+    case DownloadFailure::kHarmful:
+      return L"Refused: it may be harmful";
+    case DownloadFailure::kPolicy:
+      return L"Refused by the rules of this PC";
+    case DownloadFailure::kUnchecked:
+      return L"Refused: it could not be checked";
+    case DownloadFailure::kSpace:
+      return L"Failed: the disk is full";
+    case DownloadFailure::kAccess:
+      return L"Failed: the folder cannot be written to";
+    case DownloadFailure::kName:
+      return L"Failed: the name is too long";
+    case DownloadFailure::kTooLarge:
+      return L"Failed: the file is too large";
+    case DownloadFailure::kFile:
+      return L"Failed: the file could not be written";
+    case DownloadFailure::kNetwork:
+      return L"Failed: the connection was lost";
+    case DownloadFailure::kServer:
+      return L"Failed: the site did not give the file";
+    case DownloadFailure::kRights:
+      return L"Failed: the site did not allow it";
+    case DownloadFailure::kCertificate:
+      return L"Failed: the site could not be trusted";
+    case DownloadFailure::kUnknown:
+      break;
+  }
+  return L"Failed";
 }
 
 std::wstring SizeText(int64_t bytes) {

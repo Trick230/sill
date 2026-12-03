@@ -62,6 +62,10 @@ events come back the same way. The view may not go anywhere else, as another pag
 The engine only gives the icon of a site at 16 pixels on a screen of 96 dpi, so the page is asked to draw it at 64, and
 the small one is used when it cannot.
 
+The list of downloads of the engine is closed as it opens, as Sill has its own. It is opened when a file is all there and
+still not given: the engine then asks whether to keep it, and only answers to its own list, which holds nothing of the
+downloads that were said to be handled.
+
 ## Profiles and spaces
 A tab belongs to a space, and a space to a store: that of its profile, or its own. The name of the store is that of the
 profile of the engine its views are made in, and is part of the names of the history and bookmarks files. `Blocker`,

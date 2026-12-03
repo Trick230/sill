@@ -25,6 +25,7 @@ enum Action {
   kShowFile,
   kPause,
   kResume,
+  kAnswer,
   kCancel,
   kRetry,
   kClearDownloads,
@@ -204,6 +205,7 @@ std::wstring StateText(const Download& d, bool exists) {
   const std::wstring total = SizeText(d.total);
   switch (d.state) {
     case DownloadState::kRunning:
+      if (d.IsBeingChecked()) return L"Being checked, " + total;
       return SizeText(d.received) + (total.empty() ? L"" : L" of " + total);
     case DownloadState::kPaused:
       return L"Paused, " + SizeText(d.received) + (total.empty() ? L"" : L" of " + total);
@@ -212,7 +214,7 @@ std::wstring StateText(const Download& d, bool exists) {
     case DownloadState::kCancelled:
       return L"Cancelled";
     default:
-      return L"Failed";
+      return FailureText(d.failure);
   }
 }
 
@@ -638,14 +640,16 @@ std::vector<PanelRow> Pages::DownloadRows() {
     row.icon_url = d.url;
     if (d.IsActive()) {
       row.progress = static_cast<float>(std::max(d.Progress(), 0.0));
-      row.buttons.push_back(d.state == DownloadState::kPaused ? PanelButton{kResume, L"Resume"}
-                                                              : PanelButton{kPause, L"Pause"});
+      row.buttons.push_back(d.IsBeingChecked() && downloads_.CanAnswer(d.id)
+                                ? PanelButton{kAnswer, L"Look"}
+                            : d.state == DownloadState::kPaused ? PanelButton{kResume, L"Resume"}
+                                                                : PanelButton{kPause, L"Pause"});
       row.buttons.push_back({kCancel, L"Cancel"});
     } else {
       if (exists) {
         row.action = kOpenFile;
         row.buttons.push_back({kShowFile, L"Show in folder"});
-      } else if (IsWebUrl(d.url)) {
+      } else if (IsWebUrl(d.url) && d.failure != DownloadFailure::kHarmful) {
         row.buttons.push_back({kRetry, L"Download again"});
       }
       row.remove = kRemove;
@@ -671,6 +675,9 @@ void Pages::OnDownloadAction(const Target& target, int action) {
       break;
     case kPause:
       downloads_.Pause(target.download);
+      break;
+    case kAnswer:
+      downloads_.Answer(target.download);
       break;
     case kResume:
       downloads_.Resume(target.download);
@@ -760,6 +767,7 @@ PopoverPage Pages::MakePopover(InternalPage which) {
       Target target{.url = d.url, .download = d.id};
       if (d.IsActive()) {
         item.progress = static_cast<float>(std::max(d.Progress(), 0.0));
+        if (d.IsBeingChecked() && downloads_.CanAnswer(d.id)) target.action = kAnswer;
         item.side = kGlyphCross;
         target.side = kCancel;
         item.side_name = L"Cancel";
@@ -768,7 +776,7 @@ PopoverPage Pages::MakePopover(InternalPage which) {
         item.side_name = L"Show in folder";
         target.action = kOpenFile;
         target.side = kShowFile;
-      } else if (IsWebUrl(d.url)) {
+      } else if (IsWebUrl(d.url) && d.failure != DownloadFailure::kHarmful) {
         item.side = kGlyphAgain;
         item.side_name = L"Download again";
         target.side = kRetry;

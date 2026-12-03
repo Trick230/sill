@@ -861,6 +861,11 @@ void TabHost::ToggleReadingView(TabId id, bool dark) {
   if (TabView* view = ViewOf(id)) view->ToggleReadingView(dark);
 }
 
+bool TabHost::ShowEngineDownloads(TabId id, bool show) {
+  TabView* view = ViewOf(id);
+  return view && view->ShowEngineDownloads(show);
+}
+
 void TabHost::ToggleFloatingVideo(TabId id) {
   if (TabView* view = ViewOf(id)) view->ToggleFloatingVideo();
 }
@@ -1163,7 +1168,7 @@ void TabHost::OnViewContent(TabId id, std::wstring url, bool error) {
 void TabHost::OnViewMoved(TabId id) { NoteVisit(id); }
 
 void TabHost::OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) {
-  if (on_download_) on_download_(args, StoreOf(id) == kPrivateStore);
+  if (on_download_) on_download_(id, args, StoreOf(id) == kPrivateStore);
 }
 
 void TabHost::NoteVisit(TabId id) {

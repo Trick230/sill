@@ -12,7 +12,50 @@ namespace sill {
 namespace {
 
 constexpr size_t kMaxUrl = 2'048;
+constexpr UINT kAskMs = 1'500;     // that a file is checked before the user is asked about it
 constexpr uint64_t kTellMs = 250;  // how often progress is told
+
+DownloadFailure FailureOf(COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason) {
+  switch (reason) {
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_MALICIOUS:
+      return DownloadFailure::kHarmful;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED_BY_POLICY:
+      return DownloadFailure::kPolicy;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED:
+      return DownloadFailure::kUnchecked;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE:
+      return DownloadFailure::kSpace;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED:
+      return DownloadFailure::kAccess;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NAME_TOO_LONG:
+      return DownloadFailure::kName;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_LARGE:
+      return DownloadFailure::kTooLarge;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_FAILED:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TRANSIENT_ERROR:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_SHORT:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_HASH_MISMATCH:
+      return DownloadFailure::kFile;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN:
+      return DownloadFailure::kNetwork;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNEXPECTED_RESPONSE:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH:
+      return DownloadFailure::kServer;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED:
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN:
+      return DownloadFailure::kRights;
+    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CERTIFICATE_PROBLEM:
+      return DownloadFailure::kCertificate;
+    default:
+      return DownloadFailure::kUnknown;
+  }
+}
 
 }  // namespace
 
@@ -26,15 +69,20 @@ void Downloads::Configure(std::wstring folder, bool ask_where) {
   ask_where_ = ask_where;
 }
 
-void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args, bool is_private) {
-  args->put_Handled(TRUE);  // the engine shows no list of its own
+void Downloads::OnStarting(TabId tab, ICoreWebView2DownloadStartingEventArgs* args,
+                           bool is_private) {
+  CoString named;
+  args->get_ResultFilePath(named.Out());
+  // The engine shows no list of its own, unless it may have something to ask there: without it the
+  // file would wait for ever.
+  if (!MayBeAskedAbout(named.c_str())) args->put_Handled(TRUE);
   if (ask_where_) {
     ComPtr<ICoreWebView2Deferral> deferral;
     if (FAILED(args->GetDeferral(deferral.Out()))) return;
     // The dialog has a message loop of its own, which must not run inside the engine's call.
-    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), deferral, is_private,
+    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), tab, deferral, is_private,
                      shared = ComPtr<ICoreWebView2DownloadStartingEventArgs>::Share(args)] {
-      if (!alive.expired()) Choose(shared, deferral, is_private);
+      if (!alive.expired()) Choose(tab, shared, deferral, is_private);
     });
     return;
   }
@@ -49,10 +97,10 @@ void Downloads::OnStarting(ICoreWebView2DownloadStartingEventArgs* args, bool is
     });
     args->put_ResultFilePath(path.c_str());
   }
-  Follow(args, path, is_private);
+  Follow(tab, args, path, is_private);
 }
 
-void Downloads::Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
+void Downloads::Choose(TabId tab, ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
                        ComPtr<ICoreWebView2Deferral> deferral, bool is_private) {
   CoString suggested;
   args->get_ResultFilePath(suggested.Out());
@@ -62,7 +110,8 @@ void Downloads::Choose(ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
   const auto path = PickSaveName(parent_, start);
   if (path) {
     args->put_ResultFilePath(path->c_str());
-    if (!alive.expired()) Follow(args.get(), *path, is_private);
+    if (MayBeAskedAbout(*path)) args->put_Handled(FALSE);  // under another name
+    if (!alive.expired()) Follow(tab, args.get(), *path, is_private);
   } else {
     args->put_Cancel(TRUE);
   }
@@ -82,8 +131,8 @@ void Downloads::RemovePrivate() {
   if (!ids.empty()) Changed(true);
 }
 
-void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
-                       bool is_private) {
+void Downloads::Follow(TabId tab, ICoreWebView2DownloadStartingEventArgs* args,
+                       const std::wstring& path, bool is_private) {
   ComPtr<ICoreWebView2DownloadOperation> operation;
   if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
   CoString url;
@@ -96,6 +145,11 @@ void Downloads::Follow(ICoreWebView2DownloadStartingEventArgs* args, const std::
   download.transient = is_private;
   const uint32_t id = list_.Add(std::move(download));
   operations_[id] = operation;
+  BOOL handled = FALSE;
+  args->get_Handled(&handled);
+  if (!handled) {
+    tabs_[id] = tab;
+  }
   const std::weak_ptr<int> alive = alive_;
   EventRegistrationToken token;
   operation->add_BytesReceivedChanged(
@@ -144,14 +198,36 @@ void Downloads::Update(uint32_t id) {
     download->state = DownloadState::kCancelled;
   } else {
     download->state = DownloadState::kFailed;
+    download->failure = FailureOf(reason);
+  }
+  bool tell = download->state != before;
+  if (download->IsBeingChecked() && tabs_.contains(id) && asked_.insert(id).second) {
+    tell = true;  // there is something to press
+    ui_thread_.PostDelayed(kAskMs, [this, alive = std::weak_ptr<int>(alive_), id] {
+      if (!alive.expired()) Ask(id);
+    });
   }
   if (!download->IsActive()) {
+    if (const auto it = tabs_.find(id); it != tabs_.end()) {
+      const TabId tab = it->second;
+      tabs_.erase(it);
+      // Unless it asks about another one.
+      const bool last = std::ranges::none_of(asked_, [this, tab](uint32_t other) {
+        const auto found = tabs_.find(other);
+        return found != tabs_.end() && found->second == tab;
+      });
+      if (asked_.erase(id) > 0 && last) {
+        ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), tab] {
+          if (!alive.expired() && engine_list_) engine_list_(tab, EngineList::kHide);
+        });
+      }
+    }
     // Not inside the operation's own event.
     ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
       if (!alive.expired()) operations_.erase(id);
     });
   }
-  Changed(download->state != before);
+  Changed(tell);
 }
 
 void Downloads::Changed(bool save) {
@@ -169,12 +245,31 @@ ICoreWebView2DownloadOperation* Downloads::OperationOf(uint32_t id) const {
 
 void Downloads::OnEngineGone() {
   operations_.clear();
+  tabs_.clear();
+  asked_.clear();
   std::vector<uint32_t> lost;
   for (const Download& item : list_.items()) {
     if (item.IsActive()) lost.push_back(item.id);
   }
   for (const uint32_t id : lost) list_.Find(id)->state = DownloadState::kFailed;
   if (!lost.empty()) Changed(true);
+}
+
+void Downloads::Ask(uint32_t id) {
+  const Download* waiting = list_.Find(id);
+  const auto it = tabs_.find(id);
+  if (!waiting || it == tabs_.end() || !waiting->IsBeingChecked()) {
+    asked_.erase(id);  // it was paused, and may come back to it
+    return;
+  }
+  // The user may be at something else: the card says that it waits.
+  if (!engine_list_ || engine_list_(it->second, EngineList::kIfInFront)) return;
+  if (started_) started_();
+}
+
+void Downloads::Answer(uint32_t id) {
+  const auto it = tabs_.find(id);
+  if (it != tabs_.end() && engine_list_) engine_list_(it->second, EngineList::kShow);
 }
 
 void Downloads::Pause(uint32_t id) {

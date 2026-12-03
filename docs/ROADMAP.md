@@ -76,7 +76,7 @@ being the default browser; addresses and cards, cards behind Windows Hello.
 | --- | --- |
 | Essential | Making a passkey (the engine offers them, untried by hand) |
 | Essential | Updates, which need releases that are public |
-| Essential | Downloads that SmartScreen refuses (not tested) |
+| Essential | Downloads that SmartScreen refuses: the list says so, and one that it does not know is asked about in the list of the engine; keeping one is untried by hand, and so is a file that is refused |
 | Important | Extensions: rights to the page in front on a click (activeTab), which the protocol cannot give; cards in frames of other sites; opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |
 | Decision | Translation, which needs a service outside that sees the pages; synchronisation, which needs a place to keep the data |

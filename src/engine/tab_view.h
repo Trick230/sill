@@ -121,6 +121,8 @@ class TabView {
   void ToggleFloatingVideo();
   // Only the text of the article, in a view of its own over the page, or the page again.
   void ToggleReadingView(bool dark);
+  // The list of downloads of the engine, which else is closed as it opens.
+  bool ShowEngineDownloads(bool show);
   void Show(const RECT& bounds);
   void Hide();
   void SetBounds(const RECT& bounds);
@@ -197,6 +199,7 @@ class TabView {
   std::wstring bad_certificate_;
   std::wstring bad_certificate_host_;
   std::wstring loading_uri_;
+  bool engine_list_ = false;  // its list of downloads may be seen
   bool navigating_ = false;
   COREWEBVIEW2_WEB_ERROR_STATUS certificate_status_{};
   bool error_page_ = false;      // what is there instead of the page
