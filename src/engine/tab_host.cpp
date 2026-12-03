@@ -323,17 +323,36 @@ void TabHost::LayoutTools() {
   if (delegate_) delegate_->OnHostPageChanged();
 }
 
-RECT TabHost::ToolsBounds() const {
-  const int room = static_cast<int>(bounds_.right - bounds_.left);
-  const int wanted = tools_width_ > 0 ? tools_width_ : room * 2 / 5;
+RECT TabHost::Room() const {
   RECT r = bounds_;
+  if (side_room_ > 0) r.right = std::max(r.left, r.right - side_room_ - kToolsGap);
+  return r;
+}
+
+RECT TabHost::SideBounds() const {
+  RECT r = bounds_;
+  r.left = std::max(r.left, r.right - side_room_);
+  return r;
+}
+
+void TabHost::SetSideRoom(int width) {
+  if (width == side_room_) return;
+  side_room_ = width;
+  SetBounds(bounds_);
+}
+
+RECT TabHost::ToolsBounds() const {
+  const RECT room_rect = Room();
+  const int room = static_cast<int>(room_rect.right - room_rect.left);
+  const int wanted = tools_width_ > 0 ? tools_width_ : room * 2 / 5;
+  RECT r = room_rect;
   r.left = r.right - std::clamp(wanted, room / 5, std::max(room * 4 / 5, room / 5));
   return r;
 }
 
 RECT TabHost::PageBounds() const {
-  if (!tools_shown_) return bounds_;
-  RECT r = bounds_;
+  RECT r = Room();
+  if (!tools_shown_) return r;
   r.right = std::max(r.left, ToolsBounds().left - kToolsGap);
   return r;
 }

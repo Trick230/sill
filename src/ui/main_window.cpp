@@ -232,8 +232,9 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
   if (!dialog_.Create(hwnd_, instance) || !link_.Create(hwnd_, instance) ||
       !page_button_.Create(hwnd_, instance,
                            [this] { callbacks_.on_command(Command::kAddExtension); }) ||
-      !extension_.Create(hwnd_, instance, callbacks_.extension) || !zoom_.Create(hwnd_, instance) ||
-      !values_.Create(hwnd_, instance) || !notices_.Create(instance)) {
+      !CreateSidePanel(instance) || !extension_.Create(hwnd_, instance, callbacks_.extension) ||
+      !zoom_.Create(hwnd_, instance) || !values_.Create(hwnd_, instance) ||
+      !notices_.Create(instance)) {
     return false;
   }
   popover_.SetClicked(callbacks_.on_popover);
@@ -344,6 +345,7 @@ void MainWindow::Layout() {
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
   host_.SetBounds(page);
+  side_.MoveDocked(host_.SideBounds());
   host_.SetToolsAllowed(!fullscreen_);
   find_.MoveTo(FindCorner(), dpi_);
   dialog_.MoveTo(PageOnScreen(), dpi_);
@@ -471,6 +473,22 @@ void MainWindow::ShowSiteCard(PopoverPage content) {
   place.dpi = dpi_;
   ClientToScreen(hwnd_, &place.corner);
   popover_.Show(std::move(content), place, theme_, false, HasMotion());
+}
+
+bool MainWindow::CreateSidePanel(HINSTANCE instance) {
+  ExtensionPopup::Callbacks side = callbacks_.extension;
+  side.on_hidden = [this] { host_.SetSideRoom(0); };
+  return side_.CreateDocked(hwnd_, instance, std::move(side));
+}
+
+void MainWindow::ShowSidePanel(const std::wstring& url) {
+  constexpr int kSideWidth = 360;  // as other browsers have it
+  const bool again = side_.visible() && side_.url() == url;
+  side_.Hide();
+  if (again) return;
+  if (fullscreen_) OnHostFullscreen(false);
+  host_.SetSideRoom(Scale(kSideWidth, dpi_));
+  side_.ShowDocked(url, host_.SideBounds());
 }
 
 void MainWindow::ShowExtension(const std::wstring& url) {

@@ -139,6 +139,10 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnBookmarksChanged();
   void SetSpaces(SpaceStrip spaces, Color wash);
   void ShowExtension(const std::wstring& url);
+  // The side panel of an extension, at the right of the pages; again to close it.
+  void ShowSidePanel(const std::wstring& url);
+  bool side_panel_visible() const { return side_.visible(); }
+  bool CreateSidePanel(HINSTANCE instance);
   void SetExtensionIcon(const std::wstring& key, const std::string& png) { icons_.Put(key, png); }
   bool extension_visible() const { return extension_.visible(); }
   // A button over the page, or none.
@@ -284,6 +288,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   Tip page_button_{painter_};
   std::wstring page_button_text_;
   ExtensionPopup extension_;
+  ExtensionPopup side_;
   ValuePicker values_{painter_};
   Notices notices_{painter_, icons_};
   ProblemView problem_;

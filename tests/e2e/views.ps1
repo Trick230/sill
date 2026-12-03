@@ -57,5 +57,17 @@ foreach ($want in '2', 'none') {
   Invoke-Named (Get-Owned 'SillPopover') 'Reading view'
   Test-That "the reading view is there: $want" (Wait-For { (& $reading) -eq $want } 4) (& $reading)
 }
+
+'side panel'
+# Of a page of the site, as an extension with one cannot be added in the tests: the docking is the same.
+$width = { try { [int](Invoke-Page $port "$($web.Url)/story" 'innerWidth') } catch { 0 } }
+$before = & $width
+[void](Get-State ToggleSidePanel)
+Test-That 'a side panel opens at the right of the pages' (Wait-For { (Get-State SidePanel) -eq 1 } 3)
+$views = { @(Invoke-RestMethod "http://127.0.0.1:$port/json/list" | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -like '*/side-panel' }).Count }
+Test-That 'with its page in it' (Wait-For { (& $views) -eq 1 } 5) "($(& $views))"
+Test-That 'and the pages make room for it' (Wait-For { $before - (& $width) -ge 350 } 3) "($before -> $(& $width))"
+[void](Get-State ToggleSidePanel)
+Test-That 'and it closes again' (Wait-For { (Get-State SidePanel) -eq 0 -and (& $width) -eq $before } 3) "($(& $width))"
 Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS
 Stop-WebServer $web

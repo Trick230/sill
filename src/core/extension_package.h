@@ -57,9 +57,10 @@ struct ExtensionManifest {
   std::wstring description;
   std::string version;
   int manifest_version = 0;
-  std::string popup;    // a path, or empty
-  std::string options;  // the same
-  std::string icon;     // the one nearest to 32 pixels
+  std::string popup;       // a path, or empty
+  std::string options;     // the same
+  std::string side_panel;  // the same, of the page beside the pages
+  std::string icon;        // the one nearest to 32 pixels
   std::string default_locale;
   std::vector<std::wstring> abilities;  // what it can do that is worth saying
   std::set<std::string> rights;         // all that it asks for, as it is written

@@ -93,3 +93,10 @@ TEST(UpdatesAreRead) {
   CHECK(UpdateVersion("<app><updatecheck status=\"noupdate\" version=\"2.0\"/>").empty());
   CHECK(UpdateVersion("").empty());
 }
+
+TEST(ManifestsNameTheirSidePanel) {
+  const auto manifest = ReadManifest(
+      R"({"name":"N","version":"1","manifest_version":3,"side_panel":{"default_path":"side.html"}})",
+      {});
+  CHECK(manifest && manifest->side_panel == "side.html" && manifest->popup.empty());
+}

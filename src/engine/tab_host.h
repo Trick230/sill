@@ -103,6 +103,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   // The developer tools of the active page, beside it. Closes them when they are there.
   void ToggleDevTools();
   bool tools_visible() const { return tools_shown_; }
+  // Room kept at the right for the side panel of an extension; 0 for none.
+  void SetSideRoom(int width);
+  RECT SideBounds() const;
   // For the tests: 0 none, 1 their place is there, 2 their view, 3 they show the page.
   int tools_stage() const;
   RECT ToolsGap() const;  // between the page and them, where they are resized
@@ -266,6 +269,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OpenDevTools(TabId id, std::optional<POINT> inspect);
   void CloseDevTools();
   void LayoutTools();
+  RECT Room() const;        // of the pages and the tools, without that of the side panel
   RECT PageBounds() const;  // without the room of the tools
   RECT ToolsBounds() const;
   void ShowIfActive(TabId id);
@@ -321,6 +325,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   TabId tools_tab_ = kNoTab;
   HWND tools_window_ = nullptr;  // holds them, so that they are not taken for a page
   int tools_width_ = 0;          // 0 for the usual part of the room
+  int side_room_ = 0;            // of the side panel of an extension, at the right
   bool tools_allowed_ = true;
   bool tools_shown_ = false;
   std::optional<POINT> tools_inspect_;

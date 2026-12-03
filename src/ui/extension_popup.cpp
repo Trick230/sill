@@ -82,7 +82,7 @@ bool ExtensionPopup::Create(HWND owner, HINSTANCE instance, Callbacks callbacks)
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
-  if (!RegisterClassExW(&wc)) return false;
+  if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
   if (!CreateWindowExW(WS_EX_TOOLWINDOW, kClass, L"", WS_POPUP | WS_CLIPCHILDREN, 0, 0, 0, 0, owner,
                        nullptr, instance, this)) {
     return false;
@@ -91,10 +91,56 @@ bool ExtensionPopup::Create(HWND owner, HINSTANCE instance, Callbacks callbacks)
   return true;
 }
 
+bool ExtensionPopup::CreateDocked(HWND parent, HINSTANCE instance, Callbacks callbacks) {
+  owner_ = parent;
+  callbacks_ = std::move(callbacks);
+  docked_ = true;
+  WNDCLASSEXW wc{};
+  wc.cbSize = sizeof(wc);
+  wc.lpfnWndProc = WndProc;
+  wc.hInstance = instance;
+  wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+  wc.lpszClassName = kClass;
+  if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+  return CreateWindowExW(0, kClass, L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0, parent, nullptr,
+                         instance, this) != nullptr;
+}
+
+void ExtensionPopup::ShowDocked(const std::wstring& url, const RECT& rect) {
+  Hide();
+  if (!hwnd_) return;
+  url_ = url;
+  alive_ = std::make_shared<int>(0);
+  visible_ = true;
+  MoveDocked(rect);
+  if (!callbacks_.make_view(hwnd_, [this, alive = std::weak_ptr<int>(alive_),
+                                    url](ICoreWebView2Controller* controller) {
+        if (alive.expired() || !controller) {
+          if (controller) controller->Close();
+          if (!alive.expired()) PostMessageW(hwnd_, kClose, 0, 0);
+          return;
+        }
+        OnMade(controller, url);
+      })) {
+    Hide();
+    return;
+  }
+  ShowWindow(hwnd_, SW_SHOWNA);
+}
+
+void ExtensionPopup::MoveDocked(const RECT& rect) {
+  if (!hwnd_ || !visible_) return;
+  const int width = static_cast<int>(rect.right - rect.left);
+  const int height = static_cast<int>(rect.bottom - rect.top);
+  SetWindowPos(hwnd_, HWND_TOP, rect.left, rect.top, width, height, SWP_NOACTIVATE);
+  if (controller_) controller_->put_Bounds({0, 0, width, height});
+}
+
 void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, bool below,
                           int room, UINT dpi, const Theme& theme) {
   Hide();
   if (!hwnd_) return;
+  url_ = url;
   corner_ = corner;
   at_right_ = at_right;
   below_ = below;
@@ -200,6 +246,12 @@ void ExtensionPopup::OnMade(ICoreWebView2Controller* controller, const std::wstr
                                                                  url](HRESULT, LPCWSTR) {
         if (!alive.expired() && view_) view_->Navigate(url.c_str());
       }).get());
+  if (docked_) {
+    RECT client{};
+    GetClientRect(hwnd_, &client);
+    controller_->put_Bounds(client);
+    return;  // as large as its part of the window, and the focus stays where it is
+  }
   controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
   SetTimer(hwnd_, kMeasureTimer, kMeasureMs, nullptr);
 }
@@ -239,8 +291,10 @@ void ExtensionPopup::Hide() {
   visible_ = false;
   alive_.reset();
   KillTimer(hwnd_, kMeasureTimer);
-  if (GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
+  if (!docked_ && GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
   ShowWindow(hwnd_, SW_HIDE);
+  url_.clear();
+  if (docked_ && callbacks_.on_hidden) callbacks_.on_hidden();
   view_.Reset();
   const ComPtr<ICoreWebView2Controller> closing = std::exchange(controller_, {});
   if (closing) closing->Close();

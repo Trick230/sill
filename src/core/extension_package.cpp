@@ -272,6 +272,7 @@ std::optional<ExtensionManifest> ReadManifest(std::string_view manifest, const J
   out.popup = action["default_popup"].string;
   out.options = m["options_ui"]["page"].string;
   if (out.options.empty()) out.options = m["options_page"].string;
+  out.side_panel = m["side_panel"]["default_path"].string;
   int best = 0;
   for (const Json* icons : {&action["default_icon"], &m["icons"]}) {
     if (icons->type == Json::Type::kString && out.icon.empty()) out.icon = icons->string;

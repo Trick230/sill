@@ -64,6 +64,8 @@ enum TestQuery : WPARAM {
   kFrames,
   kToolsStage,
   kBlocked,
+  kSidePanel,        // whether one is shown
+  kToggleSidePanel,  // of the site in front, as no extension can be added in the tests
 };
 
 // Not one of those that are kept.
@@ -780,9 +782,21 @@ void Application::OpenExtension(const ExtensionInfo& info) {
     if (host_.ActiveStatus() == PageStatus::kLive || host_.live_count() > 0) {
       window_.ShowExtension(base + FromUtf8(info.manifest.popup));
     }
+  } else if (!info.manifest.side_panel.empty()) {
+    OpenSidePanel(info);
   } else if (!info.manifest.options.empty()) {
     model_.Add(base + FromUtf8(info.manifest.options), true);
   }
+}
+
+void Application::OpenSidePanel(const ExtensionInfo& info) {
+  if (!info.enabled || info.manifest.side_panel.empty()) return;
+  if (info.manifest.side_panel.find("..") != std::string::npos) return;
+  // Its page is made in the store in front, which needs the engine running.
+  if (host_.ActiveStatus() != PageStatus::kLive && host_.live_count() == 0) return;
+  window_.ShowSidePanel(L"chrome-extension://" + FromUtf8(info.item.id) + L"/" +
+                        FromUtf8(info.manifest.side_panel));
+  window_.HidePopover();
 }
 
 PopoverPage Application::ExtensionsCard() {
@@ -801,6 +815,11 @@ PopoverPage Application::ExtensionsCard() {
     page.items.push_back({.text = info.manifest.name,
                           .detail = info.enabled ? FromUtf8(info.version) : L"Off",
                           .icon_url = key});
+    // One with a popup opens that, and has its side panel beside it.
+    if (info.enabled && !info.manifest.popup.empty() && !info.manifest.side_panel.empty()) {
+      page.items.back().side = L"\uE89F";
+      page.items.back().side_name = L"Side panel";
+    }
   }
   return page;
 }
@@ -1223,6 +1242,8 @@ void Application::OnPopover(Popover::Part part, size_t index) {
     const std::vector<ExtensionInfo>& all = host_.extensions().Of(host_.ActiveStore());
     if (part == Popover::Part::kAll) {
       pages_.OpenExtensions();
+    } else if (index < all.size() && part == Popover::Part::kSide) {
+      OpenSidePanel(all[index]);
     } else if (index < all.size()) {
       OpenExtension(ExtensionInfo(all[index]));
     }
@@ -1578,6 +1599,15 @@ bool Application::OnTestMessage(UINT message, WPARAM wparam, LRESULT* result) {
       break;
     case kBlocked:
       *result = host_.BlockedOn(model_.active_id());
+      break;
+    case kSidePanel:
+      *result = window_.side_panel_visible();
+      break;
+    case kToggleSidePanel:
+      if (const Tab* tab = model_.Find(model_.active_id())) {
+        window_.ShowSidePanel(OriginOf(tab->url) + L"/side-panel");
+      }
+      *result = 1;
       break;
     case kPageButton:
       *result = window_.page_button_visible();
