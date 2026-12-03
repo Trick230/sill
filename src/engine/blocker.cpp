@@ -7,6 +7,7 @@
 #include <thread>
 #include <utility>
 
+#include "core/base64.h"
 #include "core/cosmetic_rules.h"
 #include "core/filter_rules.h"
 #include "core/scriptlets.h"
@@ -189,7 +190,19 @@ bool WriteStandIns(const std::wstring& dir) {
     sound += frame;
   }
   const std::string_view gif(reinterpret_cast<const char*>(kGif), sizeof(kGif));
-  return EnsureDirectory(dir) && EnsureFile(dir + L"\\google-ima.js", kImaStandIn) &&
+  const std::string video = DecodeBase64(kVideoStandIn).value_or("");
+  return EnsureDirectory(dir) && EnsureFile(dir + L"\\adsbygoogle.js", kAdsByGoogleStandIn) &&
+         EnsureFile(dir + L"\\gpt.js", kGptStandIn) && EnsureFile(dir + L"\\gtm.js", kGtmStandIn) &&
+         EnsureFile(dir + L"\\analytics.js", kAnalyticsStandIn) &&
+         EnsureFile(dir + L"\\apstag.js", kApstagStandIn) &&
+         EnsureFile(dir + L"\\ads.js", kAdsStandIn) && EnsureFile(dir + L"\\noop.json", "{}") &&
+         EnsureFile(dir + L"\\vast2.xml", "<VAST version='2.0'></VAST>") &&
+         EnsureFile(dir + L"\\vast3.xml", "<VAST version='3.0'></VAST>") &&
+         EnsureFile(dir + L"\\vmap.xml",
+                    "<vmap:VMAP xmlns:vmap='http://www.iab.net/videosuite/vmap' "
+                    "version='1.0'></vmap:VMAP>") &&
+         EnsureFile(dir + L"\\noop.mp4", video) &&
+         EnsureFile(dir + L"\\google-ima.js", kImaStandIn) &&
          EnsureFile(dir + L"\\fingerprint2.js", kFingerprintStandIn) &&
          EnsureFile(dir + L"\\noop.js", "(() => {})();\n") &&
          EnsureFile(dir + L"\\noop.txt", "\n") && EnsureFile(dir + L"\\noop.css", "\n") &&
@@ -220,7 +233,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 // What the files on disk were made from. A trusted list has a "+" before it: it gives other files.
 std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted,
                       std::string_view user_filters) {
-  std::string out = "9\n";  // raised when the same lists give other files
+  std::string out = "10\n";  // raised when the same lists give other files
   for (size_t i = 0; i < lists.size(); ++i) {
     out += (trusted[i] ? "+" : "") + ToUtf8(lists[i]) + '\n';
   }

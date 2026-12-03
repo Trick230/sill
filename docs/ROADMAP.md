@@ -59,15 +59,14 @@ Then, none of them measured yet: a profile-guided build; suspending sooner, whic
 
 ## Blocking
 Working: network rules (regular expressions too, in the forms the engine reads as the lists mean them), hiding with
-styles and with a script, twenty-nine kinds of script filters and twelve more for the lists of uBlock Origin itself
-(97% of the script filters of the lists, YouTube apart), stand-ins for what pages wait for, google-ima and fingerprint2 included, the
+styles and with a script, 42 kinds of script filters and 20 more for the lists of uBlock Origin itself
+(99% of the script filters of the lists, YouTube apart), stand-ins for what pages wait for (players, measurements, places for ads), the
 choice of lists and the regional ones in the settings, the user's own filters, a count for the page when chosen, and a
 weekly check that YouTube still has what its script relies on.
 
 | Priority | Left |
 | --- | --- |
-| Low | Script filters of the rarest kinds (xml-prune, trusted-json-edit and others: about 3% of them) |
-| Low | Other stand-ins (adsbygoogle, gpt, gtm, short videos) |
+| Low | Filters that stand in only for what is blocked anyway (redirect-rule); JSON paths with more than names, depths and one condition |
 
 ## Functions
 Working: profiles, spaces and private tabs; extensions of the Chrome Web Store and Edge Add-ons, with their side panel;

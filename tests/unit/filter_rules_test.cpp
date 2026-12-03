@@ -64,7 +64,7 @@ TEST(FilterInitiators) {
 TEST(FilterSkipsWhatItCannotExpress) {
   FilterRules rules;
   rules.AddList(
-      "/ad(?=s)/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=prebid-ads.js\n"
+      "/ad(?=s)/\n||a.example^$popup\n||a.example^$csp\n||a.example^$redirect=outbrain-widget.js\n"
       "/ad.js$domain=google.*\n/ad.js$domain=~google.*\nab\n"
       "||\xC3\xA9.example^\n");
   CHECK(rules.rule_count() == 0);

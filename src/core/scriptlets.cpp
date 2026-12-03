@@ -72,6 +72,24 @@ constexpr std::pair<std::string_view, std::string_view> kNames[] = {
     {"href-sanitizer", "href"},
     {"refresh-defuser", "norefresh"},
     {"prevent-refresh", "norefresh"},
+    {"xml-prune", "xmlprune"},
+    {"m3u-prune", "m3uprune"},
+    {"nobab", "nobab"},
+    {"prevent-bab", "nobab"},
+    {"nofab", "nofab"},
+    {"prevent-fab", "nofab"},
+    {"popads-dummy", "popads"},
+    {"popads.net", "popadsnet"},
+    {"norafif", "noframe"},
+    {"no-requestAnimationFrame-if", "noframe"},
+    {"prevent-requestAnimationFrame", "noframe"},
+    {"prevent-innerHTML", "innerhtml"},
+    {"disable-newtab-links", "nonewtab"},
+    {"json-edit", "jsonedit"},
+    {"json-edit-fetch-response", "jsonfetch"},
+    {"json-edit-xhr-response", "jsonxhr"},
+    {"jsonl-edit-xhr-response", "jsonlxhr"},
+    {"edit-object-on-setter", "onset"},
 };
 
 // Only for trusted lists: these write any text into a page, or act in it.
@@ -93,6 +111,14 @@ constexpr std::pair<std::string_view, std::string_view> kTrustedNames[] = {
     {"trusted-replace-xhr-response", "rpxr"},
     {"trusted-prevent-fetch", "tfetch"},
     {"trusted-prevent-xhr", "txhr"},
+    {"trusted-json-edit", "tjsonedit"},
+    {"trusted-json-edit-fetch-response", "tjsonfetch"},
+    {"trusted-json-edit-xhr-response", "tjsonxhr"},
+    {"trusted-prevent-dom-bypass", "bypass"},
+    {"trusted-create-html", "html"},
+    {"trusted-replace-outbound-text", "outbound"},
+    {"trusted-suppress-native-method", "suppress"},
+    {"trusted-override-element-method", "override"},
 };
 
 using Name = std::pair<std::string_view, std::string_view>;
@@ -201,8 +227,11 @@ void Scriptlets::AddFilter(std::string_view hosts, bool exception, std::string_v
     const std::string_view kind = name->second;
     const bool needs_pattern = kind == "timeout" || kind == "interval" || kind == "listener" ||
                                kind == "fetch" || kind == "xhr" || kind == "tfetch" ||
-                               kind == "evalif" || kind == "prune" || kind == "prunefetch" ||
-                               kind == "prunexhr" || kind == "txhr";
+                               kind == "evalif" || kind == "prune" || kind == "xmlprune" ||
+                               kind == "m3uprune" || kind == "noframe" || kind == "innerhtml" ||
+                               kind == "jsonedit" || kind == "jsonfetch" || kind == "jsonxhr" ||
+                               kind == "jsonlxhr" || kind == "onset" || kind == "suppress" ||
+                               kind == "prunefetch" || kind == "prunexhr" || kind == "txhr";
     bool bare = std::ranges::all_of(arguments.begin() + 1, arguments.end(),
                                     [](const std::string& a) { return a.empty(); });
     // The text to look for comes after the name of the node.

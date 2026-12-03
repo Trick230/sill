@@ -10,7 +10,7 @@ inline constexpr char kScriptletLibrary[] = R"js(
     if (text === undefined || text === '' || text === "''") return () => true;
     const not = text[0] === '!';
     if (not) text = text.slice(1);
-    const parts = /^\/(.+)\/([a-z]*)$/.exec(text);
+    const parts = /^\/(.+)\/([gimsu]*)$/.exec(text);  // "/embed/settings" is an address
     let test = (s) => s.includes(text);
     if (parts) {
       try {
@@ -21,7 +21,7 @@ inline constexpr char kScriptletLibrary[] = R"js(
     return not ? (s) => !test(s) : test;
   };
   // A whole name, or /expression/.
-  const named = (text) => (text && !/^!?\/.+\/[a-z]*$/.test(text) ? (s) => s === text : matcher(text));
+  const named = (text) => (text && !/^!?\/.+\/[gimsu]*$/.test(text) ? (s) => s === text : matcher(text));
   const textOf = (f) => {
     try { return typeof f === 'function' ? Function.prototype.toString.call(f) : String(f?.handleEvent || f); }
     catch { return ''; }
@@ -572,27 +572,13 @@ inline constexpr char kScriptletLibrary[] = R"js(
       if (!chain) return;
       const test = matcher(needle);
       silence();
-      // Scripts in the page itself are at its address, which has a line after it there.
-      const called = () => {
-        const limit = Error.stackTraceLimit;
-        Error.stackTraceLimit = 50;
-        const stack = new Error().stack;
-        Error.stackTraceLimit = limit;
-        const here = location.href.split('#')[0] + ':';
-        return String(stack).split('\n').slice(4).map((l) => {
-          const at = l.indexOf(here);
-          return at >= 0 && /^\d/.test(l.slice(at + here.length))
-              ? l.slice(0, at).trim() + ' inlineScript:' + l.slice(at + here.length)
-              : l.trim().replace('<anonymous>', 'injectedScript');
-        }).join('\n');
-      };
       // What this uses may be what is watched.
       let busy = false;
       const check = () => {
         if (busy) return;
         busy = true;
         let hit = false;
-        try { hit = test(called()); } catch {}
+        try { hit = test(called(4)); } catch {}
         busy = false;
         if (hit) abort();
       };
@@ -746,6 +732,412 @@ inline constexpr char kScriptletLibrary[] = R"js(
         if (meta) setTimeout(() => window.stop(), Math.max(0, (seconds || 0) * 1000 - 100));
       }, 'interactive');
     },
+  };
+  Object.assign(kinds, {
+    // Parts of an answer in XML, by selector or xpath(...).
+    xmlprune(selector, needed, url) {
+      if (!selector) return;
+      const find = (doc, text) => {
+        const path = /^xpath\((.+)\)$/.exec(text)?.[1];
+        if (!path) return [...doc.querySelectorAll(text)];
+        const out = [];
+        const found = doc.evaluate(path, doc, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+        for (let i = 0; i < found.snapshotLength; i++) out.push(found.snapshotItem(i));
+        return out;
+      };
+      const cut = (doc) => {
+        if (plain(needed) !== '' && find(doc, needed).length === 0) return false;
+        const nodes = find(doc, selector);
+        for (const n of nodes) n.nodeType === 2 ? n.ownerElement.removeAttributeNode(n) : n.remove();
+        return nodes.length > 0;
+      };
+      const change = (text) => {
+        if (!/^\s*</.test(text) || !/>\s*$/.test(text)) return text;
+        try {
+          const doc = new DOMParser().parseFromString(text, 'text/xml');
+          return !doc.querySelector('parsererror') && cut(doc) ? new XMLSerializer().serializeToString(doc) : text;
+        } catch { return text; }
+      };
+      rewriteFetch(request(plain(url)), change);
+      rewriteXhr(request(plain(url)), change);
+    },
+    // Lines of a playlist, with the part they belong to.
+    m3uprune(pattern, url) {
+      pattern = plain(pattern);
+      if (pattern === '') return;
+      // Of several lines, with "m": a dot is also the end of one.
+      const parts = /^\/(.+)\/([gimsu]*m[gimsu]*)$/.exec(pattern);
+      const whole = parts ? new RegExp(parts[1], [...new Set(parts[2] + 's')].join('')) : null;
+      const test = matcher(pattern);
+      const change = (text) => {
+        if (!/^\s*#EXTM3U/.test(text)) return text;
+        if (whole) {
+          whole.lastIndex = 0;
+          const after = text.replace(whole, '');
+          return /^\s*#EXTM3U/.test(after) ? after : text;
+        }
+        // A part of the video is from its #EXTINF to its address; any other line stands alone.
+        const out = [];
+        let part = null;
+        for (const line of text.split(/\r?\n/)) {
+          if (line.startsWith('#EXTINF') || line.startsWith('#EXT-X-STREAM-INF')) part = [];
+          if (part) {
+            part.push(line);
+            if (line === '' || line.startsWith('#')) continue;
+            if (!part.some(test)) out.push(...part);
+            part = null;
+            // What the parts need to be played stays.
+          } else if (/^#EXT(M3U|-X-(KEY|MAP|VERSION|TARGETDURATION|MEDIA-SEQUENCE|ENDLIST))/.test(line) || !test(line)) out.push(line);
+        }
+        out.push(...(part || []));
+        return out.join('\n');
+      };
+      rewriteFetch(request(plain(url)), change);
+      rewriteXhr(request(plain(url)), change);
+    },
+    nobab() {
+      const test = matcher("/blockadblock|babasbm|getItem\\('babn'\\)/i");
+      wrap(window, 'eval', (target, self, args) =>
+          test(String(args[0])) ? undefined : Reflect.apply(target, self, args));
+      wrap(window, 'setTimeout', (target, self, args) =>
+          Reflect.apply(target, self, test(textOf(args[0])) ? [noop, args[1]] : args));
+      define(window, 'BlockAdBlock', detector(true));
+      define(window, 'blockAdBlock', detector(false));
+    },
+    nofab() {
+      for (const name of ['FuckAdBlock', 'BlockAdBlock', 'SniffAdBlock', 'CoffeeBlockAdBlock']) define(window, name, detector(true));
+      for (const name of ['fuckAdBlock', 'blockAdBlock', 'sniffAdBlock', 'duckAdBlock']) define(window, name, detector(false));
+    },
+    popads() {
+      for (const name of ['PopAds', 'popns']) {
+        const value = {};
+        define(window, name, { get: () => value, set: noop });
+      }
+    },
+    popadsnet() {
+      kinds.aopw('PopAds');
+      kinds.aopw('popns');
+    },
+    noframe(needle) {
+      const test = matcher(needle);
+      wrap(window, 'requestAnimationFrame', (target, self, args) =>
+          Reflect.apply(target, self, test(textOf(args[0])) ? [noop] : args));
+    },
+    innerhtml(selector, pattern) {
+      const test = matcher(pattern);
+      const old = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+      if (!old?.set) return;
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        ...old,
+        set(next) {
+          let hit = false;
+          try { hit = (!selector || this.matches(selector)) && test(String(next)); } catch {}
+          if (!hit) old.set.call(this, next);
+        },
+      });
+    },
+    nonewtab() {
+      document.addEventListener('click', (event) => {
+        for (let e = event.target; e; e = e.parentElement) {
+          if (e.localName !== 'a' || !e.hasAttribute('target')) continue;
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+      }, true);
+    },
+    // Only take away. Those of trusted lists also set.
+    jsonedit(path, ...rest) { editParsed(path, rest, false); },
+    tjsonedit(path, ...rest) { editParsed(path, rest, true); },
+    jsonfetch(path, ...rest) { editFetched(path, rest, false); },
+    tjsonfetch(path, ...rest) { editFetched(path, rest, true); },
+    jsonxhr(path, ...rest) { editAsked(path, rest, false); },
+    tjsonxhr(path, ...rest) { editAsked(path, rest, true); },
+    jsonlxhr(path, ...rest) {
+      const edit = pruneText(editor(path, false));
+      rewriteXhr(request(plain(extras(rest).propsToMatch)), (text) => text.split('\n').map(edit).join('\n'));
+    },
+    onset(chain, path) {
+      if (!chain || !path || path.startsWith('v2:')) return;
+      const edit = editor(path, false);
+      reach(window, chain, (owner, name) => {
+        const old = Object.getOwnPropertyDescriptor(owner, name);
+        if (old && !old.configurable) return;
+        let value = edit(owner[name]);
+        Object.defineProperty(owner, name, {
+          configurable: true,
+          enumerable: true,
+          get() { return old?.get ? old.get.call(this) : value; },
+          set(next) {
+            next = edit(next);
+            if (old?.set) old.set.call(this, next);
+            else value = next;
+          },
+        });
+      });
+    },
+    // Only for trusted lists, from here.
+    bypass(method, name) {
+      if (!method) return;
+      reach(window, method, (owner, last) => wrap(owner, last, (target, self, args) => {
+        const out = Reflect.apply(target, self, args);
+        for (const e of args) {
+          if (!(e instanceof HTMLIFrameElement)) continue;
+          try {
+            if (e.contentWindow?.location.href !== 'about:blank') continue;
+            if (plain(name) === '') Object.defineProperty(e, 'contentWindow', { value: window });
+            else e.contentWindow[name.split('.')[0]] = window[name.split('.')[0]];
+          } catch {}
+        }
+        return out;
+      }));
+    },
+    html(selector, text, duration) {
+      if (!selector || !text) return;
+      waitFor(selector, Date.now() + 10000).then((parent) => {
+        if (!parent) return;
+        const made = document.createElement('div');
+        try { made.innerHTML = text; } catch { return; }  // a page that takes only trusted text
+        const nodes = [...made.childNodes];
+        parent.append(...nodes);
+        if (Number(plain(duration)) > 0) setTimeout(() => nodes.forEach((n) => n.remove()), Number(duration));
+      });
+    },
+    outbound(chain, pattern, replacement, ...rest) {
+      pattern = plain(pattern);
+      if (!chain || pattern === '') return;
+      const options = extras(rest);
+      if (options.encoding && options.encoding !== 'base64') return;
+      const find = expression(pattern);
+      const by = plain(replacement);
+      const only = options.condition ? expression(String(options.condition)) : null;
+      const { atob, btoa } = window;
+      let busy = false;
+      reach(window, chain, (owner, name) => wrap(owner, name, (target, self, args) => {
+        const out = Reflect.apply(target, self, args);
+        if (typeof out !== 'string' || busy) return out;
+        busy = true;
+        try {
+          const text = options.encoding ? atob(out) : out;
+          if (only && !tests(only, text)) return out;
+          find.lastIndex = 0;
+          const after = text.replace(find, by);
+          return after === text ? out : options.encoding ? btoa(after) : after;
+        } catch { return out; } finally { busy = false; }
+      }));
+    },
+    suppress(chain, signature, how, stack) {
+      if (!chain) return;
+      const parts = plain(signature).split(/\s*\|\s*/).map((part) => {
+        if (part === '' || part === '*') return () => true;
+        let value;
+        try { value = parse(part); } catch { value = part; }
+        if (typeof value === 'string') {
+          const re = expression(value);  // or its text
+          return (x) => tests(re, String(x));
+        }
+        if (value === null || typeof value !== 'object') return (x) => x === value;
+        return (x) => isBox(x) && Object.entries(value).every(([k, v]) => String(x[k] ?? '').includes(String(v)));
+      });
+      const from = plain(stack) === '' ? null : matcher(stack);
+      const prevent = plain(how) === 'prevent';
+      if (!prevent) silence();
+      let busy = false;
+      reach(window, chain, (owner, name) => wrap(owner, name, (target, self, args) => {
+        let hit = false;
+        if (!busy) {
+          busy = true;
+          try { hit = parts.every((test, i) => test(args[i])) && (!from || from(called(3))); } catch {}
+          busy = false;
+        }
+        if (!hit) return Reflect.apply(target, self, args);
+        if (!prevent) abort();
+      }));
+    },
+    override(chain, selector, how) {
+      if (!chain) return;
+      const stop = plain(how) === 'throw';
+      if (stop) silence();
+      reach(window, chain, (owner, name) => wrap(owner, name, (target, self, args) => {
+        let hit = false;
+        try { hit = plain(selector) === '' || self.matches(selector); } catch {}
+        if (!hit) return Reflect.apply(target, self, args);
+        if (stop) abort();
+      }));
+    },
+  });
+  // What pages that look for a blocker make: one that finds none.
+  const detector = (asClass) => {
+    class Detector {
+      check() { return true; }
+      clearEvent() {}
+      emitEvent() { return this; }
+      on(found, f) { return found ? this : this.onNotDetected(f); }
+      onDetected() { return this; }
+      onNotDetected(f) {
+        if (typeof f === 'function') setTimeout(f, 1);
+        return this;
+      }
+      setOption() { return this; }
+    }
+    const value = asClass ? Detector : new Detector();
+    return { get: () => value, set: noop };
+  };
+  // What called, without the first lines. Scripts in the page itself are at its address, which has a
+  // line after it there.
+  const called = (own) => {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 50;
+    const stack = new Error().stack;
+    Error.stackTraceLimit = limit;
+    const here = location.href.split('#')[0] + ':';
+    return String(stack).split('\n').slice(own).map((l) => {
+      const at = l.indexOf(here);
+      return at >= 0 && /^\d/.test(l.slice(at + here.length))
+          ? l.slice(0, at).trim() + ' inlineScript:' + l.slice(at + here.length)
+          : l.trim().replace('<anonymous>', 'injectedScript');
+    }).join('\n');
+  };
+  const isBox = (x) => x !== null && typeof x === 'object';
+  // ".a..b.*[?.c==1].d", and in trusted lists "=value" after it. A part is a name, "quoted" or
+  // /expression/; ".." is at any depth; "[?...]" keeps what has that. A path with anything else does
+  // nothing.
+  const jsonPath = (text) => {
+    let at = text[0] === '$' ? 1 : 0;
+    const fail = () => { throw new Error('path'); };
+    const until = (end, from) => {
+      const stop = text.indexOf(end, from);
+      if (stop < 0) fail();
+      at = stop + 1;
+      return text.slice(from, stop);
+    };
+    const isQuote = () => text[at] === '"' || text[at] === "'";
+    const quoted = () => until(text[at], at + 1);
+    const word = (re) => {
+      const found = re.exec(text.slice(at))?.[0];
+      if (!found) fail();
+      at += found.length;
+      return found;
+    };
+    const close = () => { if (text[at++] !== ']') fail(); };
+    const steps = (inner) => {
+      const out = [];
+      while (at < text.length) {
+        if (text[at] === '.') {
+          const deep = text[at + 1] === '.';
+          at += deep ? 2 : 1;
+          if (text[at] === '[') out.push({ deep, any: true });
+          else if (text[at] === '*') { at++; out.push({ deep, any: true }); }
+          else if (text[at] === '/') {
+            const re = new RegExp(until('/', at + 1));
+            out.push({ deep, test: (k) => re.test(k) });
+          } else out.push({ deep, name: isQuote() ? quoted() : word(/^[\w$-]+/) });
+        } else if (text[at] === '[' && text[at + 1] === '?') {
+          at += 2;
+          const keep = steps(true);
+          let op, value;
+          if (/^\s*[=!^$*<>]/.test(text.slice(at))) {
+            op = word(/^\s*(==|!=|\^=|\$=|\*=|>=|<=|>|<)\s*/).trim();
+            value = isQuote() ? quoted() : parse(word(/^[^\]]+/).trim());
+          }
+          close();
+          out.push({ keep, op, value });
+        } else if (text[at] === '[') {
+          at++;
+          const name = isQuote() ? quoted() : word(/^(\d+|\*)/);
+          close();
+          out.push(name === '*' ? { any: true } : { name });
+        } else if (inner || text[at] === '=' || /\s/.test(text[at])) break;
+        else fail();
+      }
+      return out;
+    };
+    const path = steps(false);
+    const rest = text.slice(at).trim();
+    if (rest && rest[0] !== '=') fail();
+    if (path.length === 0) fail();
+    return { path, set: rest ? [parse(rest.slice(1))] : null };
+  };
+  // The places [owner, key] that a path leads to.
+  const placesOf = (root, path) => {
+    let places = [[{ root }, 'root']];
+    for (const step of path) {
+      const next = [];
+      for (const [owner, key] of places) {
+        const value = owner[key];
+        if (step.keep) {
+          const same = (x) => {
+            switch (step.op) {
+              case undefined: return true;
+              case '==': return x === step.value;
+              case '!=': return x !== step.value;
+              case '^=': return String(x).startsWith(step.value);
+              case '$=': return String(x).endsWith(step.value);
+              case '*=': return String(x).includes(step.value);
+              case '>': return x > step.value;
+              case '<': return x < step.value;
+              case '>=': return x >= step.value;
+              default: return x <= step.value;
+            }
+          };
+          if (placesOf(value, step.keep).some(([o, k]) => same(o[k]))) next.push([owner, key]);
+          continue;
+        }
+        const been = new Set();
+        const look = (x, depth) => {
+          if (!isBox(x) || depth > 60 || been.has(x)) return;
+          been.add(x);
+          for (const k of Object.keys(x)) {
+            if (step.any || (step.test ? step.test(k) : k === step.name)) next.push([x, k]);
+            if (step.deep) look(x[k], depth + 1);
+          }
+        };
+        look(value, 0);
+      }
+      // Each once: several ways may lead to one.
+      const met = new Map();
+      places = next.filter(([o, k]) => {
+        const keys = met.get(o) || new Set();
+        met.set(o, keys);
+        return !keys.has(k) && keys.add(k);
+      });
+      if (places.length === 0) break;
+    }
+    return places;
+  };
+  const editor = (text, trusted) => {
+    const { path, set } = jsonPath(text);
+    if (set && !trusted) throw new Error('trust');
+    const done = new WeakSet();  // an answer is read more than once
+    return (value) => {
+      try {
+        if (!isBox(value) || done.has(value)) return value;
+        done.add(value);
+        // From the end, so that those of an array stay where they are.
+        for (const [owner, key] of placesOf(value, path).reverse()) {
+          if (set) owner[key] = isBox(set[0]) ? structuredClone(set[0]) : set[0];
+          else if (Array.isArray(owner) && /^\d+$/.test(key)) owner.splice(Number(key), 1);
+          else delete owner[key];
+        }
+      } catch {}
+      return value;
+    };
+  };
+  const editParsed = (path, rest, trusted) => {
+    const options = extras(rest);
+    const edit = editor(path, trusted);
+    const only = options.matches ? expression(String(options.matches)) : null;
+    wrap(JSON, 'parse', (target, self, args) => {
+      const out = Reflect.apply(target, self, args);
+      return only && !tests(only, String(args[0])) ? out : edit(out);
+    });
+    if (!only) wrap(Response.prototype, 'json', (target, self, args) => Reflect.apply(target, self, args).then(edit));
+  };
+  const editFetched = (path, rest, trusted) =>
+      rewriteFetch(request(plain(extras(rest).propsToMatch)), pruneText(editor(path, trusted)));
+  const editAsked = (path, rest, trusted) => {
+    const edit = editor(path, trusted);
+    rewriteXhr(request(plain(extras(rest).propsToMatch)), pruneText(edit), edit);
   };
   const isPlainValue = (text) => {
     const value = plain(text).replace(/^"(.*)"$/, '$1').toLowerCase();

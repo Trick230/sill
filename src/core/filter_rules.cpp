@@ -42,6 +42,27 @@ constexpr std::pair<std::string_view, std::string_view> kStandIns[] = {
     {"google-ima.js", "google-ima.js"},
     {"google-ima3", "google-ima.js"},
     {"fingerprint2.js", "fingerprint2.js"},
+    {"googlesyndication_adsbygoogle.js", "adsbygoogle.js"},
+    {"googlesyndication.com/adsbygoogle.js", "adsbygoogle.js"},
+    {"googletagservices_gpt.js", "gpt.js"},
+    {"googletagservices.com/gpt.js", "gpt.js"},
+    {"googletagmanager_gtm.js", "gtm.js"},
+    {"googletagmanager.com/gtm.js", "gtm.js"},
+    {"google-analytics_analytics.js", "analytics.js"},
+    {"google-analytics.com/analytics.js", "analytics.js"},
+    {"google-analytics_ga.js", "analytics.js"},
+    {"google-analytics.com/ga.js", "analytics.js"},
+    {"amazon_apstag.js", "apstag.js"},
+    {"prebid-ads.js", "ads.js"},
+    {"noop-1s.mp4", "noop.mp4"},
+    {"noopmp4-1s", "noop.mp4"},
+    {"noopjson", "noop.json"},
+    {"noopvast-2.0", "vast2.xml"},
+    {"noop-vast2.xml", "vast2.xml"},
+    {"noopvast-3.0", "vast3.xml"},
+    {"noop-vast3.xml", "vast3.xml"},
+    {"noopvmap-1.0", "vmap.xml"},
+    {"noop-vmap1.xml", "vmap.xml"},
     {"noopjs", "noop.js"},
     {"noop.js", "noop.js"},
     {"nooptext", "noop.txt"},
@@ -660,8 +681,9 @@ void FilterRules::AddFilter(std::string_view line) {
   if (!filter.stand_in.empty()) {
     // For what it can stand in for only. A socket would be let through.
     constexpr std::pair<std::string_view, std::string_view> kKinds[] = {
-        {".js", "script"}, {".css", "stylesheet"}, {".html", "sub_frame"},
-        {".gif", "image"}, {".mp3", "media"},      {".txt", "xmlhttprequest"}};
+        {".js", "script"},          {".css", "stylesheet"},      {".html", "sub_frame"},
+        {".gif", "image"},          {".mp3", "media"},           {".mp4", "media"},
+        {".txt", "xmlhttprequest"}, {".json", "xmlhttprequest"}, {".xml", "xmlhttprequest"}};
     if (filter.types.empty()) {
       for (const auto& [suffix, type] : kKinds) {
         if (filter.stand_in.ends_with(suffix)) filter.types.emplace(type);
