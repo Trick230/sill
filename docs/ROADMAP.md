@@ -58,7 +58,7 @@ Then, none of them measured yet: a profile-guided build; suspending sooner, whic
 
 ## Blocking
 Working: network rules (regular expressions too, in the forms the engine reads as the lists mean them), hiding with
-styles and with a script, twenty-two kinds of script filters (eleven more for the lists of uBlock Origin itself), the
+styles and with a script, eleven kinds of script filters and twelve more for the lists of uBlock Origin itself, the
 choice of lists and the regional ones in the settings, the user's own filters, a count for the page when chosen, and a
 weekly check that YouTube still has what its script relies on.
 
