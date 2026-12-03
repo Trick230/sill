@@ -3,9 +3,11 @@
 #pragma once
 
 #include <functional>
+#include <map>
 #include <memory>
-#include <set>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "core/pick.h"
 #include "engine/com.h"
@@ -43,17 +45,38 @@ class PagePickers {
   void KeepKeys(bool keep);
 
  private:
-  void Enter(const std::wstring& frame);
-  void Listen(long long context, const std::wstring& expression);
-  void OnMessage(long long context, const std::wstring& lines);
-  void Run(long long context, const std::wstring& call);
-  void Evaluate(long long context, const std::wstring& expression);
+  // A world of the script, in a session: "" for the page, or that of a frame of another site.
+  struct Context {
+    std::wstring session;
+    long long id = 0;
+  };
+  struct Frame {          // of another site, by its session
+    std::wstring parent;  // the session of the document that holds it
+    std::wstring frame;   // its id
+  };
+  using Receiver = ComPtr<ICoreWebView2DevToolsProtocolEventReceiver>;
+  using Handler = std::function<void(const std::wstring& session, const std::wstring& json)>;
+  using Done = std::function<void(bool ok, const std::wstring& json)>;
+
+  void Subscribe(const wchar_t* event, Handler handler);
+  void Call(const std::wstring& session, const wchar_t* method, const std::wstring& params,
+            Done done);
+  void Attach(const std::wstring& session);  // follows its frames, and those of other sites in it
+  void Enter(const std::wstring& session, const std::wstring& frame);
+  void Listen(long long key, const std::wstring& expression);
+  void OnMessage(long long key, const std::wstring& lines);
+  // Where a frame of another site starts in the window, in its pixels.
+  void Place(const std::wstring& session, double ratio,
+             std::function<void(bool ok, int x, int y)> done);
+  void Run(long long key, const std::wstring& call);
+  void Evaluate(long long key, const std::wstring& expression);
 
   ComPtr<ICoreWebView2> view_;
   Callbacks callbacks_;
-  ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> receiver_;
-  EventRegistrationToken token_{};
-  std::set<long long> contexts_;
+  std::vector<std::pair<Receiver, EventRegistrationToken>> receivers_;
+  std::map<long long, Context> contexts_;  // by a key of Sill's own: ids are only of a session
+  std::map<std::wstring, Frame> frames_;
+  long long next_ = 0;
   long long open_ = -1;  // where the last one was opened
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };

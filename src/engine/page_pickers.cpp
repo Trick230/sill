@@ -1,7 +1,9 @@
 #include "engine/page_pickers.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <cwchar>
 #include <utility>
 
 #include "core/json_text.h"
@@ -24,24 +26,29 @@ constexpr wchar_t kScript[] =
     told = null;
   };
   const line = (text) => text.replace(/\s+/g, ' ').trim().slice(0, 120);
-  // In pixels of the window, or nothing when a frame of another site is in between.
+  // In pixels of the window. Inside a frame of another site, of that frame, and `framed` says so: Sill
+  // adds where the frame is.
+  let framed = false;
   const place = (element) => {
     const box = element.getBoundingClientRect();
-    let x = box.left, y = box.top;
+    let x = box.left, y = box.top, w = self;
     try {
-      for (let w = self; w !== w.top; w = w.parent) {
+      for (; w !== w.top; w = w.parent) {
         const frame = w.frameElement;
-        if (!frame) return null;
+        if (!frame) break;
         const outer = frame.getBoundingClientRect();
         x += outer.left + frame.clientLeft;
         y += outer.top + frame.clientTop;
       }
-      const view = top.visualViewport;
-      const size = top.devicePixelRatio * view.scale;
+      framed = w !== w.top;
+      const view = framed ? { scale: 1, offsetLeft: 0, offsetTop: 0 } : top.visualViewport;
+      const size = w.devicePixelRatio * view.scale;
       return [(x - view.offsetLeft) * size, (y - view.offsetTop) * size, box.width * size,
               box.height * size].map(Math.round);
     } catch { return null; }
   };
+  // The pixels of the window to each of the page, for Sill to place a frame.
+  const sendPlaced = (...lines) => (framed ? send('inside', devicePixelRatio, ...lines) : send(...lines));
   const open = (element, kind, rest) => {
     const at = place(element);
     if (!at || at[2] < 1 || at[3] < 1) return false;
@@ -52,7 +59,7 @@ constexpr wchar_t kScript[] =
     }
     target = lastTarget = element;
     where = at.join();
-    send(kind, ++turn, ...at, ...rest);
+    sendPlaced(kind, ++turn, ...at, ...rest);
     return true;
   };
   const openList = (select) => {
@@ -104,7 +111,7 @@ constexpr wchar_t kScript[] =
     if (!at || at[2] < 1 || at[3] < 1) return;
     offered = login;
     where = at.join();
-    send('login', ++turn, ...at, self.origin, login.news.includes(e) ? 'new' : '');
+    sendPlaced('login', ++turn, ...at, self.origin, login.news.includes(e) ? 'new' : '');
   };
   const note = (e) => {
     const login = loginAt(e) || (e?.form && loginAt([...e.form.elements].find(isSecret) || [...e.form.elements].find(isText)));
@@ -288,73 +295,147 @@ std::wstring FromUriText(std::wstring_view text) {
 
 PagePickers::PagePickers(ComPtr<ICoreWebView2> view, Callbacks callbacks)
     : view_(std::move(view)), callbacks_(std::move(callbacks)) {
-  if (FAILED(view_->GetDevToolsProtocolEventReceiver(L"Page.frameNavigated", receiver_.Out()))) {
-    return;
-  }
-  receiver_->add_DevToolsProtocolEventReceived(
-      SILL_CALLBACK(DevToolsProtocolEventReceivedEventHandler,
-                    [this, alive = std::weak_ptr<int>(alive_)](
-                        ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* args) {
-                      CoString json;
-                      if (!alive.expired() &&
-                          SUCCEEDED(args->get_ParameterObjectAsJson(json.Out()))) {
-                        Enter(JsonStringValue(json.c_str(), L"id"));
-                      }
-                    })
-          .get(),
-      &token_);
+  Subscribe(L"Page.frameNavigated", [this](const std::wstring& session, const std::wstring& json) {
+    Enter(session, JsonStringValue(json, L"id"));
+  });
+  // Frames of other sites run apart, each with a session of its own that this follows.
+  Subscribe(
+      L"Target.attachedToTarget", [this](const std::wstring& session, const std::wstring& json) {
+        const std::wstring child = JsonStringValue(json, L"sessionId");
+        if (child.empty() || JsonStringValue(json, L"type") != L"iframe") return;
+        frames_[child] = {.parent = session, .frame = JsonStringValue(json, L"targetId")};
+        Attach(child);
+        Call(child, L"Page.getFrameTree", L"{}", [this, child](bool ok, const std::wstring& tree) {
+          if (ok) Enter(child, JsonStringValue(tree, L"id"));
+        });
+      });
+  Subscribe(L"Target.detachedFromTarget", [this](const std::wstring&, const std::wstring& json) {
+    const std::wstring child = JsonStringValue(json, L"sessionId");
+    frames_.erase(child);
+    std::erase_if(contexts_, [&](const auto& one) {
+      if (one.second.session != child) return false;
+      if (one.first == open_) callbacks_.on_close();
+      return true;
+    });
+  });
   Install();
 }
 
 PagePickers::~PagePickers() {
-  if (receiver_) receiver_->remove_DevToolsProtocolEventReceived(token_);
+  for (auto& [receiver, token] : receivers_) receiver->remove_DevToolsProtocolEventReceived(token);
 }
 
-void PagePickers::Install() { view_->CallDevToolsProtocolMethod(L"Page.enable", L"{}", nullptr); }
+void PagePickers::Subscribe(const wchar_t* event, Handler handler) {
+  Receiver receiver;
+  EventRegistrationToken token{};
+  if (FAILED(view_->GetDevToolsProtocolEventReceiver(event, receiver.Out()))) return;
+  receiver->add_DevToolsProtocolEventReceived(
+      SILL_CALLBACK(DevToolsProtocolEventReceivedEventHandler,
+                    [alive = std::weak_ptr<int>(alive_), handler = std::move(handler)](
+                        ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* args) {
+                      CoString json;
+                      CoString session;
+                      if (alive.expired() || FAILED(args->get_ParameterObjectAsJson(json.Out()))) {
+                        return;
+                      }
+                      const auto args2 = SILL_AS(
+                          ComPtr<ICoreWebView2DevToolsProtocolEventReceivedEventArgs>::Share(args),
+                          ICoreWebView2DevToolsProtocolEventReceivedEventArgs2);
+                      if (args2) args2->get_SessionId(session.Out());
+                      handler(session.c_str() ? session.c_str() : L"", json.c_str());
+                    })
+          .get(),
+      &token);
+  receivers_.emplace_back(std::move(receiver), token);
+}
 
-void PagePickers::Enter(const std::wstring& frame) {
+void PagePickers::Call(const std::wstring& session, const wchar_t* method,
+                       const std::wstring& params, Done done) {
+  auto handler = SILL_CALLBACK(
+      CallDevToolsProtocolMethodCompletedHandler,
+      [alive = std::weak_ptr<int>(alive_), done = std::move(done)](HRESULT status, LPCWSTR json) {
+        if (alive.expired() || !done) return;
+        done(SUCCEEDED(status) && json, json ? json : L"");
+      });
+  if (session.empty()) {
+    view_->CallDevToolsProtocolMethod(method, params.c_str(), handler.get());
+  } else if (const auto view11 = SILL_AS(view_, ICoreWebView2_11)) {
+    view11->CallDevToolsProtocolMethodForSession(session.c_str(), method, params.c_str(),
+                                                 handler.get());
+  }
+}
+
+void PagePickers::Attach(const std::wstring& session) {
+  Call(session, L"Page.enable", L"{}", nullptr);
+  Call(session, L"Target.setAutoAttach",
+       L"{\"autoAttach\":true,\"waitForDebuggerOnStart\":false,\"flatten\":true}", nullptr);
+}
+
+void PagePickers::Install() { Attach(L""); }
+
+void PagePickers::Enter(const std::wstring& session, const std::wstring& frame) {
   // A world of its own in the frame. Asking for what happens in it needs nothing that the page
   // could notice, which being told would.
   if (frame.empty()) return;
-  view_->CallDevToolsProtocolMethod(
-      L"Page.createIsolatedWorld",
-      (L"{\"frameId\":" + ToJsonString(frame) + L",\"worldName\":\"sill\"}").c_str(),
-      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this, alive = std::weak_ptr<int>(
-                                                                           alive_)](HRESULT status,
-                                                                                    LPCWSTR json) {
-        if (alive.expired() || FAILED(status) || !json) return;
-        const long long context = JsonNumberValue(json, L"executionContextId");
-        if (context < 0) return;
-        contexts_.insert(context);
-        Listen(context, kScript);
-      }).get());
+  Call(session, L"Page.createIsolatedWorld",
+       L"{\"frameId\":" + ToJsonString(frame) + L",\"worldName\":\"sill\"}",
+       [this, session](bool ok, const std::wstring& json) {
+         const long long id = ok ? JsonNumberValue(json, L"executionContextId") : -1;
+         if (id < 0) return;
+         const long long key = ++next_;
+         contexts_[key] = {.session = session, .id = id};
+         Listen(key, kScript);
+       });
 }
 
-void PagePickers::Listen(long long context, const std::wstring& expression) {
-  view_->CallDevToolsProtocolMethod(
-      L"Runtime.evaluate",
-      (L"{\"expression\":" + ToJsonString(expression) +
-       L",\"silent\":true,\"awaitPromise\":true,\"returnByValue\":true,\"contextId\":" +
-       std::to_wstring(context) + L"}")
-          .c_str(),
-      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
-                                                                 alive = std::weak_ptr<int>(alive_),
-                                                                 context](HRESULT status,
-                                                                          LPCWSTR json) {
-        if (alive.expired()) return;
-        if (FAILED(status) || !json) {
-          contexts_.erase(context);  // the document is gone
-          if (context == open_) callbacks_.on_close();
-          return;
-        }
-        const std::wstring lines = JsonStringValue(json, L"value");
-        if (lines.empty()) return;
-        if (lines.size() <= kMaxMessage) OnMessage(context, lines);
-        Listen(context, L"sill.next()");
-      }).get());
+void PagePickers::Listen(long long key, const std::wstring& expression) {
+  const auto it = contexts_.find(key);
+  if (it == contexts_.end()) return;
+  Call(it->second.session, L"Runtime.evaluate",
+       L"{\"expression\":" + ToJsonString(expression) +
+           L",\"silent\":true,\"awaitPromise\":true,\"returnByValue\":true,\"contextId\":" +
+           std::to_wstring(it->second.id) + L"}",
+       [this, key](bool ok, const std::wstring& json) {
+         if (!ok) {
+           contexts_.erase(key);  // the document is gone
+           if (key == open_) callbacks_.on_close();
+           return;
+         }
+         const std::wstring lines = JsonStringValue(json, L"value");
+         if (lines.empty()) return;
+         if (lines.size() <= kMaxMessage) OnMessage(key, lines);
+         Listen(key, L"sill.next()");
+       });
 }
 
-void PagePickers::OnMessage(long long context, const std::wstring& lines) {
+void PagePickers::Place(const std::wstring& session, double ratio,
+                        std::function<void(bool ok, int x, int y)> done) {
+  if (session.empty()) return done(true, 0, 0);
+  const auto it = frames_.find(session);
+  if (it == frames_.end()) return done(false, 0, 0);
+  const Frame frame = it->second;
+  // The element of the frame in the document that holds it, and where its content starts there.
+  Call(frame.parent, L"DOM.getFrameOwner", L"{\"frameId\":" + ToJsonString(frame.frame) + L"}",
+       [this, frame, ratio, done](bool ok, const std::wstring& json) {
+         const long long node = ok ? JsonNumberValue(json, L"backendNodeId") : -1;
+         if (node < 0) return done(false, 0, 0);
+         Call(frame.parent, L"DOM.getBoxModel",
+              L"{\"backendNodeId\":" + std::to_wstring(node) + L"}",
+              [this, frame, ratio, done](bool found, const std::wstring& model) {
+                const size_t at = model.find(L"\"content\":[");
+                if (!found || at == std::wstring::npos) return done(false, 0, 0);
+                wchar_t* end = nullptr;
+                const double left = std::wcstod(model.c_str() + at + 11, &end);
+                const double top = std::wcstod(end + 1, nullptr);
+                Place(frame.parent, ratio, [=](bool outer, int x, int y) {
+                  done(outer, x + static_cast<int>(std::lround(left * ratio)),
+                       y + static_cast<int>(std::lround(top * ratio)));
+                });
+              });
+       });
+}
+
+void PagePickers::OnMessage(long long key, const std::wstring& lines) {
   if (lines == L"close") {
     callbacks_.on_close();
   } else if (lines.starts_with(L"key\n")) {
@@ -368,27 +449,41 @@ void PagePickers::OnMessage(long long context, const std::wstring& lines) {
       rest.remove_prefix(end == std::wstring_view::npos ? rest.size() : end + 1);
     }
     callbacks_.on_entered(parts[0], parts[1], parts[2]);
+  } else if (lines.starts_with(L"inside\n")) {
+    // In a frame of another site: where it is in the window is asked of the one that holds it.
+    std::wstring_view rest = std::wstring_view(lines).substr(7);
+    const size_t end = rest.find(L'\n');
+    const double ratio = std::wcstod(std::wstring(rest.substr(0, end)).c_str(), nullptr);
+    if (end == std::wstring_view::npos || !(ratio > 0)) return;
+    auto request = ParsePick(rest.substr(end + 1));
+    const auto it = contexts_.find(key);
+    if (!request || it == contexts_.end() || it->second.session.empty()) return;
+    Place(it->second.session, ratio,
+          [this, key, request = *request](bool ok, int x, int y) mutable {
+            if (!ok || !contexts_.contains(key)) return;
+            request.x += x;
+            request.y += y;
+            open_ = key;
+            callbacks_.on_open(key, std::move(request));
+          });
   } else if (auto request = ParsePick(lines)) {
-    open_ = context;
-    callbacks_.on_open(context, std::move(*request));
+    open_ = key;
+    callbacks_.on_open(key, std::move(*request));
   }
 }
 
-void PagePickers::Run(long long context, const std::wstring& call) {
-  Evaluate(context, L"sill." + call);
-}
+void PagePickers::Run(long long key, const std::wstring& call) { Evaluate(key, L"sill." + call); }
 
-void PagePickers::Evaluate(long long context, const std::wstring& expression) {
-  view_->CallDevToolsProtocolMethod(
-      L"Runtime.evaluate",
-      (L"{\"expression\":" + ToJsonString(expression) +
-       L",\"silent\":true,\"userGesture\":true,\"contextId\":" + std::to_wstring(context) + L"}")
-          .c_str(),
-      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
-                                                                 alive = std::weak_ptr<int>(alive_),
-                                                                 context](HRESULT status, LPCWSTR) {
-        if (!alive.expired() && FAILED(status)) contexts_.erase(context);
-      }).get());
+void PagePickers::Evaluate(long long key, const std::wstring& expression) {
+  const auto it = contexts_.find(key);
+  if (it == contexts_.end()) return;
+  Call(it->second.session, L"Runtime.evaluate",
+       L"{\"expression\":" + ToJsonString(expression) +
+           L",\"silent\":true,\"userGesture\":true,\"contextId\":" +
+           std::to_wstring(it->second.id) + L"}",
+       [this, key](bool ok, const std::wstring&) {
+         if (!ok) contexts_.erase(key);
+       });
 }
 
 void PagePickers::Choose(long long context, int turn, int index) {
@@ -412,8 +507,9 @@ void PagePickers::Closed(long long context, int turn) {
 }
 
 void PagePickers::KeepKeys(bool keep) {
-  const std::set<long long> contexts = contexts_;
-  for (const long long context : contexts) Run(context, keep ? L"hold(true)" : L"hold(false)");
+  std::vector<long long> keys;
+  for (const auto& [key, context] : contexts_) keys.push_back(key);
+  for (const long long key : keys) Run(key, keep ? L"hold(true)" : L"hold(false)");
 }
 
 }  // namespace sill
