@@ -25,6 +25,8 @@ class PagePickers {
                        const std::wstring& password)>
         on_entered;
     std::function<void(const std::wstring& key)> on_key;  // while KeepKeys; named as pages do
+    // A document of this origin is there: Quiet when Sill keeps passwords for it.
+    std::function<void(long long context, const std::wstring& origin)> on_here;
   };
 
   PagePickers(ComPtr<ICoreWebView2> view, Callbacks callbacks);
@@ -43,6 +45,8 @@ class PagePickers {
             const std::wstring& password);
   // The page does not see the keys, and they are told.
   void KeepKeys(bool keep);
+  // The field of the user in a sign-in asks the engine for no suggestions of its own.
+  void Quiet(long long context);
 
  private:
   // A world of the script, in a session: "" for the page, or that of a frame of another site.

@@ -252,6 +252,9 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   };
   pickers.on_close = [this] { delegate_->OnViewPickClosed(id_); };
   pickers.on_key = [this](const std::wstring& key) { delegate_->OnViewHeldKey(id_, key); };
+  pickers.on_here = [this](long long context, const std::wstring& origin) {
+    delegate_->OnViewHere(id_, context, origin);
+  };
   pickers_ = std::make_unique<PagePickers>(view_, std::move(pickers));
 }
 

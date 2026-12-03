@@ -42,6 +42,7 @@ Test-That 'out of sight' (-not [Text.Encoding]::UTF8.GetString([IO.File]::ReadAl
 [void](Open-Page '/in' '/sign' 'sign in'); Start-Sleep -Seconds 1
 Send-PageButton $port "$site/sign" 50 15 'left'
 Test-That 'it is offered where it is asked for' (Wait-For { (Get-State Menu) -eq 1 } 4)
+Test-That 'and the engine offers nothing of its own there' ((Invoke-Page $port "$site/sign" 'u.autocomplete') -eq 'off') "($(Invoke-Page $port "$site/sign" 'u.autocomplete'))"
 Start-Sleep -Milliseconds 400; Save-Shot 'logins' (Get-Window 'SillMenu')
 [void][Native]::PostMessageW((Get-Window 'SillMenu'), 0x100, [IntPtr]40, [IntPtr]::Zero)
 [void][Native]::PostMessageW((Get-Window 'SillMenu'), 0x100, [IntPtr]13, [IntPtr]::Zero)

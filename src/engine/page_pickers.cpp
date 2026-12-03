@@ -104,6 +104,16 @@ constexpr wchar_t kScript[] =
     return { user, secrets, news, current, at: e };
   };
   let offered = null, entered = '';
+  // Where Sill keeps passwords for the site: the field of the user asks the engine for none of its
+  // own suggestions, so that only Sill's are there. Before the engine hears of the press.
+  let quiet = false;
+  const hush = (e) => {
+    if (!quiet || !isText(e) || e.autocomplete === 'off') return;
+    const login = loginAt(e);
+    if (login?.user === e) e.setAttribute('autocomplete', 'off');
+  };
+  addEventListener('pointerdown', (event) => { if (event.isTrusted) hush(first(event)); }, true);
+  addEventListener('focusin', (event) => { if (event.isTrusted) hush(first(event)); }, true);
   const offer = (e) => {
     const login = loginAt(e);
     if (!login || target) return;
@@ -247,6 +257,10 @@ constexpr wchar_t kScript[] =
       lastClosed = performance.now();
     },
     hold(on) { held = on; },
+    quiet() {
+      quiet = true;
+      hush(document.activeElement);
+    },
     fill(of, user, secret) {
       if (of !== turn || !offered) return;
       const login = offered;
@@ -273,6 +287,8 @@ constexpr wchar_t kScript[] =
       return new Promise((resolve) => { told = resolve; });
     },
   };
+  // Told first, so that Sill may say whether it keeps passwords for it.
+  send('here', self.origin);
   return self.sill.next();
 })())js";
 
@@ -438,6 +454,8 @@ void PagePickers::Place(const std::wstring& session, double ratio,
 void PagePickers::OnMessage(long long key, const std::wstring& lines) {
   if (lines == L"close") {
     callbacks_.on_close();
+  } else if (lines.starts_with(L"here\n")) {
+    if (callbacks_.on_here) callbacks_.on_here(key, lines.substr(5));
   } else if (lines.starts_with(L"key\n")) {
     callbacks_.on_key(lines.substr(4));
   } else if (lines.starts_with(L"entered\n")) {
@@ -505,6 +523,8 @@ void PagePickers::Fill(long long context, int turn, const std::wstring& origin,
 void PagePickers::Closed(long long context, int turn) {
   Run(context, L"closed(" + std::to_wstring(turn) + L")");
 }
+
+void PagePickers::Quiet(long long context) { Run(context, L"quiet()"); }
 
 void PagePickers::KeepKeys(bool keep) {
   std::vector<long long> keys;

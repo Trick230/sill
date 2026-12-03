@@ -76,6 +76,7 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       zoom_(std::move(config.zoom)),
       on_zoom_(std::move(config.on_zoom)),
       on_login_(std::move(config.on_login)),
+      knows_logins_(std::move(config.knows_logins)),
       environment_(config.user_data_dir),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
@@ -596,6 +597,11 @@ void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
     pick_origin_ = request.kind == PickRequest::Kind::kLogin ? request.value : std::wstring();
     delegate_->OnHostPick(request, seen);
   });
+}
+
+void TabHost::OnViewHere(TabId id, long long context, const std::wstring& origin) {
+  if (!knows_logins_ || StoreOf(id) == kPrivateStore || !knows_logins_(origin)) return;
+  if (TabView* view = ViewOf(id)) view->pickers().Quiet(context);
 }
 
 void TabHost::OnViewPickClosed(TabId id) {

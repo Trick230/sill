@@ -81,6 +81,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::function<void(const SiteZoom&)> on_zoom;
     // A sign-in that was sent to the site of the tab.
     std::function<void(TabId id, Login login)> on_login;
+    // Whether Sill keeps passwords for this origin.
+    std::function<bool(const std::wstring& origin)> knows_logins;
   };
 
   TabHost(TabModel& model, UiThread& ui_thread, Config config);
@@ -227,6 +229,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) override;
   void OnViewPick(TabId id, long long context, PickRequest request) override;
   void OnViewPickClosed(TabId id) override;
+  void OnViewHere(TabId id, long long context, const std::wstring& origin) override;
   void OnViewEntered(TabId id, const std::wstring& origin, const std::wstring& user,
                      const std::wstring& password) override;
   void OnViewHeldKey(TabId id, const std::wstring& key) override;
@@ -303,6 +306,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   bool zoom_saving_ = false;
   std::function<void(const SiteZoom&)> on_zoom_;
   std::function<void(TabId, Login)> on_login_;
+  std::function<bool(const std::wstring& origin)> knows_logins_;
   std::map<std::wstring, std::vector<SitePermission>> permissions_;  // of each store
   // Of stores and hosts, that the user accepted until Sill closes.
   std::set<std::tuple<std::wstring, std::wstring, std::wstring>> certificates_;

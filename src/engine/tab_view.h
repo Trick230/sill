@@ -54,6 +54,8 @@ class TabViewDelegate {
   virtual bool OnViewCertificate(TabId id, const std::wstring& host, const std::wstring& pem) = 0;
   virtual void OnViewPick(TabId id, long long context, PickRequest request) = 0;
   virtual void OnViewPickClosed(TabId id) = 0;
+  // A document of this origin can be told to leave sign-ins to Sill.
+  virtual void OnViewHere(TabId id, long long context, const std::wstring& origin) = 0;
   virtual void OnViewEntered(TabId id, const std::wstring& origin, const std::wstring& user,
                              const std::wstring& password) = 0;
   virtual void OnViewHeldKey(TabId id, const std::wstring& key) = 0;

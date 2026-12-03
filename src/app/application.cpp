@@ -171,6 +171,9 @@ TabHost::Config Application::HostConfig() {
   };
   config.store_of = [this](TabId id) { return StoreOfTab(id); };
   config.on_login = [this](TabId id, Login login) { OnLogin(id, std::move(login)); };
+  config.knows_logins = [this](const std::wstring& origin) {
+    return !passwords_.Of(origin).empty();
+  };
   config.extensions_dir = options_.data_dir + L"\\Extensions";
   config.on_extensions = [this] {
     // Not inside the engine's own call.
