@@ -39,6 +39,9 @@ constexpr int kImportantPriority = 4;
 
 // What a redirect filter asks for, and the file of the extension that stands in for it.
 constexpr std::pair<std::string_view, std::string_view> kStandIns[] = {
+    {"google-ima.js", "google-ima.js"},
+    {"google-ima3", "google-ima.js"},
+    {"fingerprint2.js", "fingerprint2.js"},
     {"noopjs", "noop.js"},
     {"noop.js", "noop.js"},
     {"nooptext", "noop.txt"},

@@ -549,22 +549,9 @@ inline constexpr char kScriptletLibrary[] = R"js(
       const test = request(plain(props));
       const options = extras(rest);
       const only = options.includes ? expression(String(options.includes)) : null;
-      wrap(window, 'fetch', (target, self, args) => {
-        const pending = Reflect.apply(target, self, args);
-        if (!test(fetchDetails(args))) return pending;
-        return pending.then((original) => original.clone().text().then((before) => {
-          if (only && !tests(only, before)) return original;
-          find.lastIndex = 0;
-          const after = before.replace(find, by);
-          if (after === before) return original;
-          const changed = new Response(after, {
-            status: original.status, statusText: original.statusText, headers: original.headers,
-          });
-          for (const name of ['ok', 'redirected', 'type', 'url']) {
-            Object.defineProperty(changed, name, { value: original[name] });
-          }
-          return changed;
-        }).catch(() => original));
+      rewriteFetch(test, (before) => {
+        find.lastIndex = 0;
+        return only && !tests(only, before) ? before : before.replace(find, by);
       });
     },
     rpxr(pattern, replacement, props, ...rest) {
@@ -575,33 +562,327 @@ inline constexpr char kScriptletLibrary[] = R"js(
       const test = request(plain(props));
       const options = extras(rest);
       const only = options.includes ? expression(String(options.includes)) : null;
-      const wanted = new WeakMap();
-      const Original = XMLHttpRequest;
-      window.XMLHttpRequest = class extends Original {
-        open(method, url, ...more) {
-          const details = { method: String(method), url: String(url) };
-          if (test(details)) wanted.set(this, details);
-          else wanted.delete(this);
-          return super.open(method, url, ...more);
-        }
-        get response() {
-          const inner = super.response;
-          const details = wanted.get(this);
-          if (!details || typeof inner !== 'string') return inner;
-          // A response still loading grows: work again when it did.
-          if (details.length !== inner.length) {
-            details.length = inner.length;
-            find.lastIndex = 0;
-            details.text = only && !tests(only, inner) ? inner : inner.replace(find, by);
+      rewriteXhr(test, (before) => {
+        find.lastIndex = 0;
+        return only && !tests(only, before) ? before : before.replace(find, by);
+      });
+    },
+    // Stopped by what called it.
+    aost(chain, needle) {
+      if (!chain) return;
+      const test = matcher(needle);
+      silence();
+      // Scripts in the page itself are at its address, which has a line after it there.
+      const called = () => {
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 50;
+        const stack = new Error().stack;
+        Error.stackTraceLimit = limit;
+        const here = location.href.split('#')[0] + ':';
+        return String(stack).split('\n').slice(4).map((l) => {
+          const at = l.indexOf(here);
+          return at >= 0 && /^\d/.test(l.slice(at + here.length))
+              ? l.slice(0, at).trim() + ' inlineScript:' + l.slice(at + here.length)
+              : l.trim().replace('<anonymous>', 'injectedScript');
+        }).join('\n');
+      };
+      // What this uses may be what is watched.
+      let busy = false;
+      const check = () => {
+        if (busy) return;
+        busy = true;
+        let hit = false;
+        try { hit = test(called()); } catch {}
+        busy = false;
+        if (hit) abort();
+      };
+      reach(window, chain, (owner, name) => {
+        const old = Object.getOwnPropertyDescriptor(owner, name);
+        if (old && !old.configurable) return;
+        let value = owner[name];
+        Object.defineProperty(owner, name, {
+          configurable: true,
+          enumerable: old?.enumerable ?? true,
+          get() { check(); return old?.get ? old.get.call(this) : value; },
+          set(next) { check(); if (old?.set) old.set.call(this, next); else value = next; },
+        });
+      });
+    },
+    quicker(needle, delay, boost) { hurry('setTimeout', needle, delay, boost); },
+    quickerEach(needle, delay, boost) { hurry('setInterval', needle, delay, boost); },
+    evalif(needle) {
+      const test = matcher(needle);
+      wrap(window, 'eval', (target, self, args) =>
+          test(String(args[0])) ? undefined : Reflect.apply(target, self, args));
+    },
+    noeval() { wrap(window, 'eval', noop); },
+    prune(paths, needed, stack) {
+      if (!paths || plain(stack) !== '') return;
+      const cut = pruner(paths, needed);
+      wrap(JSON, 'parse', (target, self, args) => cut(Reflect.apply(target, self, args)));
+      wrap(Response.prototype, 'json', (target, self, args) =>
+          Reflect.apply(target, self, args).then(cut));
+    },
+    prunefetch(paths, needed, ...rest) {
+      if (!paths) return;
+      const options = extras(rest);
+      if (options.stackToMatch) return;
+      rewriteFetch(request(plain(options.propsToMatch)), pruneText(pruner(paths, needed)));
+    },
+    prunexhr(paths, needed, ...rest) {
+      if (!paths) return;
+      const options = extras(rest);
+      if (options.stackToMatch) return;
+      const cut = pruner(paths, needed);
+      rewriteXhr(request(plain(options.propsToMatch)), pruneText(cut), cut);
+    },
+    ra(names, selector, when) {
+      const list = (names || '').split('|').map((n) => n.trim()).filter(Boolean);
+      if (list.length === 0) return;
+      onElements(selector || list.map((n) => '[' + CSS.escape(n) + ']').join(','), when,
+          (e) => { for (const n of list) e.removeAttribute(n); }, list);
+    },
+    rc(names, selector, when) {
+      const list = (names || '').split('|').map((n) => n.trim()).filter(Boolean);
+      if (list.length === 0) return;
+      onElements(selector || list.map((n) => '.' + CSS.escape(n)).join(','), when,
+          (e) => e.classList.remove(...list), ['class']);
+    },
+    // Only plain values, or those of another attribute: any list may ask for it.
+    setattr(selector, name, value) {
+      value = plain(value);
+      const from = /^\[(.+)\]$/.exec(value)?.[1];
+      const known = value === '' || value === 'true' || value === 'false' ||
+          (/^\d{1,5}$/.test(value) && Number(value) <= 32767);
+      if (!selector || !name || /^(on|srcdoc$)/i.test(name) || (!from && !known)) return;
+      onElements(selector, 'stay', (e) => {
+        const next = from ? e.getAttribute(from) : value;
+        if (next === null || e.getAttribute(name) === next) return;
+        // As the engine reads an address: without what it does not count in one.
+        const address = from ? [...next].filter((c) => c > ' ').join('') : '';
+        if (/^(javascript|data|vbscript):/i.test(address) && !/^data:image\//i.test(address)) return;
+        e.setAttribute(name, next);
+      });
+    },
+    setlocal(key, value, ...rest) {
+      if (isPlainValue(value)) storage('localStorage', key, value, extras(rest));
+    },
+    setsession(key, value, ...rest) {
+      if (isPlainValue(value)) storage('sessionStorage', key, value, extras(rest));
+    },
+    setcookie(name, value, path) {
+      value = plain(value);
+      if (!name || value === '' || value === '$remove$' || !isPlainValue(value)) return;
+      if (!/^[\w.\-!#$%&'*+^`|~]+$/.test(name) || cookie(name) === value) return;
+      if (plain(path) !== '' && path !== '/') return;
+      try {
+        document.cookie = name + '=' + value + '; path=/' + (/^__(Host|Secure)-/.test(name) ? '; Secure' : '');
+      } catch {}
+    },
+    nocookie(needle, ...rest) {
+      const test = expression(plain(needle), undefined, true);
+      const options = extras(rest);
+      const clear = () => {
+        for (const part of document.cookie.split(';')) {
+          const name = part.split('=')[0].trim();
+          if (!name || !tests(test, name)) continue;
+          const hosts = location.hostname.split('.');
+          const places = ['', '; domain=' + location.hostname];
+          for (let i = 0; i + 1 < hosts.length; i++) places.push('; domain=.' + hosts.slice(i).join('.'));
+          for (const at of places) {
+            for (const path of ['', '; path=/']) {
+              document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; max-age=0' + at + path;
+            }
           }
-          return details.text;
-        }
-        get responseText() {
-          const response = this.response;
-          return typeof response === 'string' ? response : super.responseText;
         }
       };
+      clear();
+      runAt(clear, 'interactive');
+      runAt(clear, 'complete');
+      addEventListener('beforeunload', clear);
+      for (const type of String(options.when || '').split(/\s+/)) {
+        if (['scroll', 'keydown'].includes(type)) addEventListener(type, clear, { passive: true });
+      }
     },
+    nortc() {
+      const Stub = class extends EventTarget {
+        close() {}
+        createDataChannel() { return { close() {}, send() {} }; }
+        createOffer() { return new Promise(noop); }
+        setLocalDescription() { return Promise.resolve(); }
+        setRemoteDescription() { return Promise.resolve(); }
+      };
+      for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection']) {
+        if (window[name]) define(window, name, { value: Stub, writable: true });
+      }
+    },
+    // Where a link leads in the end, said by its text, an attribute or a parameter.
+    href(selector, source, ...rest) {
+      if (!selector || rest.some((r) => plain(r) !== '')) return;
+      source = plain(source) || 'text';
+      const steps = source.split(/\s+(?=\?)/);
+      const read = (e) => {
+        let text = null;
+        for (const step of steps) {
+          const name = /^\[(.+)\]$/.exec(step)?.[1];
+          if (step === 'text') text = e.textContent.trim().replace(/^[^\x20-\x7e]+|[^\x20-\x7e]+$/g, '');
+          else if (name) text = e.getAttribute(name);
+          else if (step[0] === '?') {
+            try { text = new URL(text ?? e.href, location.href).searchParams.get(step.slice(1)); } catch { return; }
+          } else return;
+        }
+        if (!text || !/^https?:\/\//.test(text)) return;
+        try { return new URL(text).href; } catch {}
+      };
+      onElements(selector, 'stay', (e) => {
+        const next = e.localName === 'a' && read(e);
+        if (next && next !== e.href) e.setAttribute('href', next);
+      });
+    },
+    norefresh(delay) {
+      runAt(() => {
+        const meta = document.querySelector('meta[http-equiv="refresh" i][content]');
+        const seconds = parseInt(plain(delay) || (meta?.content ?? ''), 10);
+        if (meta) setTimeout(() => window.stop(), Math.max(0, (seconds || 0) * 1000 - 100));
+      }, 'interactive');
+    },
+  };
+  const isPlainValue = (text) => {
+    const value = plain(text).replace(/^"(.*)"$/, '$1').toLowerCase();
+    return ['', 'undefined', 'null', '{}', '[]', 'emptyarr', 'emptyobj', '$remove$', 'true', 'false', 'yes', 'y',
+      'no', 'n', 'ok', 'on', 'off', 'accept', 'accepted', 'notaccepted', 'reject', 'rejected', 'allow', 'allowed',
+      'deny', 'denied', 'disallow', 'enable', 'enabled', 'disable', 'disabled', 'necessary', 'required', 'hide',
+      'hidden', 'essential', 'nonessential', 'checked', 'unchecked', 'forbidden', 'forever', 'all', 'none',
+      'close', 'closed', 'dismiss', 'dismissed', 'done', 'approved', 'success'].includes(value) ||
+        (/^-?\d{1,5}$/.test(value) && Math.abs(Number(value)) <= 32767);
+  };
+  const hurry = (name, needle, delay, boost) => {
+    const test = matcher(needle);
+    const wanted = plain(delay) === '*' ? null : Number(plain(delay)) || 1000;
+    const times = Math.min(50, Math.max(0.001, plain(boost) === '' ? 0.05 : Number(boost) || 0.001));
+    wrap(window, name, (target, self, args) => {
+      if ((wanted === null || Number(args[1]) === wanted) && test(textOf(args[0]))) {
+        args = [args[0], args[1] * times, ...args.slice(2)];
+      }
+      return Reflect.apply(target, self, args);
+    });
+  };
+  // Does it to what the selector finds, then and as the page changes: until it is loaded, or for good
+  // with "stay"; from when it is loaded with "complete".
+  const onElements = (selector, when, act, attributes) => {
+    const words = plain(when).split(/\s+/);
+    const apply = () => {
+      try { document.querySelectorAll(selector).forEach(act); return true; } catch { return false; }
+    };
+    runAt(() => {
+      if (!apply()) return;
+      let frame = 0;
+      const observer = new MutationObserver(() => {
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; apply(); });
+      });
+      observer.observe(document, {
+        childList: true, subtree: true, ...(attributes ? { attributes: true, attributeFilter: attributes } : {}),
+      });
+      if (!words.includes('stay')) runAt(() => { apply(); observer.disconnect(); }, 'complete');
+    }, words.includes('complete') ? 'complete' : words.includes('asap') ? 'loading' : 'interactive');
+  };
+  // Takes "a.b" away from an object. "[]" and "*" are each element or name, "[-]" and "{-}" take away
+  // each that has what follows.
+  const pruner = (paths, needed) => {
+    const split = (text) => plain(text).split(/\s+/).filter(Boolean).map((path) => path.split('.'));
+    const cuts = split(paths);
+    const needs = split(needed);
+    const isObject = (x) => x !== null && typeof x === 'object';
+    const visit = (owner, path, at, act) => {
+      if (!isObject(owner)) return false;
+      const name = path[at];
+      const last = at === path.length - 1;
+      if (name === '[-]' || name === '{-}') {
+        let hit = false;
+        if (last || Array.isArray(owner) !== (name === '[-]')) return false;
+        for (const key of Object.keys(owner).reverse()) {
+          if (!visit(owner[key], path, at + 1, null)) continue;
+          hit = true;
+          if (act) Array.isArray(owner) ? owner.splice(Number(key), 1) : delete owner[key];
+        }
+        return hit;
+      }
+      if (name === '[]' && !Array.isArray(owner)) return false;
+      const each = name === '*' || name === '[]' || name === '{}';
+      const keys = each ? Object.keys(owner) : Object.hasOwn(owner, name) ? [name] : [];
+      let hit = false;
+      for (const key of keys) {
+        if (last) {
+          hit = true;
+          if (act) delete owner[key];
+        } else if (visit(owner[key], path, at + 1, act)) hit = true;
+      }
+      return hit;
+    };
+    return (value) => {
+      try {
+        if (isObject(value) && needs.every((path) => visit(value, path, 0, null))) {
+          for (const path of cuts) visit(value, path, 0, true);
+        }
+      } catch {}
+      return value;
+    };
+  };
+  const parse = JSON.parse;
+  const pruneText = (cut) => (text) => {
+    let value;
+    try { value = parse(text); } catch { return text; }
+    const before = JSON.stringify(value);
+    const after = JSON.stringify(cut(value));
+    return after === before ? text : after;
+  };
+  const rewriteFetch = (test, change) => {
+    wrap(window, 'fetch', (target, self, args) => {
+      const pending = Reflect.apply(target, self, args);
+      if (!test(fetchDetails(args))) return pending;
+      return pending.then((original) => original.clone().text().then((before) => {
+        const after = change(before);
+        if (after === before) return original;
+        const changed = new Response(after, {
+          status: original.status, statusText: original.statusText, headers: original.headers,
+        });
+        for (const name of ['ok', 'redirected', 'type', 'url']) {
+          Object.defineProperty(changed, name, { value: original[name] });
+        }
+        return changed;
+      }).catch(() => original));
+    });
+  };
+  // `changeObject` for answers that come as objects.
+  const rewriteXhr = (test, change, changeObject) => {
+    const wanted = new WeakMap();
+    const Original = XMLHttpRequest;
+    window.XMLHttpRequest = class extends Original {
+      open(method, url, ...more) {
+        const details = { method: String(method), url: String(url) };
+        if (test(details)) wanted.set(this, details);
+        else wanted.delete(this);
+        return super.open(method, url, ...more);
+      }
+      get response() {
+        const inner = super.response;
+        const details = wanted.get(this);
+        if (!details) return inner;
+        if (typeof inner !== 'string') {
+          return changeObject && super.responseType === 'json' ? changeObject(inner) : inner;
+        }
+        // A response still loading grows: work again when it did.
+        if (details.length !== inner.length) {
+          details.length = inner.length;
+          details.text = change(inner);
+        }
+        return details.text;
+      }
+      get responseText() {
+        const response = this.response;
+        return typeof response === 'string' ? response : super.responseText;
+      }
+    };
   };
   const stopFetch = (text, body, trusted) => {
     const test = request(text);

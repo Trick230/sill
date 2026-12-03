@@ -10,11 +10,11 @@ namespace {
 std::string Script(std::string_view list, std::string_view host) {
   Scriptlets scripts;
   scripts.AddList(list);
-  return ScriptFor(scripts.Index(), host);
+  return CallsFor(scripts.Index(), host);
 }
 
 bool Calls(std::string_view list, std::string_view host, std::string_view calls) {
-  return Script(list, host).find("const calls=[" + std::string(calls) + "];") != std::string::npos;
+  return Script(list, host) == calls;
 }
 
 }  // namespace
@@ -102,4 +102,28 @@ TEST(HostKeys) {
 TEST(ScriptletsDoNotRunTheList) {
   const std::string script = Script("a.example##+js(set, x\"]];alert(1)//, true)\n", "a.example");
   CHECK(script.find("\"x\\\"]];alert(1)//\"") != std::string::npos);
+}
+
+TEST(ScriptletsOfMoreKinds) {
+  CHECK(Calls("a.example##+js(json-prune, a b, c)\n", "a.example", "[\"prune\",\"a b\",\"c\"]"));
+  CHECK(Calls("a.example##+js(nano-sib)\n", "a.example", "[\"quickerEach\"]"));
+  CHECK(Script("a.example##+js(noeval-if)\n", "a.example").empty());
+}
+
+TEST(ScriptletsOfAWholeSite) {
+  Scriptlets scripts;
+  scripts.AddList(
+      "a.shop.example##+js(set, x, true)\nshop.*##+js(nowoif)\nc.shop.*##+js(noeval)\n"
+      "other.example##+js(nowebrtc)\n");
+  const std::string script =
+      ScriptFor(scripts.Index(), "b.shop.example", {"a.shop.example", "z.test"});
+  CHECK(script.find("\"shop.example\":[[\"open\"]]") != std::string::npos);
+  CHECK(script.find("\"a.shop.example\":[[\"open\"],[\"set\",\"x\",\"true\"]]") !=
+        std::string::npos);
+  CHECK(script.find("\"c.shop.example\":[[\"noeval\"],[\"open\"]]") != std::string::npos);
+  CHECK(script.find("off=[\"a.shop.example\"]") != std::string::npos);
+  CHECK(script.find("other.example") == std::string::npos);
+  CHECK(ScriptFor(scripts.Index(), "none.test").empty());
+  CHECK(SiteOfHost("a.b.co.uk") == "b.co.uk" && SiteOfHost("localhost") == "localhost" &&
+        SiteOfHost("a.b.c.example") == "c.example" && SiteOfHost("10.0.0.1") == "10.0.0.1");
 }

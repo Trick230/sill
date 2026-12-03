@@ -179,9 +179,9 @@ Ctrl+Shift+B turns blocking off for the site, which then shows "(ads allowed)" n
 covers the subdomains too. Elements are hidden with style sheets: the filters for every site through the extension, on the page itself
 and not in its frames, and those for one site by Sill. Filters for one site that CSS cannot express (`:has-text`,
 `:upward`, `:matches-css`, `:matches-attr`, `:matches-path`, `:min-text-length`, `:xpath`, `:remove`) are applied by a
-small script on that site only, again when the page changes; `:style` becomes CSS. The script filters of eleven kinds run in the
+small script on that site only, again when the page changes; `:style` becomes CSS. The script filters of twenty-nine kinds run in the
 pages of the sites they name, from code of Sill: the lists only give names and patterns. The lists of uBlock
-Origin itself are trusted with eleven more, which rewrite scripts and answers, set any value, cookie or
+Origin itself are trusted with twelve more, which rewrite scripts and answers, set any value, cookie or
 stored item, and click; other lists never reach them. Other script filters, and those the engine cannot
 express exactly, are skipped; regular expressions are kept in the forms that the engine reads as the lists mean them. Tracking parameters that the
 lists name are removed from addresses, windows to the hosts they name are not opened, and pages are asked not

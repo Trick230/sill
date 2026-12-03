@@ -404,6 +404,10 @@ void TabView::ListenToRequests() {
       L"{\"maxTotalBufferSize\":0,\"maxResourceBufferSize\":0,\"maxPostDataSize\":0}", nullptr);
 }
 
+void TabView::RefreshScript() {
+  SetPageScript(delegate_->OnViewScript(navigating_ ? loading_uri_ : Source()));
+}
+
 void TabView::SetPageScript(std::wstring script) {
   if (script == page_script_) return;
   page_script_ = std::move(script);
@@ -566,6 +570,7 @@ void TabView::SubscribePage() {
                       blocked_ = 0;
                       if (counting_) ListenToRequests();
                       loading_uri_ = url.c_str();
+                      navigating_ = true;
                       bad_certificate_.clear();
                       has_request_body_ = body != FALSE;
                       capture_granted_ = false;
@@ -596,6 +601,8 @@ void TabView::SubscribePage() {
   view_->add_NavigationCompleted(
       SILL_CALLBACK(NavigationCompletedEventHandler,
                     [this](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs* args) {
+                      navigating_ = false;
+                      RefreshScript();  // a download, or one that failed, leaves the page there
                       OnLoaded(args);
                     })
           .get(),
@@ -1038,6 +1045,7 @@ void TabView::StopFind() {
 
 void TabView::Navigate(const std::wstring& url) {
   Resume();
+  SetPageScript(delegate_->OnViewScript(url));  // before the page begins
   if (view_->Navigate(url.c_str()) == E_INVALIDARG) view_->Navigate(L"about:blank");
 }
 

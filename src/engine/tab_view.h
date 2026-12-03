@@ -141,9 +141,10 @@ class TabView {
   // Never called back if the view is destroyed.
   void Probe(std::function<void(ProbeResult)> callback);
 
+  void RefreshScript();         // for the page that is there, or on its way
+  void SetEngineFill(bool on);  // of addresses and of what was typed before
   // Counts from now on the requests that blocking stops, as the process of the page sees them:
   // frames of other sites are not in it.
-  void SetEngineFill(bool on);  // of addresses and of what was typed before
   void CountBlocked();
   // Unless `turn_off` is false, the requests are no longer followed: the developer tools may need
   // them.
@@ -153,6 +154,7 @@ class TabView {
  private:
   void ListenToRequests();
   void Resume();
+  // Run in each document that comes, before the scripts of the page.
   void SetPageScript(std::wstring script);
   void SetCanvasColor(COLORREF color);
   void ConfigureSettings();
@@ -195,6 +197,7 @@ class TabView {
   std::wstring bad_certificate_;
   std::wstring bad_certificate_host_;
   std::wstring loading_uri_;
+  bool navigating_ = false;
   COREWEBVIEW2_WEB_ERROR_STATUS certificate_status_{};
   bool error_page_ = false;      // what is there instead of the page
   UINT64 shown_navigation_ = 0;  // that brought what is there

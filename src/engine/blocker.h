@@ -40,6 +40,8 @@ class Blocker {
 
   // The engine's own tracking prevention, for every site.
   void SetStrict(bool strict);
+  // The scripts of pages may be others by now.
+  void SetOnScripts(std::function<void()> on_scripts) { on_scripts_ = std::move(on_scripts); }
   // Other lists, read at once. Blocking is not turned on or off here.
   void SetLists(std::vector<std::wstring> lists);
   // Reads the user's own filters again when the file changed.
@@ -71,6 +73,7 @@ class Blocker {
  private:
   // The allowed entry that covers the host, which may be a parent domain.
   std::set<std::string, std::less<>>::const_iterator FindAllowed(std::string_view host) const;
+  void ForgetScript();
   bool ListsAreOld() const;
   std::string UserFilters() const;  // the text of the file, or nothing
   std::vector<bool> Trust() const;  // of each list, whether its script filters may do anything
@@ -98,6 +101,9 @@ class Blocker {
   uint64_t last_attempt_ms_ = 0;
   std::string user_hash_;  // of the user's filters the rules were last made with
   bool updating_ = false;
+  std::function<void()> on_scripts_;
+  mutable std::string script_site_;  // whose script this is
+  mutable std::wstring script_;
   bool strict_ = true;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };

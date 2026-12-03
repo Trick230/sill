@@ -29,7 +29,16 @@ class Scriptlets {
   size_t skipped_ = 0;
 };
 
-// The script for a page of this host, to run before its own. Empty when there is nothing to do.
-std::string ScriptFor(std::string_view index, std::string_view host);
+// The script for the pages of the site of this host, its other hosts included: a page that stays in
+// the process of the one before gets what was there before it was known. Not where blocking is off.
+// Empty when there is nothing to do.
+std::string ScriptFor(std::string_view index, std::string_view host,
+                      const std::set<std::string, std::less<>>& allowed = {});
+
+// Its part for one host: lists of a name and arguments, between commas.
+std::string CallsFor(std::string_view index, std::string_view host);
+
+// "a.example" of "b.a.example".
+std::string_view SiteOfHost(std::string_view host);
 
 }  // namespace sill

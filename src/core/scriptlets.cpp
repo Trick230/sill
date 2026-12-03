@@ -44,6 +44,34 @@ constexpr std::pair<std::string_view, std::string_view> kNames[] = {
     {"prevent-fetch", "fetch"},
     {"no-xhr-if", "xhr"},
     {"prevent-xhr", "xhr"},
+    {"aost", "aost"},
+    {"abort-on-stack-trace", "aost"},
+    {"nano-stb", "quicker"},
+    {"nano-setTimeout-booster", "quicker"},
+    {"adjust-setTimeout", "quicker"},
+    {"nano-sib", "quickerEach"},
+    {"nano-setInterval-booster", "quickerEach"},
+    {"adjust-setInterval", "quickerEach"},
+    {"noeval-if", "evalif"},
+    {"prevent-eval-if", "evalif"},
+    {"noeval", "noeval"},
+    {"json-prune", "prune"},
+    {"json-prune-fetch-response", "prunefetch"},
+    {"json-prune-xhr-response", "prunexhr"},
+    {"ra", "ra"},
+    {"remove-attr", "ra"},
+    {"rc", "rc"},
+    {"remove-class", "rc"},
+    {"set-attr", "setattr"},
+    {"set-local-storage-item", "setlocal"},
+    {"set-session-storage-item", "setsession"},
+    {"set-cookie", "setcookie"},
+    {"remove-cookie", "nocookie"},
+    {"cookie-remover", "nocookie"},
+    {"nowebrtc", "nortc"},
+    {"href-sanitizer", "href"},
+    {"refresh-defuser", "norefresh"},
+    {"prevent-refresh", "norefresh"},
 };
 
 // Only for trusted lists: these write any text into a page, or act in it.
@@ -173,7 +201,8 @@ void Scriptlets::AddFilter(std::string_view hosts, bool exception, std::string_v
     const std::string_view kind = name->second;
     const bool needs_pattern = kind == "timeout" || kind == "interval" || kind == "listener" ||
                                kind == "fetch" || kind == "xhr" || kind == "tfetch" ||
-                               kind == "txhr";
+                               kind == "evalif" || kind == "prune" || kind == "prunefetch" ||
+                               kind == "prunexhr" || kind == "txhr";
     bool bare = std::ranges::all_of(arguments.begin() + 1, arguments.end(),
                                     [](const std::string& a) { return a.empty(); });
     // The text to look for comes after the name of the node.
@@ -220,7 +249,7 @@ std::string Scriptlets::Index() const {
   return out;
 }
 
-std::string ScriptFor(std::string_view index, std::string_view host) {
+std::string CallsFor(std::string_view index, std::string_view host) {
   if (IsYouTube(host)) return {};
   std::set<std::string_view> calls;
   std::set<std::string_view> leave;
@@ -253,11 +282,73 @@ std::string ScriptFor(std::string_view index, std::string_view host) {
     }
     list += ']';
   }
-  if (list.empty()) return {};
-  // A page that follows may still get it, so it looks where it is.
-  std::string out = "(()=>{if(location.hostname!==";
-  AppendQuoted(out, host);
-  out += ")return;const calls=[" + list + "];\n";
+  return list;
+}
+
+std::string_view SiteOfHost(std::string_view host) {
+  const size_t last = host.rfind('.');
+  if (last == std::string_view::npos || last == 0) return host;
+  if (host.find_first_not_of("0123456789.") == std::string_view::npos) return host;  // an address
+  size_t dot = host.rfind('.', last - 1);
+  if (dot != std::string_view::npos && dot > 0 && IsDoubleEnding(host.substr(dot + 1))) {
+    dot = host.rfind('.', dot - 1);
+  }
+  return dot == std::string_view::npos ? host : host.substr(dot + 1);
+}
+
+std::string ScriptFor(std::string_view index, std::string_view host,
+                      const std::set<std::string, std::less<>>& allowed) {
+  const std::string_view site = SiteOfHost(host);
+  if (host.empty() || IsYouTube(site)) return {};
+  // Every host of the site that the lists name, by itself or with any ending. The calls of another
+  // are those of the nearest that is above it.
+  const size_t dot = site.find('.');
+  const std::string name = std::string(site.substr(0, dot)) + ".*";
+  const std::string_view ending = dot == std::string_view::npos ? "" : site.substr(dot + 1);
+  const auto is_under = [](std::string_view key, std::string_view of) {
+    return key == of ||
+           (key.size() > of.size() && key.ends_with(of) && key[key.size() - of.size() - 1] == '.');
+  };
+  std::set<std::string, std::less<>> hosts = {std::string(site)};
+  for (size_t at = 0; at < index.size();) {
+    const size_t end = std::min(index.find('\n', at), index.size());
+    const std::string_view line = index.substr(at, end - at);
+    const std::string_view key = line.substr(0, line.find('\t'));
+    at = end + 1;
+    if (is_under(key, site)) {
+      hosts.emplace(key);
+    } else if (dot != std::string_view::npos && is_under(key, name)) {
+      hosts.insert(std::string(key.substr(0, key.size() - 1)) + std::string(ending));
+    }
+  }
+  std::string table;
+  bool any = false;
+  for (const std::string& one : hosts) {
+    const std::string calls = CallsFor(index, one);
+    any |= !calls.empty();
+    if (!table.empty()) table += ',';
+    AppendQuoted(table, one);
+    table += ":[" + calls + ']';
+  }
+  if (!any) return {};
+  std::string off;
+  for (const std::string& one : allowed) {
+    if (!is_under(one, site) && !is_under(site, one)) continue;
+    if (!off.empty()) off += ',';
+    AppendQuoted(off, one);
+  }
+  // A page of another site may still get it, so it looks where it is. Where blocking is off for a
+  // host it is off below it too.
+  std::string out = "(()=>{const all={" + table + "},off=[" + off + "];let name=location.hostname;";
+  // Of the page, as with the rules, whatever the frame.
+  out +=
+      "const above=location.ancestorOrigins;let page=name;"
+      "try{if(above.length)page=new URL(above[above.length-1]).hostname}catch{}"
+      "if(off.some((o)=>page===o||page.endsWith('.'+o)))return;";
+  out +=
+      "while(name&&!Object.hasOwn(all,name))name=name.includes('.')?name.slice(name.indexOf('.')+1)"
+      ":'';";
+  out += "const calls=name?all[name]:[];if(calls.length===0)return;\n";
   out += kScriptletLibrary;
   out += "})()";
   return out;

@@ -88,7 +88,13 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
       extensions_(ui_thread,
                   {.dir = std::move(config.extensions_dir),
                    .any_view = [this](const std::wstring& store) { return AnyView(store); },
-                   .on_changed = std::move(config.on_extensions)}) {}
+                   .on_changed = std::move(config.on_extensions)}) {
+  blocker_.SetOnScripts([this] {
+    for (const auto& [id, page] : pages_) {
+      if (page.view) page.view->RefreshScript();
+    }
+  });
+}
 
 TabHost::~TabHost() { RemoveAllPages(); }
 

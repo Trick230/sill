@@ -26,11 +26,12 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Regular expressions of the lists in a set of their own | One that the engine refuses makes it refuse every rule beside it |
 
 ## Order
-1. With the user: a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello, copying a password behind Windows Hello
-2. Decisions of the user: more than one window, split view, translation (which service), synchronisation (where)
-3. Blocking: stand-ins for google-ima and fingerprint2
-4. Measurements, then a profile-guided build
-5. Updates
+1. With the user: filling a card behind Windows Hello, a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello, copying a password behind Windows Hello
+2. More than one window: a space in a window of its own, or switched in the same one
+3. Extensions: clicks without a popup and shortcuts
+4. Decisions of the user: split view, translation (which service), synchronisation (where)
+5. Measurements, then a profile-guided build
+6. Updates
 
 ## Interface
 Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, the card of each site, pages of Sill, menus, find bar,
@@ -58,26 +59,26 @@ Then, none of them measured yet: a profile-guided build; suspending sooner, whic
 
 ## Blocking
 Working: network rules (regular expressions too, in the forms the engine reads as the lists mean them), hiding with
-styles and with a script, eleven kinds of script filters and twelve more for the lists of uBlock Origin itself, the
+styles and with a script, twenty-nine kinds of script filters and twelve more for the lists of uBlock Origin itself
+(97% of the script filters of the lists, YouTube apart), stand-ins for what pages wait for, google-ima and fingerprint2 included, the
 choice of lists and the regional ones in the settings, the user's own filters, a count for the page when chosen, and a
 weekly check that YouTube still has what its script relies on.
 
 | Priority | Left |
 | --- | --- |
-| High | Stand-ins for google-ima and fingerprint2 |
-| Medium | Script filters of other kinds (json-prune, set-local-storage-item, nano timers and others: about 9% of them) |
-| Medium | A page script that changes during a navigation in the same process only counts from the next one |
+| Low | Script filters of the rarest kinds (xml-prune, trusted-json-edit and others: about 3% of them) |
+| Low | Other stand-ins (adsbygoogle, gpt, gtm, short videos) |
 
 ## Functions
 Working: profiles, spaces and private tabs; extensions of the Chrome Web Store and Edge Add-ons, with their side panel;
 passwords, copied behind Windows Hello; importing from other browsers, folders of bookmarks included; installing and
-being the default browser.
+being the default browser; addresses and cards, cards behind Windows Hello.
 
 | Priority | Left |
 | --- | --- |
-| Essential | Filling forms with cards, and with addresses by Sill (the engine fills addresses now); making a passkey (the engine offers them, untried by hand) |
+| Essential | Making a passkey (the engine offers them, untried by hand) |
 | Essential | Updates, which need releases that are public |
 | Essential | Downloads that SmartScreen refuses (not tested) |
-| Important | Extensions: their shortcuts and clicks without a popup (the engine gives no way to tell them); opening their own popup and user scripts do not exist in the engine |
+| Important | Extensions: their shortcuts and clicks without a popup (shown to work over the protocol, without activeTab); cards in frames of other sites; opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |
 | Decision | Translation, which needs a service outside that sees the pages; synchronisation, which needs a place to keep the data |

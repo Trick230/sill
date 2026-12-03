@@ -14,6 +14,7 @@
 #include "core/url_skip.h"
 #include "core/utf.h"
 #include "engine/environment.h"
+#include "engine/stand_ins.h"
 #include "platform/file.h"
 #include "platform/http.h"
 #include "platform/mapped_file.h"
@@ -188,7 +189,9 @@ bool WriteStandIns(const std::wstring& dir) {
     sound += frame;
   }
   const std::string_view gif(reinterpret_cast<const char*>(kGif), sizeof(kGif));
-  return EnsureDirectory(dir) && EnsureFile(dir + L"\\noop.js", "(() => {})();\n") &&
+  return EnsureDirectory(dir) && EnsureFile(dir + L"\\google-ima.js", kImaStandIn) &&
+         EnsureFile(dir + L"\\fingerprint2.js", kFingerprintStandIn) &&
+         EnsureFile(dir + L"\\noop.js", "(() => {})();\n") &&
          EnsureFile(dir + L"\\noop.txt", "\n") && EnsureFile(dir + L"\\noop.css", "\n") &&
          EnsureFile(dir + L"\\noop.html", "<!doctype html><title></title>\n") &&
          EnsureFile(dir + L"\\1x1.gif", gif) && EnsureFile(dir + L"\\noop.mp3", sound);
@@ -217,7 +220,7 @@ std::string JoinLines(const std::set<std::string, std::less<>>& lines) {
 // What the files on disk were made from. A trusted list has a "+" before it: it gives other files.
 std::string JoinLists(const std::vector<std::wstring>& lists, const std::vector<bool>& trusted,
                       std::string_view user_filters) {
-  std::string out = "8\n";  // raised when the same lists give other files
+  std::string out = "9\n";  // raised when the same lists give other files
   for (size_t i = 0; i < lists.size(); ++i) {
     out += (trusted[i] ? "+" : "") + ToUtf8(lists[i]) + '\n';
   }
@@ -472,6 +475,7 @@ void Blocker::StartUpdate() {
       if (alive.expired()) return;
       updating_ = false;
       if (!ok) return;
+      ForgetScript();
       for (auto& [store, state] : stores_) {
         if (Generation() != state.installed) Install(store);
       }
@@ -534,9 +538,24 @@ std::wstring Blocker::SkipTarget(const std::wstring& url) const {
 }
 
 std::wstring Blocker::PageScript(std::wstring_view host) const {
-  if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
-  const MappedFile index(config_.dir + kScriptsFile);
-  return FromUtf8(ScriptFor(index.view(), SiteOf(host)));
+  if (!enabled() || host.empty()) return {};
+  const std::string name = SiteOf(host);
+  const std::string site(SiteOfHost(name));
+  if (site != script_site_) {
+    const MappedFile index(config_.dir + kScriptsFile);
+    script_ = FromUtf8(ScriptFor(index.view(), name, allowed_sites_));
+    script_site_ = site;
+  }
+  return script_;
+}
+
+void Blocker::ForgetScript() {
+  script_site_.clear();
+  if (!on_scripts_) return;
+  // Once what changes them is done.
+  ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_)] {
+    if (!alive.expired() && on_scripts_) on_scripts_();
+  });
 }
 
 std::wstring Blocker::HideScript(std::wstring_view host) const {
@@ -586,6 +605,7 @@ std::set<std::string, std::less<>>::const_iterator Blocker::FindAllowed(
 }
 
 void Blocker::ToggleSite(std::wstring_view host, std::function<void()> done) {
+  ForgetScript();
   const std::string name = SiteOf(host);
   if (!enabled() || !IsRuleHost(name)) return;
   if (const auto it = FindAllowed(name); it != allowed_sites_.end()) {
