@@ -22,22 +22,28 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Generic ad styles only on the page, not per page | Per page, the first paint of a large page went from 112 to 476 ms |
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
 
+| Counting what blocking stops is a choice | The engine only tells by reporting every request: a page of 400 requests loaded in 123 ms instead of 107 |
+| Regular expressions of the lists in a set of their own | One that the engine refuses makes it refuse every rule beside it |
+
 ## Order
-1. With the user: a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello
-2. More than one window
-3. Blocking: frames and stand-ins
+1. With the user: a download that SmartScreen refuses (a test file Windows flags), a client certificate (installed in Windows), a passkey made with Windows Hello, copying a password behind Windows Hello
+2. Decisions of the user: more than one window, split view, translation (which service), synchronisation (where)
+3. Blocking: stand-ins for google-ima and fingerprint2
 4. Measurements, then a profile-guided build
 5. Updates
 
 ## Interface
 Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, the card of each site, pages of Sill, menus, find bar,
 developer tools beside the page, dialogs and permissions, sign-in and certificates, pages for errors, notifications,
-lists, calendars and colours of forms, the address of links, the zoom, screen readers, protected video (Widevine and PlayReady). Pages are printed with the dialog of Windows.
+lists, calendars and colours of forms, also in frames of other sites, the address of links, the zoom, protected video
+(Widevine and PlayReady), a floating video, a reading view, screen readers (also the find bar, notices, suggestions,
+calendars and colours, tab groups). Pages are printed with the dialog of Windows. Where Sill keeps passwords for a site,
+the engine offers none of its own suggestions there.
 
 | Priority | Left |
 | --- | --- |
 | Medium | Client certificates and notifications of service workers, never tried |
-| Low | Suggestions in forms, with the passwords; the lists of frames of other sites |
+| Decision | Split view: two pages side by side changes how the window is laid out |
 | No way found | Choosing what to share of the screen, the inside of the developer tools |
 
 ## Speed and memory
@@ -51,28 +57,27 @@ Then, none of them measured yet: a profile-guided build; suspending sooner, whic
 `fetch`; connecting to a site while its address is typed.
 
 ## Blocking
-The eleven kinds of script filters cover 78% of those in the lists; twenty kinds would cover 91%.
+Working: network rules (regular expressions too, in the forms the engine reads as the lists mean them), hiding with
+styles and with a script, twenty-two kinds of script filters (eleven more for the lists of uBlock Origin itself), the
+choice of lists and the regional ones in the settings, the user's own filters, a count for the page when chosen, and a
+weekly check that YouTube still has what its script relies on.
 
 | Priority | Left |
 | --- | --- |
-| High | Hiding elements in frames of other sites |
-| High | Replacing text in scripts, and the kinds that only trusted lists may use |
 | High | Stand-ins for google-ima and fingerprint2 |
-| Medium | Regular expressions: one that is not valid makes the engine refuse every rule |
-| Medium | Choosing lists, regional lists, filters of the user, a count for the page |
-| Medium | A check that notices when YouTube changes |
+| Medium | Script filters of other kinds (json-prune, set-local-storage-item, nano timers and others: about 9% of them) |
+| Medium | A page script that changes during a navigation in the same process only counts from the next one |
 
 ## Functions
-Working: profiles, spaces and private tabs; extensions of the Chrome Web Store and Edge Add-ons; passwords; importing from
-other browsers; installing and being the default browser.
+Working: profiles, spaces and private tabs; extensions of the Chrome Web Store and Edge Add-ons, with their side panel;
+passwords, copied behind Windows Hello; importing from other browsers, folders of bookmarks included; installing and
+being the default browser.
 
 | Priority | Left |
 | --- | --- |
-| Essential | Filling forms with addresses and cards; making a passkey (the engine offers them, untried by hand); asking for the PIN of Windows before a password is copied |
+| Essential | Filling forms with cards, and with addresses by Sill (the engine fills addresses now); making a passkey (the engine offers them, untried by hand) |
 | Essential | Updates, which need releases that are public |
 | Essential | Downloads that SmartScreen refuses (not tested) |
-| Important | Extensions: their shortcuts, side panels and clicks without a popup; opening their own popup and user scripts do not exist in the engine |
+| Important | Extensions: their shortcuts and clicks without a popup (the engine gives no way to tell them); opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |
-| Important | Screen readers: the find bar, notices, suggestions under the field, the lists of forms and the popups of extensions are not read yet; tabs are a flat list, not grouped |
-| Later | Folders of bookmarks imported from other browsers: they come in without them |
-| Later | Reading mode, floating video, split view, translation, synchronisation |
+| Decision | Translation, which needs a service outside that sees the pages; synchronisation, which needs a place to keep the data |
