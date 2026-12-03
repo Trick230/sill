@@ -17,6 +17,7 @@ $shell = [PowerShell]::Create()
   param($listener, $body)
   while ($true) {
     try { $client = $listener.AcceptTcpClient() } catch { break }
+    $client.ReceiveTimeout = 2000  # the engine opens some ahead, and never asks on them
     try {
       $stream = $client.GetStream()
       $buffer = New-Object byte[] 8192
