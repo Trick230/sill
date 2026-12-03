@@ -12,6 +12,7 @@
 #include "app/options.h"
 #include "app/pages.h"
 #include "app/single_instance.h"
+#include "app/updater.h"
 #include "core/form_data.h"
 #include "core/passwords.h"
 #include "core/session_codec.h"
@@ -43,6 +44,7 @@ class Application : public TabModelObserver {
   Session ReadSession(SpaceId space) const;
   void RestoreSession();
   void SaveSession();
+  void StartUpdater();
   InstallPlaces Places() const;
   void UsePasswords();  // those of the profile in front
   void UseForms();      // likewise
@@ -150,6 +152,8 @@ class Application : public TabModelObserver {
   TabModel model_;
   TabHost host_;
   MainWindow window_;
+  Updater updater_;
+  bool ending_ = false;       // with Windows, which does not wait
   TabId shown_tab_ = kNoTab;  // whose page of Sill is in front
   InternalPage shown_page_ = InternalPage::kNone;
   bool closing_ = false;  // pages are asked whether they have something to lose

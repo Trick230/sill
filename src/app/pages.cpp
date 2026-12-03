@@ -7,6 +7,7 @@
 
 #include "core/filter_lists.h"
 #include "core/lower_case.h"
+#include "core/update.h"
 #include "core/url_input.h"
 #include "core/utf.h"
 #include "platform/browser_import.h"
@@ -1087,7 +1088,11 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
                    .target = {.time = static_cast<int64_t>(one.kind), .url = one.origin}});
   }
 
-  add(kAbout, Card(L"\uE946", L"Sill 0.1.0", L"MIT license"));
+  add(kAbout, Card(L"\uE946", L"Sill " + FromUtf8(kSillVersion), L"MIT license"));
+  if (const std::string next = callbacks_.ready_update(); !next.empty()) {
+    add(kAbout, Card(L"\uE896", L"Sill " + FromUtf8(next) + L" is ready",
+                     L"It is there when Sill opens the next time"));
+  }
   struct Shortcut {
     const wchar_t* keys;
     const wchar_t* what;

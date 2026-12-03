@@ -17,6 +17,9 @@ Options ParseCommandLine() {
   constexpr std::wstring_view kBudget = L"--budget-mb=";
   constexpr std::wstring_view kSuspendAfter = L"--suspend-after-ms=";
   constexpr std::wstring_view kFilterList = L"--filter-list=";
+  constexpr std::wstring_view kFinishUpdate = L"--finish-update=";
+  constexpr std::wstring_view kUpdateUrl = L"--update-url=";
+  constexpr std::wstring_view kUpdateKey = L"--update-key=";
   constexpr std::wstring_view kTrustedList = L"--trusted-filter-list=";
   Options options;
   int count = 0;
@@ -42,6 +45,12 @@ Options ParseCommandLine() {
     } else if (argument.starts_with(kTrustedList)) {
       options.filter_lists.emplace_back(argument.substr(kTrustedList.size()));
       options.trusted_lists.emplace_back(argument.substr(kTrustedList.size()));
+    } else if (argument.starts_with(kFinishUpdate)) {
+      options.finish_update = std::wcstoul(argument.data() + kFinishUpdate.size(), nullptr, 10);
+    } else if (argument.starts_with(kUpdateUrl)) {
+      options.update_url = argument.substr(kUpdateUrl.size());
+    } else if (argument.starts_with(kUpdateKey)) {
+      options.update_key = argument.substr(kUpdateKey.size());
     } else if (argument == L"--no-blocking") {
       options.blocking = false;
     } else if (argument == L"--install") {

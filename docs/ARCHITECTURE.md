@@ -79,6 +79,19 @@ of its own, so a popup would find itself when it asks for the tab in front: a sc
 The engine has no way to press the button of an extension either: `ExtensionEvents` makes a view of it that is not shown,
 starts its worker over the protocol, has the events of its button and shortcuts told there, and closes the view.
 
+## Updates
+Off: no address and no key are built in (`src/app/updater.cpp`), as there are no releases. With them, a copy that is installed
+looks once a day for `update.txt` and `update.sig`, its RSA signature (PKCS #1, SHA-256). The list says the version, and the name,
+SHA-256 and size of each file, which are at `VERSION/NAME`:
+
+    sill-update 1
+    0.2.0
+    sill.exe<TAB>HASH<TAB>SIZE
+
+Only a newer version is taken, and only files that Sill is made of. They wait in `update` beside the program. When Sill ends they are
+compared again with the list, and the new program runs from there: it waits for the one before to end, and replaces each file at
+once, so that there is a whole program at every moment. Not when Windows ends: then they wait for the next time.
+
 ## Content blocking
 `FilterRules` turns filter lists into declarativeNetRequest rules: filters that only name a domain are
 grouped, so tens of thousands of them fit in a few rules. One regular expression that the engine does not take

@@ -30,7 +30,7 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 2. More than one window: a space in a window of its own, or switched in the same one
 3. Decisions of the user: split view, translation (which service), synchronisation (where)
 4. Measurements, then a profile-guided build
-5. Updates
+5. Updates: where releases are, and the key that signs them
 
 ## Interface
 Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, the card of each site, pages of Sill, menus, find bar,
@@ -75,7 +75,7 @@ being the default browser; addresses and cards, cards behind Windows Hello.
 | Priority | Left |
 | --- | --- |
 | Essential | Making a passkey (the engine offers them, untried by hand) |
-| Essential | Updates, which need releases that are public |
+| Essential | Updates: the mechanism is there and off; it needs releases that are public and a key |
 | Essential | Downloads that SmartScreen refuses: the list says so, and one that it does not know is asked about in the list of the engine; keeping one is untried by hand, and so is a file that is refused |
 | Important | Extensions: rights to the page in front on a click (activeTab), which the protocol cannot give; cards in frames of other sites; opening their own popup and user scripts do not exist in the engine |
 | Important | More than one window |

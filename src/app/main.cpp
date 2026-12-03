@@ -6,6 +6,7 @@
 #include "app/application.h"
 #include "app/install.h"
 #include "app/options.h"
+#include "app/updater.h"
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
   SetDllDirectoryW(L"");  // never load DLLs from the current directory
@@ -13,7 +14,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show_command) {
   int result = 0;
   {
     sill::Options options = sill::ParseCommandLine();
-    if (options.install || options.uninstall) {
+    if (options.finish_update != 0) {
+      const bool done = sill::FinishUpdate(
+          options.test_hooks ? sill::TestPlaces(options.data_dir) : sill::UserPlaces(),
+          options.finish_update);
+      result = done ? 0 : 1;
+    } else if (options.install || options.uninstall) {
       const sill::InstallPlaces places =
           options.test_hooks ? sill::TestPlaces(options.data_dir) : sill::UserPlaces();
       const std::wstring error = options.install ? sill::Install(places) : sill::Uninstall(places);

@@ -23,6 +23,7 @@ add_executable(unit_tests
   unit/spaces_test.cpp
   unit/suggestions_test.cpp
   unit/tab_model_test.cpp
+  unit/update_test.cpp
   unit/url_input_test.cpp
   unit/url_skip_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)

@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/base64.h"
+#include "core/update.h"
 #include "core/utf.h"
 #include "platform/crypto.h"
 #include "platform/file.h"
@@ -52,19 +53,6 @@ std::optional<ExtensionInfo> Read(const StoreItem& item, const std::wstring& fol
   info.folder = folder;
   info.manifest = std::move(*manifest);
   return info;
-}
-
-bool IsNewer(const std::string& version, const std::string& than) {
-  const auto parts = [](const std::string& text) {
-    std::vector<long> out;
-    for (size_t from = 0; from <= text.size();) {
-      const size_t end = std::min(text.find('.', from), text.size());
-      out.push_back(std::strtol(text.substr(from, end - from).c_str(), nullptr, 10));
-      from = end + 1;
-    }
-    return out;
-  };
-  return parts(version) > parts(than);
 }
 
 struct Fetched {
@@ -345,7 +333,8 @@ void Extensions::Update(const std::wstring& store) {
       const auto answer = Download(UpdateUrl(info.item, EngineVersion(), info.version), kMaxAnswer);
       const std::string version = answer ? UpdateVersion(*answer) : std::string();
       const std::wstring refused = dir + L"\\" + FromUtf8(info.item.id) + L"\\" + kRefused;
-      if (version.empty() || !IsNewer(version, info.version) || ReadWholeFile(refused) == version) {
+      if (version.empty() || !IsNewerVersion(version, info.version) ||
+          ReadWholeFile(refused) == version) {
         continue;
       }
       Fetched fetched = FetchPackage(info.item, dir);

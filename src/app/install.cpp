@@ -9,6 +9,8 @@
 
 #include <vector>
 
+#include "core/update.h"
+#include "core/utf.h"
 #include "platform/com_ptr.h"
 #include "platform/file.h"
 
@@ -20,7 +22,7 @@ constexpr wchar_t kProgId[] = L"SillURL";
 constexpr PROPERTYKEY kTaskbarIdKey{
     {0x9F4C2855, 0x9F79, 0x4B39, {0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3}}, 5};
 constexpr wchar_t kName[] = L"Sill";
-constexpr wchar_t kVersion[] = L"0.1.0";
+
 constexpr wchar_t kTaskbarId[] = L"Trick230.Sill.Browser";  // as the window has it
 constexpr const wchar_t* kFiles[] = {L"sill.exe", L"WebView2Loader.dll", L"LICENSE"};
 constexpr const wchar_t* kNeeded[] = {L"sill.exe", L"WebView2Loader.dll"};
@@ -156,13 +158,14 @@ std::wstring Install(const InstallPlaces& places) {
   }
   SHCreateDirectoryExW(nullptr, places.start_menu.c_str(), nullptr);
   const std::wstring key = UninstallKey(places);
-  const bool ok =
-      MakeShortcut(ShortcutPath(places), target) && SetText(key, L"DisplayName", kName) &&
-      SetText(key, L"DisplayVersion", kVersion) && SetText(key, L"Publisher", L"Trick230") &&
-      SetText(key, L"DisplayIcon", target) && SetText(key, L"InstallLocation", places.programs) &&
-      SetText(key, L"UninstallString", L"\"" + target + L"\" --uninstall") &&
-      SetNumber(key, L"NoModify", 1) && SetNumber(key, L"NoRepair", 1) &&
-      RegisterBrowser(places, target);
+  const bool ok = MakeShortcut(ShortcutPath(places), target) &&
+                  SetText(key, L"DisplayName", kName) &&
+                  SetText(key, L"DisplayVersion", FromUtf8(kSillVersion)) &&
+                  SetText(key, L"Publisher", L"Trick230") && SetText(key, L"DisplayIcon", target) &&
+                  SetText(key, L"InstallLocation", places.programs) &&
+                  SetText(key, L"UninstallString", L"\"" + target + L"\" --uninstall") &&
+                  SetNumber(key, L"NoModify", 1) && SetNumber(key, L"NoRepair", 1) &&
+                  RegisterBrowser(places, target);
   return ok ? std::wstring() : std::wstring(L"Windows did not take all of it.");
 }
 
@@ -170,6 +173,13 @@ bool IsInstalled(const InstallPlaces& places) {
   const std::wstring location = GetText(UninstallKey(places), L"InstallLocation");
   return !location.empty() &&
          GetFileAttributesW((location + L"\\sill.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
+}
+
+void NoteVersion(const InstallPlaces& places) {
+  const std::wstring version = FromUtf8(kSillVersion);
+  const std::wstring key = UninstallKey(places);
+  const std::wstring now = GetText(key, L"DisplayVersion");
+  if (!now.empty() && now != version) SetText(key, L"DisplayVersion", version);
 }
 
 std::wstring Uninstall(const InstallPlaces& places) {
@@ -185,6 +195,7 @@ std::wstring Uninstall(const InstallPlaces& places) {
   SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
   bool left = false;
   std::wstring running;
+  EraseFolder(programs + L"\\update");
   for (const wchar_t* name : kFiles) {
     const std::wstring path = programs + L'\\' + name;
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES || DeleteFileW(path.c_str())) {

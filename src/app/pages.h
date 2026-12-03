@@ -52,6 +52,7 @@ class Pages {
     std::function<bool()> is_default_browser;
     std::function<void()> make_default_browser;
     std::function<bool()> is_installed;
+    std::function<std::string()> ready_update;  // the version that comes next, or empty
     std::function<void()> install;
     std::function<const Passwords&()> passwords;
     std::function<void(const Login& login)> copy_password;

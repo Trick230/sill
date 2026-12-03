@@ -5,6 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Updates that are signed and go in when Sill ends. Off until there are releases.
 - A program that SmartScreen does not know is asked about, instead of being checked for ever.
 - Downloads that fail, or are refused, say why.
 - Shortcuts of extensions, and their button when they have no page of their own.

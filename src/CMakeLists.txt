@@ -25,6 +25,7 @@ add_library(sill_core STATIC
   core/spaces.cpp
   core/suggestions.cpp
   core/tab_model.cpp
+  core/update.cpp
   core/url_input.cpp
   core/url_skip.cpp
   core/utf.cpp)
@@ -93,6 +94,7 @@ add_executable(sill
   app/options.cpp
   app/pages.cpp
   app/single_instance.cpp
+  app/updater.cpp
   "${CMAKE_SOURCE_DIR}/resources/sill.rc")
 set_source_files_properties("${CMAKE_SOURCE_DIR}/resources/sill.rc" PROPERTIES OBJECT_DEPENDS
   "${CMAKE_SOURCE_DIR}/resources/sill.ico;${CMAKE_SOURCE_DIR}/resources/sill.manifest;${CMAKE_SOURCE_DIR}/resources/fonts/Nunito.ttf")

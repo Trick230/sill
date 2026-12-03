@@ -162,7 +162,25 @@ Application::Application(Options options)
       pages_(settings_, downloads_),
       model_(Now),
       host_(model_, ui_thread_, HostConfig()),
-      window_(model_, host_, options_.data_dir + L"\\Icons") {}
+      window_(model_, host_, options_.data_dir + L"\\Icons"),
+      updater_(ui_thread_) {}
+
+void Application::StartUpdater() {
+  constexpr unsigned kDelayMs = 60'000;  // not while Sill starts
+  constexpr unsigned kTestDelayMs = 500;
+  const bool test = options_.test_hooks && options_.data_dir != DefaultDataDir();
+  const std::wstring url = test ? options_.update_url : Updater::BuiltInUrl();
+  if (url.empty()) return;
+  updater_.Start(
+      {.url = url,
+       .key = test ? ReadWholeFile(options_.update_key).value_or("") : Updater::BuiltInKey(),
+       .places = Places(),
+       .mark = options_.data_dir + L"\\update-checked.txt",
+       .delay_ms = test ? kTestDelayMs : kDelayMs,
+       .arguments =
+           test ? L"--test-hooks \"--data-dir=" + options_.data_dir + L"\"" : std::wstring(),
+       .on_ready = [this] { pages_.OnExtensionsChanged(); }});
+}
 
 TabHost::Config Application::HostConfig() {
   TabHost::Config config;
@@ -228,7 +246,10 @@ int Application::Run(HINSTANCE instance, int show_command) {
   callbacks.on_closing = [this] { OnCloseAsked(); };
   // Back from another program, where the user may have changed their own filters.
   callbacks.on_activated = [this] { host_.CheckUserFilters(); };
-  callbacks.on_ending = [this] { OnClosing(); };
+  callbacks.on_ending = [this] {
+    ending_ = true;
+    OnClosing();
+  };
   callbacks.logins = [this](const std::wstring& origin, bool fresh) {
     std::vector<std::wstring> names;
     offered_ = passwords_.Of(origin);
@@ -358,6 +379,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
       OpenDefaultSettings();
     }
   };
+  pages.ready_update = [this] { return updater_.ready(); };
   pages.is_installed = [this] { return IsInstalled(Places()); };
   pages.install = [this] {
     const std::wstring error = Install(Places());
@@ -481,6 +503,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
   RestoreSession();
   if (!url.empty()) OnInput(url);
   running_ = true;
+  StartUpdater();
   ui_thread_.SetLowMemoryCallback([this] { OnLowMemory(); });
   ui_thread_.ArmLowMemory();
 
@@ -505,6 +528,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
     MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
   }
+  if (!ending_) updater_.Apply();
   return code;
 }
 

@@ -20,6 +20,8 @@ std::wstring Install(const InstallPlaces& places);
 // The data of the user stays.
 std::wstring Uninstall(const InstallPlaces& places);
 bool IsInstalled(const InstallPlaces& places);
+// In the list of programs, where another version may be.
+void NoteVersion(const InstallPlaces& places);
 
 // This copy of Sill becomes one of the browsers that Windows lists. The user chooses which one is
 // the default, in the settings of Windows.
