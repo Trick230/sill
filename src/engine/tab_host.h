@@ -6,22 +6,17 @@
 #include <map>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <vector>
 
 #include "core/discard_policy.h"
 #include "core/passwords.h"
 #include "core/settings.h"
-#include "core/site_zoom.h"
 #include "core/tab_model.h"
-#include "engine/blocker.h"
 #include "engine/dev_tools.h"
-#include "engine/environment.h"
+#include "engine/engine.h"
 #include "engine/extension_events.h"
-#include "engine/extensions.h"
 #include "engine/permissions.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
@@ -60,17 +55,9 @@ class TabHostDelegate {
 
 enum class PageStatus { kBlank, kStarting, kLive, kStopped, kEngineMissing, kInternal, kProblem };
 
-class TabHost : public TabModelObserver, public TabViewDelegate {
+class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUser {
  public:
   struct Config {
-    std::wstring user_data_dir;
-    std::wstring blocker_dir;
-    std::wstring extensions_dir;
-    std::function<void()> on_extensions;  // the list changed
-    std::vector<std::wstring> filter_lists;
-    // Of those, the ones whose script filters may do anything.
-    std::vector<std::wstring> trusted_lists;
-    std::wstring user_filters;  // a file of the user's own filters, read with the lists
     DiscardLimits limits;
     std::function<uint64_t()> clock;
     std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;
@@ -79,15 +66,13 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
     std::function<void(TabId id, ICoreWebView2DownloadStartingEventArgs*, bool is_private)>
         on_download;
     std::function<void()> on_engine_gone;
-    SiteZoom zoom;
-    std::function<void(const SiteZoom&)> on_zoom;
     // A sign-in that was sent to the site of the tab.
     std::function<void(TabId id, Login login)> on_login;
     // Whether Sill keeps passwords for this origin.
     std::function<bool(const std::wstring& origin)> knows_logins;
   };
 
-  TabHost(TabModel& model, UiThread& ui_thread, Config config);
+  TabHost(TabModel& model, UiThread& ui_thread, Engine& engine, Config config);
   ~TabHost();
   TabHost(const TabHost&) = delete;
   TabHost& operator=(const TabHost&) = delete;
@@ -217,6 +202,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void OnActiveTabChanged(TabId previous, TabId current) override;
   void OnTabClosing(TabId id) override;
 
+  // EngineUser
+  ICoreWebView2* ViewIn(const std::wstring& store) const override;
+  void OnScriptsChanged() override;
+
   // TabViewDelegate
   void OnViewTitle(TabId id, std::wstring title) override;
   void OnViewUrl(TabId id, std::wstring url) override;
@@ -304,7 +293,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   void RemoveAllPages();
   void TakeBack(std::deque<Pending> questions);
   void ShowProblem(TabId id);
-  ICoreWebView2* AnyView(const std::wstring& store) const;
+  ICoreWebView2* AnyView(const std::wstring& store) const { return engine_.AnyView(store); }
   std::wstring StoreOf(TabId id) const { return store_of_ ? store_of_(id) : std::wstring(); }
   bool MayCapture(const Tab& tab) const;
   void RefreshPermissionsOf(const std::wstring& store);
@@ -312,20 +301,22 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
 
   TabModel& model_;
   UiThread& ui_thread_;
+  // Of every window.
+  Engine& engine_;
+  Environment& environment_;
+  Blocker& blocker_;
+  Extensions& extensions_;
+  Engine::Permissions& permissions_;
+  Engine::Certificates& certificates_;
+  SiteZoom& zoom_;
   DiscardLimits limits_;
   std::function<uint64_t()> clock_;
   std::function<void(TabId, const std::wstring&, const std::wstring&)> on_visit_;
   std::function<std::wstring(TabId)> store_of_;
   std::function<void(TabId, ICoreWebView2DownloadStartingEventArgs*, bool)> on_download_;
   std::function<void()> on_engine_gone_;
-  SiteZoom zoom_;
-  bool zoom_saving_ = false;
-  std::function<void(const SiteZoom&)> on_zoom_;
   std::function<void(TabId, Login)> on_login_;
   std::function<bool(const std::wstring& origin)> knows_logins_;
-  std::map<std::wstring, std::vector<SitePermission>> permissions_;  // of each store
-  // Of stores and hosts, that the user accepted until Sill closes.
-  std::set<std::tuple<std::wstring, std::wstring, std::wstring>> certificates_;
   TabId pick_tab_ = kNoTab;  // whose control is being chosen from
   long long pick_context_ = 0;
   int pick_turn_ = 0;
@@ -356,9 +347,6 @@ class TabHost : public TabModelObserver, public TabViewDelegate {
   uint32_t next_generation_ = 1;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   // Declared before the pages, so the views are closed first.
-  Environment environment_;
-  Blocker blocker_;
-  Extensions extensions_;
   ExtensionEvents extension_events_;
   std::map<TabId, Page> pages_;
   std::unique_ptr<DevTools> tools_;

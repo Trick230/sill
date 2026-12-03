@@ -20,6 +20,7 @@
 #include "core/spaces.h"
 #include "core/tab_model.h"
 #include "engine/downloads.h"
+#include "engine/engine.h"
 #include "engine/tab_host.h"
 #include "platform/consent.h"
 #include "platform/ui_thread.h"
@@ -107,6 +108,7 @@ class Application : public TabModelObserver {
   void AskRenameFolder(const std::wstring& folder);
   void ApplySettings();
   void EditUserFilters();  // makes the file when there is none, and opens it
+  Engine::Config EngineConfig();
   TabHost::Config HostConfig();
   void OnLowMemory();
   bool OnMessage(UINT message, WPARAM wparam, LRESULT* result);
@@ -150,6 +152,7 @@ class Application : public TabModelObserver {
   Downloads downloads_;
   Pages pages_;
   TabModel model_;
+  Engine engine_;
   TabHost host_;
   MainWindow window_;
   Updater updater_;

@@ -161,7 +161,8 @@ Application::Application(Options options)
       downloads_(ui_thread_, options_.data_dir + L"\\downloads.txt"),
       pages_(settings_, downloads_),
       model_(Now),
-      host_(model_, ui_thread_, HostConfig()),
+      engine_(ui_thread_, EngineConfig()),
+      host_(model_, ui_thread_, engine_, HostConfig()),
       window_(model_, host_, options_.data_dir + L"\\Icons"),
       updater_(ui_thread_) {}
 
@@ -182,20 +183,10 @@ void Application::StartUpdater() {
        .on_ready = [this] { pages_.OnExtensionsChanged(); }});
 }
 
-TabHost::Config Application::HostConfig() {
-  TabHost::Config config;
+Engine::Config Application::EngineConfig() {
+  Engine::Config config;
   config.user_data_dir = options_.data_dir + L"\\WebView2";
   config.blocker_dir = options_.data_dir + L"\\Blocker";
-  config.limits = LimitsFrom(options_, settings_);
-  config.clock = Now;
-  config.on_visit = [this](TabId id, const std::wstring& url, const std::wstring& title) {
-    pages_.Record(HistoryPathOf(id), url, title);
-  };
-  config.store_of = [this](TabId id) { return StoreOfTab(id); };
-  config.on_login = [this](TabId id, Login login) { OnLogin(id, std::move(login)); };
-  config.knows_logins = [this](const std::wstring& origin) {
-    return !passwords_.Of(origin).empty();
-  };
   config.extensions_dir = options_.data_dir + L"\\Extensions";
   config.on_extensions = [this] {
     // Not inside the engine's own call.
@@ -203,14 +194,6 @@ TabHost::Config Application::HostConfig() {
       if (!running_) return;
       pages_.OnExtensionsChanged();
       OnTabsShown();
-    });
-  };
-  config.on_download = [this](TabId id, ICoreWebView2DownloadStartingEventArgs* args,
-                              bool is_private) { downloads_.OnStarting(id, args, is_private); };
-  config.on_engine_gone = [this] {
-    downloads_.OnEngineGone();
-    ui_thread_.Post([this] {
-      if (running_) window_.HideExtensionViews();
     });
   };
   const std::wstring zoom_path = options_.data_dir + L"\\zoom.txt";
@@ -223,6 +206,29 @@ TabHost::Config Application::HostConfig() {
     config.filter_lists = ListAddresses(settings_);
   }
   config.user_filters = UserFiltersPath();
+  return config;
+}
+
+TabHost::Config Application::HostConfig() {
+  TabHost::Config config;
+  config.limits = LimitsFrom(options_, settings_);
+  config.clock = Now;
+  config.on_visit = [this](TabId id, const std::wstring& url, const std::wstring& title) {
+    pages_.Record(HistoryPathOf(id), url, title);
+  };
+  config.store_of = [this](TabId id) { return StoreOfTab(id); };
+  config.on_login = [this](TabId id, Login login) { OnLogin(id, std::move(login)); };
+  config.knows_logins = [this](const std::wstring& origin) {
+    return !passwords_.Of(origin).empty();
+  };
+  config.on_download = [this](TabId id, ICoreWebView2DownloadStartingEventArgs* args,
+                              bool is_private) { downloads_.OnStarting(id, args, is_private); };
+  config.on_engine_gone = [this] {
+    downloads_.OnEngineGone();
+    ui_thread_.Post([this] {
+      if (running_) window_.HideExtensionViews();
+    });
+  };
   return config;
 }
 

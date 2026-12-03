@@ -48,6 +48,7 @@ add_library(sill_engine STATIC
   engine/blocker.cpp
   engine/dev_tools.cpp
   engine/downloads.cpp
+  engine/engine.cpp
   engine/environment.cpp
   engine/environment_options.cpp
   engine/extension_events.cpp

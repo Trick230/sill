@@ -25,7 +25,6 @@ constexpr uint64_t kTimerSlackMs = 500;
 constexpr int kToolsGap = 8;      // pixels
 constexpr UINT kCloseMs = 600;    // that a page has to answer whether it may be closed
 constexpr UINT kUnsavedMs = 500;  // that pages have to answer before the window is closed
-constexpr UINT kZoomSaveMs = 1'000;
 constexpr size_t kMaxQuestions = 20;
 
 // A window that a page asked for. The page waits until it is told, so it is told in every case:
@@ -64,42 +63,47 @@ class WindowRequest {
 
 }  // namespace
 
-TabHost::TabHost(TabModel& model, UiThread& ui_thread, Config config)
+TabHost::TabHost(TabModel& model, UiThread& ui_thread, Engine& engine, Config config)
     : model_(model),
       ui_thread_(ui_thread),
+      engine_(engine),
+      environment_(engine.environment()),
+      blocker_(engine.blocker()),
+      extensions_(engine.extensions()),
+      permissions_(engine.permissions()),
+      certificates_(engine.certificates()),
+      zoom_(engine.zoom()),
       limits_(config.limits),
       clock_(std::move(config.clock)),
       on_visit_(std::move(config.on_visit)),
       store_of_(std::move(config.store_of)),
       on_download_(std::move(config.on_download)),
       on_engine_gone_(std::move(config.on_engine_gone)),
-      zoom_(std::move(config.zoom)),
-      on_zoom_(std::move(config.on_zoom)),
       on_login_(std::move(config.on_login)),
       knows_logins_(std::move(config.knows_logins)),
-      environment_(config.user_data_dir),
-      blocker_(ui_thread,
-               {.dir = std::move(config.blocker_dir),
-                .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
-                .lists = std::move(config.filter_lists),
-                .trusted = std::move(config.trusted_lists),
-                .user_filters = std::move(config.user_filters)},
-               [this](const std::wstring& store) { return AnyView(store); }),
-      extensions_(ui_thread,
-                  {.dir = std::move(config.extensions_dir),
-                   .any_view = [this](const std::wstring& store) { return AnyView(store); },
-                   .on_changed = std::move(config.on_extensions)}),
       extension_events_(ui_thread, [this](std::function<void(ICoreWebView2Controller*)> made) {
         return parent_ && MakeView(parent_, std::move(made));
       }) {
-  blocker_.SetOnScripts([this] {
-    for (const auto& [id, page] : pages_) {
-      if (page.view) page.view->RefreshScript();
-    }
-  });
+  engine_.Add(this);
 }
 
-TabHost::~TabHost() { RemoveAllPages(); }
+TabHost::~TabHost() {
+  RemoveAllPages();
+  engine_.Remove(this);
+}
+
+ICoreWebView2* TabHost::ViewIn(const std::wstring& store) const {
+  for (const auto& [id, page] : pages_) {
+    if (page.view && page.store == store) return page.view->core();
+  }
+  return nullptr;
+}
+
+void TabHost::OnScriptsChanged() {
+  for (const auto& [id, page] : pages_) {
+    if (page.view) page.view->RefreshScript();
+  }
+}
 
 void TabHost::Navigate(TabId id, std::wstring url) {
   const InternalPage internal = InternalPageOf(url);
@@ -409,12 +413,8 @@ void TabHost::ClearSiteData(const std::wstring& origin) {
 void TabHost::OnViewZoom(TabId id, double factor) {
   TabView* view = ViewOf(id);
   if (!view) return;
-  if (StoreOf(id) != kPrivateStore && zoom_.Set(view->SourceSite(), factor) &&
-      !std::exchange(zoom_saving_, true)) {
-    ui_thread_.PostDelayed(kZoomSaveMs, [this, alive = std::weak_ptr<int>(alive_)] {
-      if (alive.expired() || !std::exchange(zoom_saving_, false)) return;
-      if (on_zoom_) on_zoom_(zoom_);
-    });
+  if (StoreOf(id) != kPrivateStore && zoom_.Set(view->SourceSite(), factor)) {
+    engine_.SaveZoom();
   }
   // So that it stays when the page goes on to another: what the user does with the wheel does not.
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
@@ -549,13 +549,6 @@ void TabHost::ForgetPermission(const SitePermission& permission) {
       if (!alive.expired()) RefreshPermissions();
     });
   }
-}
-
-ICoreWebView2* TabHost::AnyView(const std::wstring& store) const {
-  for (const auto& [id, page] : pages_) {
-    if (page.view && page.store == store) return page.view->core();
-  }
-  return nullptr;
 }
 
 bool TabHost::MayCapture(const Tab& tab) const {
@@ -821,7 +814,7 @@ bool TabHost::CanGoForward() const {
 }
 
 void TabHost::CloseAll() {
-  if (std::exchange(zoom_saving_, false) && on_zoom_) on_zoom_(zoom_);
+  engine_.FlushZoom();
   delegate_ = nullptr;
   extension_events_.Clear();
   RemoveAllPages();
