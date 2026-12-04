@@ -13,6 +13,7 @@ Engine::Engine(UiThread& ui_thread, Config config)
     : ui_thread_(ui_thread),
       zoom_(std::move(config.zoom)),
       on_zoom_(std::move(config.on_zoom)),
+      on_gone_(std::move(config.on_gone)),
       environment_(config.user_data_dir),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
@@ -35,6 +36,13 @@ ICoreWebView2* Engine::AnyView(const std::wstring& store) const {
     if (ICoreWebView2* view = user->ViewIn(store)) return view;
   }
   return nullptr;
+}
+
+void Engine::OnGone() {
+  for (EngineUser* user : users_) user->OnEngineGone();
+  environment_.Reset();
+  blocker_.OnEngineGone();
+  if (on_gone_) on_gone_();
 }
 
 void Engine::SaveZoom() {

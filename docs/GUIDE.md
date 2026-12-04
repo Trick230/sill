@@ -111,6 +111,10 @@ The button at the bottom right of the column has them. A profile has sign-ins, h
 is a set of tabs inside a profile, signed in with it unless it was made apart; those of the profile are icons over the
 buttons, with a menu for their name, icon, colour and place. Ctrl+Shift+1 to Ctrl+Shift+9 go to them.
 
+A space is shown in the window it is chosen in, or in one of its own with "Open in a new window" in its menu. It is in
+front in one window only: choosing it elsewhere brings that window. Its pages go along without being loaded again. Closing
+a window keeps its tabs for when the space is opened again; closing the last ends Sill. Private tabs are in one window.
+
 Ctrl+Shift+N opens private tabs, and closes them all the second time. Nothing of them is written down: no history,
 session, icons, zoom or downloads, only the files that were downloaded. Blocking cannot be turned off for a site there.
 
@@ -160,7 +164,7 @@ user, so the engine appears under it. It needs the Windows developer mode, moves
 
 ## Data
 The profile is a `data` folder next to `sill.exe` when that folder exists, otherwise
-`%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
+`%LOCALAPPDATA%\Sill`. It holds `session.txt`, one more for each space, `spaces.txt`, `windows.txt`, `bookmarks.txt` and `downloads.txt`, each with its previous version
 in `.bak`, `history.txt`, `settings.txt`, `zoom.txt`, `passwords.bin`, `forms.bin` (addresses and cards), `Icons` with site icons, `Extensions`, `Blocker` with the filter rules and the sites where blocking is off, and `WebView2`
 with cookies and site data. A session or bookmarks that cannot be read are kept as `.unreadable`. Icons
 not refreshed for 60 days are removed.

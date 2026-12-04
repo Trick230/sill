@@ -1310,25 +1310,62 @@ void TabHost::OnViewCloseRequested(TabId id) {
 
 void TabHost::OnViewProcessGone(TabId id, bool whole_browser) {
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, whole_browser] {
-    if (alive.expired()) return;
-    const TabId active = model_.active_id();
+    // Every page tells of the same end, and the first that does is enough.
+    if (alive.expired() || !ViewOf(id)) return;
     if (whole_browser) {
-      std::vector<TabId> ids;
-      for (const auto& [tab, page] : pages_) ids.push_back(tab);
-      RemoveAllPages();
-      for (const TabId tab : ids) model_.SetSounding(tab, false);
-      environment_.Reset();
-      blocker_.OnEngineGone();
-      if (on_engine_gone_) on_engine_gone_();
-      pages_[active].stopped = true;
-    } else if (RemovePage(id) && id == active) {
-      pages_[active].stopped = true;
+      engine_.OnGone();
+      return;
     }
+    const TabId active = model_.active_id();
+    if (RemovePage(id) && id == active) pages_[active].stopped = true;
     if (delegate_) {
-      if (id == active || whole_browser) delegate_->OnHostFullscreen(false);
+      if (id == active) delegate_->OnHostFullscreen(false);
       delegate_->OnHostPageChanged();
     }
   });
+}
+
+void TabHost::OnEngineGone() {
+  if (!delegate_) return;
+  std::vector<TabId> ids;
+  for (const auto& [tab, page] : pages_) ids.push_back(tab);
+  RemoveAllPages();
+  for (const TabId tab : ids) model_.SetSounding(tab, false);
+  if (on_engine_gone_) on_engine_gone_();
+  // A page of Sill, or a blank tab, lost nothing.
+  if (std::ranges::find(ids, model_.active_id()) != ids.end()) {
+    pages_[model_.active_id()].stopped = true;
+  }
+  delegate_->OnHostFullscreen(false);
+  delegate_->OnHostPageChanged();
+}
+
+std::optional<TabHost::Moved> TabHost::Take(TabId id) {
+  if (id == tools_tab_) CloseDevTools();
+  if (id == held_tab_) HoldKeys(false);
+  if (id == find_tab_) StopFind();
+  if (id == pick_tab_) pick_tab_ = kNoTab;
+  auto node = pages_.extract(id);
+  if (node.empty()) return std::nullopt;
+  Page& page = node.mapped();
+  TakeBack(std::exchange(page.questions, {}));
+  if (delegate_) {
+    delegate_->OnHostQuestion();
+    delegate_->OnHostLoading(id, false);
+  }
+  if (!page.view || page.problem) return std::nullopt;  // it starts again there
+  return Moved{.view = std::move(page.view),
+               .store = std::move(page.store),
+               .visited = std::move(page.visited)};
+}
+
+void TabHost::Put(TabId id, Moved moved) {
+  moved.view->MoveTo(this, parent_);
+  Page& page = pages_[id];
+  page.view = std::move(moved.view);
+  page.store = std::move(moved.store);
+  page.visited = std::move(moved.visited);
+  if (!permissions_.contains(page.store)) RefreshPermissionsOf(page.store);
 }
 
 void TabHost::OnViewFullscreen(TabId id, bool on) {

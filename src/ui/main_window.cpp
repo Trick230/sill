@@ -152,7 +152,7 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
                                              GetSystemMetrics(SM_CXSMICON),
                                              GetSystemMetrics(SM_CYSMICON), LR_SHARED));
   wc.lpszClassName = kMainWindowClass;
-  if (!RegisterClassExW(&wc)) return false;
+  if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
   const UINT dpi = GetDpiForSystem();
   hwnd_ = CreateWindowExW(0, kMainWindowClass, L"Sill", kStyle, CW_USEDEFAULT, CW_USEDEFAULT,
                           Scale(kDefaultWidth, dpi), Scale(kDefaultHeight, dpi), nullptr, nullptr,
@@ -597,12 +597,28 @@ RECT MainWindow::PageOnScreen() const {
   return page;
 }
 
+void MainWindow::End() {
+  ended_ = true;
+  // Windows of their own, which stay when this one is hidden.
+  HideFind();
+  page_button_.Hide();
+  zoom_.Hide();
+}
+
 void MainWindow::Ask(Question question, QuestionDone done) {
+  if (ended_) {
+    done(std::nullopt);
+    return;
+  }
   asks_.push_back({std::move(question), std::move(done)});
   if (!asking_) NextAsk();
 }
 
 void MainWindow::NextAsk() {
+  if (ended_) {
+    for (Asked& asked : std::exchange(asks_, {})) asked.done(std::nullopt);
+    return;
+  }
   if (asks_.empty()) {
     ShowQuestion();
     return;
@@ -1574,6 +1590,7 @@ void MainWindow::OnFocus() {
 }
 
 bool MainWindow::OnCopyData(const COPYDATASTRUCT& data) {
+  if (ended_) return false;
   const size_t length = data.cbData / sizeof(wchar_t);
   if (!data.lpData || length > kMaxRemoteUrl) return false;
   std::wstring url(static_cast<const wchar_t*>(data.lpData), length);

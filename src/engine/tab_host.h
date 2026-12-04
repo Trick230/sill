@@ -189,6 +189,15 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void FocusPage();
   void NotifyMoved();
 
+  // The live page of a tab that goes to another window, or nothing.
+  struct Moved {
+    std::unique_ptr<TabView> view;
+    std::wstring store;
+    std::wstring visited;
+  };
+  std::optional<Moved> Take(TabId id);
+  void Put(TabId id, Moved moved);
+
   // Suspends and discards background pages. Cheap when there is at most one live page.
   void Maintain(bool low_memory);
 
@@ -205,6 +214,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   // EngineUser
   ICoreWebView2* ViewIn(const std::wstring& store) const override;
   void OnScriptsChanged() override;
+  void OnEngineGone() override;
 
   // TabViewDelegate
   void OnViewTitle(TabId id, std::wstring title) override;

@@ -20,7 +20,7 @@ void TabModel::Restore(std::vector<Tab> tabs, size_t active, SpaceId space) {
 void TabModel::Prepare(std::vector<Tab>& tabs) {
   if (tabs.empty()) tabs.emplace_back();
   for (Tab& tab : tabs) {
-    tab.id = next_id_++;
+    tab.id = NextId();
     tab.last_used_ms = clock_();
   }
 }
@@ -45,6 +45,32 @@ void TabModel::SwitchSpace(SpaceId space) {
   Activate(coming.active, previous);
 }
 
+TabModel::Space TabModel::TakeSpace(SpaceId space) {
+  auto found = away_.extract(space);
+  if (found.empty()) return {};
+  Space taken = std::move(found.mapped());
+  NotifyChanged();
+  return taken;
+}
+
+void TabModel::PutSpace(SpaceId space, Space taken) {
+  if (TabsOf(space)) return;
+  if (taken.tabs.empty()) Prepare(taken.tabs);
+  // Later than any of them comes what is chosen next.
+  for (const Tab& tab : taken.tabs) turn_ = std::max(turn_, tab.turn);
+  away_[space] = std::move(taken);
+}
+
+void TabModel::Enter(SpaceId space) {
+  Space coming;
+  if (auto found = away_.extract(space); !found.empty()) coming = std::move(found.mapped());
+  if (coming.tabs.empty()) Prepare(coming.tabs);
+  tabs_ = std::move(coming.tabs);
+  closed_ = std::move(coming.closed);
+  space_ = space;
+  Activate(std::min(coming.active, tabs_.size() - 1), kNoTab);
+}
+
 void TabModel::RemoveSpace(SpaceId space) {
   const auto it = away_.find(space);
   if (it == away_.end()) return;
@@ -64,7 +90,7 @@ SpaceId TabModel::SpaceOf(TabId id) const {
 }
 
 const std::vector<Tab>* TabModel::TabsOf(SpaceId space) const {
-  if (space == space_) return &tabs_;
+  if (space == space_ && !tabs_.empty()) return &tabs_;
   const auto it = away_.find(space);
   return it == away_.end() ? nullptr : &it->second.tabs;
 }
@@ -98,7 +124,7 @@ void TabModel::CloseAway(TabId id) {
 TabId TabModel::Add(std::wstring url, bool activate, bool at_end) {
   const TabId previous = active_id();
   Tab tab;
-  tab.id = next_id_++;
+  tab.id = NextId();
   tab.url = std::move(url);
   tab.last_used_ms = clock_();
   const TabId id = tab.id;

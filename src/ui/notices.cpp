@@ -53,7 +53,7 @@ bool Notices::Create(HINSTANCE instance) {
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
-  return RegisterClassExW(&wc) != 0;
+  return RegisterClassExW(&wc) != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
 }
 
 uint32_t Notices::Show(Notice notice, UINT dpi, const Theme& theme) {

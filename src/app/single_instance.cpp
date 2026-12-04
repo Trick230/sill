@@ -38,6 +38,8 @@ void SingleInstance::Mark(HWND hwnd) const {
   SetPropW(hwnd, key_.c_str(), reinterpret_cast<HANDLE>(static_cast<INT_PTR>(1)));
 }
 
+void SingleInstance::Unmark(HWND hwnd) const { RemovePropW(hwnd, key_.c_str()); }
+
 void SingleInstance::ForwardToOwner(const std::wstring& url) const {
   Search search{key_};
   EnumWindows(FindOwner, reinterpret_cast<LPARAM>(&search));

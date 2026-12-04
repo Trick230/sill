@@ -187,6 +187,7 @@ void Painter::CreateFormats(UINT dpi) {
 }
 
 bool Painter::Begin(HDC dc, const RECT& area, UINT dpi) {
+  if (!d2d_) return false;
   if (!target_) {
     const D2D1_RENDER_TARGET_PROPERTIES properties = D2D1::RenderTargetProperties(
         D2D1_RENDER_TARGET_TYPE_SOFTWARE,
@@ -202,6 +203,13 @@ bool Painter::Begin(HDC dc, const RECT& area, UINT dpi) {
   target_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);  // ClearType needs opaque
   target_->SetTextRenderingParams(text_look_.get());
   return true;
+}
+
+void Painter::Release() {
+  brush_.Reset();
+  target_.Reset();
+  shapes_.clear();
+  d2d_.Reset();
 }
 
 void Painter::End() {

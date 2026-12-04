@@ -264,6 +264,11 @@ TabView::~TabView() {
   controller_->Close();
 }
 
+void TabView::MoveTo(TabViewDelegate* delegate, HWND parent) {
+  delegate_ = delegate;
+  controller_->put_ParentWindow(parent);
+}
+
 void TabView::SetCanvasColor(COLORREF color) {
   if (canvas_color_ == color) return;
   canvas_color_ = color;

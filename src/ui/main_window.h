@@ -130,6 +130,15 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   // call of the engine, which does not expect its page to be closed there.
   void SetDispatching(bool dispatching) { dispatching_ = dispatching; }
 
+  // It is about to be hidden, and never shows again: from now on it asks nothing.
+  void End();
+  // Once it is hidden: lets go of what it draws with.
+  void Release() {
+    painter_.Release();
+    wallpaper_.Clear();
+    icons_.Clear();
+  }
+
   // Runs a shortcut later. True when the key is one.
   bool HandleKey(UINT virtual_key, bool repeated);
   void ShowField();
@@ -268,6 +277,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   UINT dpi_ = 96;
   Appearance look_;
   Theme theme_;
+  bool ended_ = false;
   Painter painter_;
   IconCache icons_;
   Sidebar sidebar_;

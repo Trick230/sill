@@ -37,13 +37,22 @@ class BrowserWindow final : public TabModelObserver {
   BrowserWindow& operator=(const BrowserWindow&) = delete;
 
   bool Create(HINSTANCE instance);
-  // Shows it with the tabs that were open, and the address when there is one.
-  void Start(int show_command, const std::wstring& url);
+  // Shows it, with that space in front.
+  void Start(SpaceId space, int show_command);
+  void TidyFiles();  // once, as Sill starts
 
   HWND hwnd() const { return window_.hwnd(); }
   bool running() const { return running_; }
   bool HandleKey(UINT key, bool repeated) { return window_.HandleKey(key, repeated); }
   void SetDispatching(bool on) { window_.SetDispatching(on); }
+  void OnInput(const std::wstring& text);
+  void SaveSpaces();
+  SpaceId home_space() const { return space_; }  // in front, or behind the private tabs
+  bool HasSpace(SpaceId space) const { return model_.TabsOf(space) != nullptr; }
+  bool HasTab(TabId id) const { return model_.Find(id) != nullptr; }
+  // Another space comes in front. False when each is in front in some window.
+  bool LeaveSpace();
+  void OnSpacesChanged();
   void OnLowMemory();
   void OnUpdateReady() { pages_.OnExtensionsChanged(); }
   void OnExtensionsChanged();
@@ -58,7 +67,6 @@ class BrowserWindow final : public TabModelObserver {
 
  private:
   Session ReadSession(SpaceId space) const;
-  void RestoreSession();
   void SaveSession();
   InstallPlaces Places() const;
   void UsePasswords();  // those of the profile in front
@@ -84,8 +92,13 @@ class BrowserWindow final : public TabModelObserver {
   std::wstring StorePath(const wchar_t* name, const std::wstring& store) const;
   std::wstring StoreOfTab(TabId id) const;
   std::wstring HistoryPathOf(TabId id) const;
-  void SaveSpaces();
-  const Space& ActiveSpace() const { return spaces_.active(); }
+  const Space& ActiveSpace() const;  // the one behind the private tabs, when they are in front
+  void Activate();
+  void UseSettings();
+  void TakeSpace(SpaceId space, BrowserWindow& from);  // its tabs, with their pages
+  bool IsElsewhere(SpaceId space) const;               // in front in another window
+  bool SaidElsewhere(SpaceId space);                   // likewise, and the user is told
+  void ForOthers(const std::function<void(BrowserWindow&)>& tell);
   void UseStore();    // of the space in front
   void ShowSpaces();  // in the column
   void SwitchSpace(SpaceId space);
@@ -103,7 +116,6 @@ class BrowserWindow final : public TabModelObserver {
   void EraseStore(const std::wstring& store);
   void OnSpaceAction(SpaceAction action, uint32_t id);
   void OnCommand(Command command);
-  void OnInput(const std::wstring& text);
   // Asks first when a page has something that would be lost.
   void OnCloseAsked();
   void OnClosing();
@@ -142,6 +154,7 @@ class BrowserWindow final : public TabModelObserver {
   Engine& engine_;
   Updater& updater_;
 
+  SpaceId space_ = kFirstSpace;
   bool has_private_ = false;
   FormData forms_;
   std::wstring forms_path_;

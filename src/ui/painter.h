@@ -49,6 +49,7 @@ class Painter {
   // pixels of the window.
   bool Begin(HDC dc, const RECT& area, UINT dpi);
   void End();
+  void Release();  // what it draws with; nothing is drawn any more
 
   void Clear(Color color);  // replaces what is there, transparency included
   void PushClip(const RECT& rect);

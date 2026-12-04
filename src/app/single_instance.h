@@ -16,6 +16,7 @@ class SingleInstance {
   // False when another process already owns this data directory.
   bool Acquire();
   void Mark(HWND hwnd) const;
+  void Unmark(HWND hwnd) const;  // it no longer shows
   void ForwardToOwner(const std::wstring& url) const;
 
  private:

@@ -133,6 +133,26 @@ TEST(SelectOffsetWraps) {
   CHECK(model.active_index() == 0);
 }
 
+TEST(ASpaceGoesToAnotherModel) {
+  TabId ids = 1;
+  TabModel from([] { return uint64_t{0}; }, &ids);
+  TabModel to([] { return uint64_t{0}; }, &ids);
+  from.Restore({}, 0, 1);
+  const TabId kept = from.Add(L"https://kept", true);
+  const TabId closed = from.Add(L"https://closed", true);
+  from.Close(closed);
+  from.SwitchSpace(2);
+  CHECK(!to.TabsOf(1) && from.TabsOf(1));
+  to.PutSpace(1, from.TakeSpace(1));
+  to.Enter(1);
+  CHECK(!from.TabsOf(1) && !from.Find(kept));
+  CHECK(to.space() == 1 && to.active_id() == kept && to.tabs().size() == 2);
+  to.ReopenClosed();
+  CHECK(to.tabs().size() == 3 && to.active_id() != closed);
+  CHECK(!from.Find(to.active_id()));
+  CHECK(from.TakeSpace(7).tabs.empty());
+}
+
 TEST(PinnedTabsStayFirst) {
   TabModel model([] { return uint64_t{0}; });
   std::vector<Tab> tabs(4);

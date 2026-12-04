@@ -24,6 +24,7 @@ class EngineUser {
   // A live page of a store, or null when there is none.
   virtual ICoreWebView2* ViewIn(const std::wstring& store) const = 0;
   virtual void OnScriptsChanged() = 0;
+  virtual void OnEngineGone() = 0;  // with every page
 
  protected:
   ~EngineUser() = default;
@@ -36,6 +37,7 @@ class Engine {
     std::wstring blocker_dir;
     std::wstring extensions_dir;
     std::function<void()> on_extensions;  // the list changed
+    std::function<void()> on_gone;
     std::vector<std::wstring> filter_lists;
     // Of those, the ones whose script filters may do anything.
     std::vector<std::wstring> trusted_lists;
@@ -57,6 +59,7 @@ class Engine {
   Blocker& blocker() { return blocker_; }
   Extensions& extensions() { return extensions_; }
   SiteZoom& zoom() { return zoom_; }
+  void OnGone();     // its process ended: every window is told, once
   void SaveZoom();   // soon
   void FlushZoom();  // what waits to be saved
 
@@ -75,6 +78,7 @@ class Engine {
   SiteZoom zoom_;
   bool zoom_saving_ = false;
   std::function<void(const SiteZoom&)> on_zoom_;
+  std::function<void()> on_gone_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
   Environment environment_;
   Blocker blocker_;

@@ -8,7 +8,7 @@ Layers, each depending only on the ones before it:
 | `src/platform` | Files, downloads, handles, work posted to the UI thread, low-memory notice | Win32 |
 | `src/engine` | WebView2: environment, one live page (`TabView`), all live pages of a window (`TabHost`), what every window shares (`Engine`), `Blocker`, `Downloads`, `DevTools` | core, platform |
 | `src/ui` | Window, column, field, pages of Sill, menus, cards, find bar, drawing, theme, what screen readers see | core, engine |
-| `src/app` | Start-up, single instance, commands, session saving, what the pages of Sill show | everything |
+| `src/app` | What the process has (`Application`: start-up, single instance, windows) and each window (`BrowserWindow`): commands, session saving, what the pages of Sill show | everything |
 
 `resources/` has the manifest and version, `tests/unit` and `tests/e2e` the tests, `tools/` the scripts.
 
@@ -71,6 +71,15 @@ A tab belongs to a space, and a space to a store: that of its profile, or its ow
 profile of the engine its views are made in, and is part of the names of the history and bookmarks files. `Blocker`,
 permissions and certificates are kept for each store. Private tabs are a space that is never saved, in the private mode
 of the engine. Numbers of profiles and spaces are never given again, as a store that was deleted may not be gone yet.
+
+## Windows
+One process, one engine. Each `BrowserWindow` has a `TabModel`, a `TabHost` and a `MainWindow`; `Application` has what they
+share. A space is in the model of one window, so a session file has one writer; taking it moves its tabs and gives its
+live views another parent and another host. Tabs are numbered across windows. Settings are one object; bookmarks,
+passwords and forms are copied to the other windows after each change, so none writes an older copy. The end of the engine
+is told once, by `Engine`, to every host. A window that was closed is hidden and lets go of what it draws with, and the
+object stays, because what it asked for may still answer. `windows.txt` has the spaces that are in front, for the next
+start.
 
 ## Extensions
 `Extensions` brings a package (CRX3) over https, checks that it is signed with the key its id comes from, and gives its

@@ -234,6 +234,21 @@ void Pages::SetStore(std::wstring history_path, std::wstring bookmarks_path) {
   if (page_ == InternalPage::kHistory || page_ == InternalPage::kBookmarks) Refresh(true);
 }
 
+void Pages::UseBookmarksOf(const Pages& other) {
+  if (bookmarks_path_ != other.bookmarks_path_) return;
+  bookmarks_ = other.bookmarks_;
+  bookmarks_read_ = other.bookmarks_read_;
+  suggestions_.reset();
+  if (page_ == InternalPage::kBookmarks) Refresh(false);
+}
+
+void Pages::OnHistoryChanged(const Pages& other) {
+  if (history_path_ != other.history_path_) return;
+  suggestions_.reset();
+  visits_.reset();
+  if (page_ == InternalPage::kHistory) Refresh(false);
+}
+
 void Pages::LoadBookmarks() {
   bookmarks_ = {};
   const bool exists = FileExists(bookmarks_path_);
@@ -481,9 +496,11 @@ void Pages::OnHistoryAction(const Target& target, int action) {
     });
     WriteHistory(visits);
     visits_.reset();
+    callbacks_.history_changed();
   } else if (action == kClearHistory && Confirm(action)) {
     WriteHistory({});
     visits_.reset();
+    callbacks_.history_changed();
   }
   Refresh(false);
 }
@@ -945,7 +962,7 @@ std::vector<Pages::Setting> Pages::AllSettings() const {
     space_row(std::move(head), profile.id);
     const std::vector<Space> own = spaces.SpacesOf(profile.id);
     for (const Space& space : own) {
-      const bool here = space.id == spaces.active().id;
+      const bool here = space.id == callbacks_.home_space();
       std::wstring detail = here ? L"Open now" : L"";
       if (space.apart) detail += here ? L", signed in apart" : L"Signed in apart";
       PanelRow one = Card(callbacks_.space_glyph(space), space.name, std::move(detail));
@@ -1156,6 +1173,7 @@ void Pages::ImportHistory(std::vector<Visit> visits) {
   }
   std::ranges::stable_sort(*all, {}, &Visit::time);
   WriteHistory(*all);
+  callbacks_.history_changed();
 }
 
 void Pages::OpenExtensions() {
@@ -1397,6 +1415,7 @@ void Pages::OnSettingsAction(const Target& target, int action) {
     case kClearHistory:
       if (Confirm(action)) {
         WriteHistory({});
+        callbacks_.history_changed();
         note_ = L"History cleared.";
       }
       break;

@@ -123,6 +123,8 @@ class TabView {
   void ToggleReadingView(bool dark);
   // The list of downloads of the engine, which else is closed as it opens.
   bool ShowEngineDownloads(bool show);
+  // To another window, whose host is told from now on.
+  void MoveTo(TabViewDelegate* delegate, HWND parent);
   void Show(const RECT& bounds);
   void Hide();
   void SetBounds(const RECT& bounds);

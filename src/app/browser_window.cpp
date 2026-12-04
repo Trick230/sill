@@ -22,10 +22,9 @@
 namespace sill {
 namespace {
 
-enum Timer : UINT_PTR { kSaveTimer = 1, kMaintainTimer, kRearmLowMemoryTimer };
+enum Timer : UINT_PTR { kSaveTimer = 1, kMaintainTimer };
 constexpr UINT kSaveDelayMs = 1'500;
 constexpr UINT kMaintainPeriodMs = 15'000;
-constexpr UINT kRearmLowMemoryMs = 5'000;
 constexpr ULONG kTimerToleranceMs = 1'000;  // lets Windows batch wake-ups
 
 // End-to-end tests only, see --test-hooks.
@@ -164,16 +163,43 @@ BrowserWindow::BrowserWindow(Application& app)
       engine_(app.shared().engine),
       updater_(app.shared().updater),
       pages_(settings_, downloads_),
-      model_(Now),
+      model_(Now, &app.shared().next_tab),
       host_(model_, ui_thread_, engine_, HostConfig()),
       window_(model_, host_, options_.data_dir + L"\\Icons") {}
 
-void BrowserWindow::Start(int show_command, const std::wstring& url) {
+const Space& BrowserWindow::ActiveSpace() const {
+  const Space* space = spaces_.FindSpace(space_);
+  return space ? *space : spaces_.active();
+}
+
+void BrowserWindow::Start(SpaceId space, int show_command) {
+  space_ = space;
   UseStore();
+  ShowSpaces();
+  OnDownloadsChanged();
+  // The host reacts first, so the window draws what the engine is already doing.
+  model_.AddObserver(&host_);
+  model_.AddObserver(&window_);
+  model_.AddObserver(this);
+  window_.Show(show_command);
+  if (BrowserWindow* from = app_.WindowOf(space)) {
+    TakeSpace(space, *from);
+    model_.Enter(space);
+  } else {
+    Session session = ReadSession(space);
+    sessions_[space];
+    model_.Restore(std::move(session.tabs), session.active, space);
+  }
+  running_ = true;
+  OnTabsChanged();  // pages that came along are looked after
+  if (show_command != SW_SHOWNOACTIVATE) spaces_.SetActive(space);
+  for (BrowserWindow* window : app_.Open()) window->OnSpacesChanged();
+}
+
+void BrowserWindow::TidyFiles() {
   std::set<std::wstring> stores;
   for (const Space& space : spaces_.spaces()) stores.insert(spaces_.StoreOf(space));
   for (const std::wstring& store : stores) pages_.TidyHistoryFile(StorePath(L"history", store));
-  ShowSpaces();
   // What was deleted while the engine could not.
   if (!LinesOf(erase_path_).empty()) {
     ui_thread_.PostDelayed(kEraseMs, [this] {
@@ -181,15 +207,70 @@ void BrowserWindow::Start(int show_command, const std::wstring& url) {
       for (const std::wstring& store : LinesOf(erase_path_)) EraseStore(store);
     });
   }
+}
 
-  // The host reacts first, so the window draws what the engine is already doing.
-  model_.AddObserver(&host_);
-  model_.AddObserver(&window_);
-  model_.AddObserver(this);
-  window_.Show(show_command);
-  RestoreSession();
-  if (!url.empty()) OnInput(url);
-  running_ = true;
+void BrowserWindow::Activate() {
+  if (IsIconic(window_.hwnd())) ShowWindow(window_.hwnd(), SW_RESTORE);
+  SetForegroundWindow(window_.hwnd());
+  app_.OnWindowActivated(this);
+}
+
+bool BrowserWindow::IsElsewhere(SpaceId space) const {
+  return std::ranges::any_of(app_.Open(), [this, space](const BrowserWindow* other) {
+    return other != this && other->space_ == space;
+  });
+}
+
+bool BrowserWindow::SaidElsewhere(SpaceId space) {
+  if (!IsElsewhere(space)) return false;
+  Question question;
+  question.title = L"It is open in another window";
+  question.text = L"Close that window first, or show another space there.";
+  question.buttons = {L"OK"};
+  window_.Ask(std::move(question), [](const std::optional<Answer>&) {});
+  return true;
+}
+
+bool BrowserWindow::LeaveSpace() {
+  for (const Space& other : spaces_.SpacesOf(ActiveSpace().profile)) {
+    if (other.id == space_ || IsElsewhere(other.id)) continue;
+    SwitchSpace(other.id);
+    return true;
+  }
+  return false;
+}
+
+void BrowserWindow::TakeSpace(SpaceId space, BrowserWindow& from) {
+  from.SaveSession();
+  // The pages first: a tab that nobody has is not looked for.
+  std::vector<std::pair<TabId, TabHost::Moved>> pages;
+  if (const std::vector<Tab>* tabs = from.model_.TabsOf(space)) {
+    for (const Tab& tab : *tabs) {
+      if (auto page = from.host_.Take(tab.id)) pages.emplace_back(tab.id, std::move(*page));
+    }
+  }
+  model_.PutSpace(space, from.model_.TakeSpace(space));
+  for (auto& [id, page] : pages) host_.Put(id, std::move(page));
+}
+
+void BrowserWindow::ForOthers(const std::function<void(BrowserWindow&)>& tell) {
+  for (BrowserWindow* other : app_.Open()) {
+    if (other != this) tell(*other);
+  }
+}
+
+void BrowserWindow::OnSpacesChanged() {
+  ShowSpaces();
+  pages_.OnSpacesChanged();
+}
+
+void BrowserWindow::UseSettings() {
+  host_.SetLimits(LimitsFrom(options_, settings_));
+  host_.SetCountBlocked(settings_.count_blocked);
+  host_.SetColorScheme(settings_.look.theme);
+  host_.SetLinkLast(settings_.link_last);
+  model_.SetCloseToLast(settings_.close_to_last);
+  window_.SetAppearance(settings_.look);
 }
 
 void BrowserWindow::OnExtensionsChanged() {
@@ -238,7 +319,6 @@ TabHost::Config BrowserWindow::HostConfig() {
   config.on_download = [this](TabId id, ICoreWebView2DownloadStartingEventArgs* args,
                               bool is_private) { downloads_.OnStarting(id, args, is_private); };
   config.on_engine_gone = [this] {
-    downloads_.OnEngineGone();
     ui_thread_.Post([this] {
       if (running_) window_.HideExtensionViews();
     });
@@ -251,12 +331,15 @@ bool BrowserWindow::Create(HINSTANCE instance) {
   callbacks.on_command = [this](Command command) { OnCommand(command); };
   callbacks.on_input = [this](const std::wstring& text) { OnInput(text); };
   callbacks.on_remote_url = [this](std::wstring remote) {
-    SwitchSpace(ActiveSpace().id);  // not among the private ones
+    SwitchSpace(space_);  // not among the private ones
     model_.Add(std::move(remote), true);
   };
   callbacks.on_closing = [this] { OnCloseAsked(); };
   // Back from another program, where the user may have changed their own filters.
-  callbacks.on_activated = [this] { host_.CheckUserFilters(); };
+  callbacks.on_activated = [this] {
+    host_.CheckUserFilters();
+    if (running_) app_.OnWindowActivated(this);
+  };
   callbacks.on_ending = [this] {
     app_.shared().ending = true;
     OnClosing();
@@ -374,6 +457,13 @@ bool BrowserWindow::Create(HINSTANCE instance) {
         pages_.popover_page() == InternalPage::kBookmarks) {
       window_.UpdatePopover(pages_.MakePopover(InternalPage::kBookmarks));
     }
+    ForOthers([this](BrowserWindow& other) {
+      other.pages_.UseBookmarksOf(pages_);
+      other.window_.OnBookmarksChanged();
+    });
+  };
+  pages.history_changed = [this] {
+    ForOthers([this](BrowserWindow& other) { other.pages_.OnHistoryChanged(pages_); });
   };
   pages.clear_browsing_data = [this] { return host_.ClearBrowsingData(); };
   pages.allowed_sites = [this] { return host_.AllowedSites(); };
@@ -450,6 +540,7 @@ bool BrowserWindow::Create(HINSTANCE instance) {
                                   });
   };
   pages.spaces = [this]() -> const Spaces& { return spaces_; };
+  pages.home_space = [this] { return space_; };
   pages.open_settings = [this] { OpenInternal(kSettingsUrl); };
   pages.edit_bookmark = [this](const std::wstring& address) { AskEditBookmark(address); };
   pages.space_glyph = [](const Space& space) { return kSpaceIcons[space.icon].glyph; };
@@ -476,13 +567,6 @@ Session BrowserWindow::ReadSession(SpaceId space) const {
   }
   if (!session || !settings_.restore_session) session.emplace();
   return std::move(*session);
-}
-
-void BrowserWindow::RestoreSession() {
-  const SpaceId space = ActiveSpace().id;
-  Session session = ReadSession(space);
-  sessions_[space];
-  model_.Restore(std::move(session.tabs), session.active, space);
 }
 
 std::wstring BrowserWindow::SessionPath(SpaceId space) const {
@@ -512,8 +596,7 @@ void BrowserWindow::SaveSpaces() {
   const std::string next = std::to_string(spaces_.next_id());
   if (ReadWholeFile(next_path_) != next) WriteFileAtomic(next_path_, next);
   WriteFileAtomic(spaces_path_, spaces_.Encode());
-  ShowSpaces();
-  pages_.OnSpacesChanged();
+  for (BrowserWindow* window : app_.Open()) window->OnSpacesChanged();
 }
 
 void BrowserWindow::UseStore() {
@@ -565,9 +648,20 @@ void BrowserWindow::ShowSpaces() {
 
 void BrowserWindow::SwitchSpace(SpaceId space) {
   if (space == model_.space()) return;
+  if (IsElsewhere(space)) {
+    ForOthers([space](BrowserWindow& other) {
+      if (other.space_ != space) return;
+      other.SwitchSpace(space);  // not among the private ones
+      other.Activate();
+    });
+    return;
+  }
   if (space != kPrivateSpace) {
     if (!spaces_.SetActive(space)) return;
-    if (!sessions_.contains(space)) {
+    space_ = space;
+    if (BrowserWindow* other = app_.WindowOf(space); other && other != this) {
+      TakeSpace(space, *other);
+    } else if (!other) {
       Session session = ReadSession(space);
       sessions_[space];
       model_.RestoreSpace(space, std::move(session.tabs), session.active);
@@ -578,21 +672,35 @@ void BrowserWindow::SwitchSpace(SpaceId space) {
   model_.SwitchSpace(space);
   UseStore();
   SaveSpaces();
+  app_.SaveWindows();
 }
 
 void BrowserWindow::ShowTab(TabId id) {
-  if (!model_.Find(id)) return;
+  if (!model_.Find(id)) {
+    // It went to another window.
+    if (BrowserWindow* other = app_.WindowOfTab(id); other && other != this) {
+      other->ShowTab(id);
+      other->Activate();
+    }
+    return;
+  }
   SwitchSpace(model_.SpaceOf(id));
   model_.Select(id);
 }
 
 void BrowserWindow::TogglePrivate() {
+  // They are in one window.
+  if (BrowserWindow* other = app_.WindowOf(kPrivateSpace); other && other != this) {
+    other->SwitchSpace(kPrivateSpace);
+    other->Activate();
+    return;
+  }
   if (!std::exchange(has_private_, !has_private_)) {
     SwitchSpace(kPrivateSpace);
     return;
   }
   // With its tabs goes everything they left.
-  SwitchSpace(ActiveSpace().id);
+  SwitchSpace(space_);
   model_.RemoveSpace(kPrivateSpace);
   downloads_.RemovePrivate();
   host_.ForgetPrivate();
@@ -665,7 +773,15 @@ bool BrowserWindow::SaveForms() {
   // Two that suggest at once would cover each other.
   host_.SetEngineFill(forms_.items().empty());
   pages_.OnPasswordsChanged();
-  return ok;
+  if (!ok) return false;
+  ForOthers([this](BrowserWindow& other) {
+    if (other.forms_path_ != forms_path_) return;
+    other.forms_ = forms_;
+    other.forms_read_ = forms_read_;
+    other.host_.SetEngineFill(forms_.items().empty());
+    other.pages_.OnPasswordsChanged();
+  });
+  return true;
 }
 
 void BrowserWindow::AskForm(bool card, uint32_t id) {
@@ -712,7 +828,14 @@ bool BrowserWindow::SavePasswords() {
   // The version before has what was removed.
   if (ok) DeleteFileW((passwords_path_ + L".bak").c_str());
   pages_.OnPasswordsChanged();
-  return ok;
+  if (!ok) return false;  // it may be taken back here
+  ForOthers([this](BrowserWindow& other) {
+    if (other.passwords_path_ != passwords_path_) return;
+    other.passwords_ = passwords_;
+    other.passwords_read_ = passwords_read_;
+    other.pages_.OnPasswordsChanged();
+  });
+  return true;
 }
 
 void BrowserWindow::OnLogin(TabId id, Login login) {
@@ -1002,7 +1125,7 @@ void BrowserWindow::OnSpaceMenu(size_t index, POINT point) {
   if (!space) return;
   constexpr int kIconFirst = 100;
   constexpr int kColourFirst = 200;
-  enum { kRename = 1, kEarlier, kLater, kDelete, kIcons, kColours };
+  enum { kRename = 1, kEarlier, kLater, kDelete, kIcons, kColours, kWindow };
   MenuItem icons = Item(kIcons, L"Icon");
   for (int i = 0; i < Spaces::kIcons; ++i) {
     icons.children.push_back(Item(kIconFirst + i, kSpaceIcons[i].name, space->icon == i));
@@ -1012,24 +1135,35 @@ void BrowserWindow::OnSpaceMenu(size_t index, POINT point) {
     colours.children.push_back(Item(kColourFirst + i, kSpaceColours[i], space->colour == i));
   }
   const size_t count = spaces_.SpacesOf(space->profile).size();
-  window_.ShowMenu({Item(kRename, L"Rename"), icons, colours, MenuLine(),
-                    Item(kEarlier, L"Move before", false, index > 0),
-                    Item(kLater, L"Move after", false, index + 1 < count), MenuLine(),
-                    Item(kDelete, L"Delete", false, count > 1)},
-                   point, [this, id, index](std::optional<int> chosen) {
-                     const Space* current = spaces_.FindSpace(id);
-                     if (!chosen || !current) return;
-                     if (*chosen == kRename) AskRename(id);
-                     if (*chosen == kDelete) AskDeleteSpace(id);
-                     if (*chosen == kEarlier) spaces_.MoveSpace(id, index - 1);
-                     if (*chosen == kLater) spaces_.MoveSpace(id, index + 1);
-                     if (*chosen >= kColourFirst) {
-                       spaces_.SetLook(id, *chosen - kColourFirst, current->icon);
-                     } else if (*chosen >= kIconFirst) {
-                       spaces_.SetLook(id, current->colour, *chosen - kIconFirst);
-                     }
-                     SaveSpaces();
-                   });
+  // The window that shows it needs another one to show.
+  const std::vector<Space> own = spaces_.SpacesOf(space->profile);
+  const bool may =
+      !IsElsewhere(id) && (id != space_ || std::ranges::any_of(own, [this](const Space& other) {
+                             return other.id != space_ && !IsElsewhere(other.id);
+                           }));
+  window_.ShowMenu(
+      {Item(kWindow, L"Open in a new window", false, may), MenuLine(), Item(kRename, L"Rename"),
+       icons, colours, MenuLine(), Item(kEarlier, L"Move before", false, index > 0),
+       Item(kLater, L"Move after", false, index + 1 < count), MenuLine(),
+       Item(kDelete, L"Delete", false, count > 1)},
+      point, [this, id, index](std::optional<int> chosen) {
+        const Space* current = spaces_.FindSpace(id);
+        if (!chosen || !current) return;
+        if (*chosen == kWindow) {
+          app_.OpenWindow(id, SW_SHOWNORMAL);
+          return;
+        }
+        if (*chosen == kRename) AskRename(id);
+        if (*chosen == kDelete) AskDeleteSpace(id);
+        if (*chosen == kEarlier) spaces_.MoveSpace(id, index - 1);
+        if (*chosen == kLater) spaces_.MoveSpace(id, index + 1);
+        if (*chosen >= kColourFirst) {
+          spaces_.SetLook(id, *chosen - kColourFirst, current->icon);
+        } else if (*chosen >= kIconFirst) {
+          spaces_.SetLook(id, current->colour, *chosen - kIconFirst);
+        }
+        SaveSpaces();
+      });
 }
 
 void BrowserWindow::AskNewSpace(ProfileId profile) {
@@ -1089,16 +1223,22 @@ void BrowserWindow::AskDeleteSpace(SpaceId space) {
   window_.Ask(std::move(question), [this, space](const std::optional<Answer>& answer) {
     const Space* gone = spaces_.FindSpace(space);
     if (!IsYes(answer) || !gone) return;
+    if (SaidElsewhere(space)) return;
     const Space copy = *gone;
     if (ActiveSpace().id == space) {
       const std::vector<Space> own = spaces_.SpacesOf(copy.profile);
-      const auto other =
-          std::ranges::find_if(own, [space](const Space& s) { return s.id != space; });
-      if (other == own.end()) return;
+      const auto other = std::ranges::find_if(
+          own, [this, space](const Space& s) { return s.id != space && !IsElsewhere(s.id); });
+      if (other == own.end()) {
+        SaidElsewhere(own.front().id == space ? own.back().id : own.front().id);
+        return;
+      }
       SwitchSpace(other->id);
     }
+    spaces_.SetActive(space_);
+    BrowserWindow* const owner = app_.WindowOf(space);
     if (!spaces_.RemoveSpace(space)) return;
-    model_.RemoveSpace(space);
+    if (owner) owner->model_.RemoveSpace(space);
     sessions_.erase(space);
     EraseFile(SessionPath(space));
     if (copy.apart) EraseStore(spaces_.StoreOf(copy));
@@ -1115,11 +1255,25 @@ void BrowserWindow::AskDeleteProfile(ProfileId profile) {
   question.buttons = {L"Delete", L"Cancel"};
   window_.Ask(std::move(question), [this, profile](const std::optional<Answer>& answer) {
     if (!IsYes(answer) || !spaces_.FindProfile(profile)) return;
-    if (ActiveSpace().profile == profile) SwitchSpace(spaces_.LastOf(kFirstProfile));
     const std::vector<Space> own = spaces_.SpacesOf(profile);
+    for (const Space& one : own) {
+      if (SaidElsewhere(one.id)) return;
+    }
+    if (ActiveSpace().profile == profile) {
+      const std::vector<Space> others = spaces_.SpacesOf(kFirstProfile);
+      const SpaceId last = spaces_.LastOf(kFirstProfile);
+      const auto free =
+          std::ranges::find_if(others, [this](const Space& one) { return !IsElsewhere(one.id); });
+      if (free == others.end()) {
+        SaidElsewhere(last);
+        return;
+      }
+      SwitchSpace(IsElsewhere(last) ? free->id : last);
+    }
+    spaces_.SetActive(space_);
     if (!spaces_.RemoveProfile(profile)) return;
     for (const Space& space : own) {
-      model_.RemoveSpace(space.id);
+      if (BrowserWindow* owner = app_.WindowOf(space.id)) owner->model_.RemoveSpace(space.id);
       sessions_.erase(space.id);
       EraseFile(SessionPath(space.id));
       if (space.apart) EraseStore(spaces_.StoreOf(space));
@@ -1193,15 +1347,14 @@ void BrowserWindow::EditUserFilters() {
 
 void BrowserWindow::ApplySettings() {
   WriteFileAtomic(settings_path_, EncodeSettings(settings_));
-  host_.SetLimits(LimitsFrom(options_, settings_));
+  UseSettings();
   host_.SetStrict(settings_.strict);
-  host_.SetCountBlocked(settings_.count_blocked);
   if (options_.filter_lists.empty()) host_.SetFilterLists(ListAddresses(settings_));
-  host_.SetColorScheme(settings_.look.theme);
-  host_.SetLinkLast(settings_.link_last);
-  model_.SetCloseToLast(settings_.close_to_last);
   downloads_.Configure(settings_.download_dir, settings_.ask_where);
-  window_.SetAppearance(settings_.look);
+  ForOthers([](BrowserWindow& other) {
+    other.UseSettings();
+    other.pages_.OnExtensionsChanged();
+  });
 }
 
 void BrowserWindow::OnPageShown() {
@@ -1443,6 +1596,7 @@ void BrowserWindow::AskRenameFolder(const std::wstring& folder) {
 }
 
 void BrowserWindow::SaveSession() {
+  if (!running_) return;
   if (save_pending_) KillTimer(window_.hwnd(), kSaveTimer);
   save_pending_ = false;
   for (auto& [space, saved] : sessions_) {
@@ -1610,7 +1764,7 @@ void BrowserWindow::OnCloseAsked() {
       ShowTab(unsaved.front());
     }
     Question question;
-    question.title = L"Close Sill?";
+    question.title = app_.IsLast(this) ? L"Close Sill?" : L"Close this window?";
     question.text =
         unsaved.size() == 1
             ? std::wstring(L"What you changed on this page may not be saved.")
@@ -1625,10 +1779,13 @@ void BrowserWindow::OnCloseAsked() {
 
 void BrowserWindow::OnClosing() {
   if (!running_) return;
-  running_ = false;
   SaveSession();
+  running_ = false;
+  KillTimer(window_.hwnd(), kMaintainTimer);
+  instance_.Unmark(window_.hwnd());
   // A menu, move or resize in progress is a loop of its own that would keep the process alive.
   SendMessageW(window_.hwnd(), WM_CANCELMODE, 0, 0);
+  window_.End();
   window_.HidePopover();
   window_.HideMenu();
   window_.HideDialog();
@@ -1637,14 +1794,18 @@ void BrowserWindow::OnClosing() {
   // While messages still run: their views are closed here, not with the window.
   window_.HideExtensionViews();
   if (!copied_.empty()) window_.ForgetSecret(copied_);
+  if (std::exchange(has_private_, false)) {
+    downloads_.RemovePrivate();
+    host_.ForgetPrivate();
+  }
   host_.CloseAll();
-  PostQuitMessage(0);
+  // Read again by the window that opens them next.
+  std::erase_if(sessions_, [this](const auto& one) { return HasSpace(one.first); });
+  window_.Release();
+  app_.OnWindowClosed(this);
 }
 
-void BrowserWindow::OnLowMemory() {
-  host_.Maintain(true);
-  SetTimer(window_.hwnd(), kRearmLowMemoryTimer, kRearmLowMemoryMs, nullptr);
-}
+void BrowserWindow::OnLowMemory() { host_.Maintain(true); }
 
 bool BrowserWindow::OnTimer(UINT_PTR timer) {
   switch (timer) {
@@ -1657,10 +1818,6 @@ bool BrowserWindow::OnTimer(UINT_PTR timer) {
         KillTimer(window_.hwnd(), kMaintainTimer);
         maintaining_ = false;
       }
-      return true;
-    case kRearmLowMemoryTimer:
-      KillTimer(window_.hwnd(), kRearmLowMemoryTimer);
-      ui_thread_.ArmLowMemory();
       return true;
     default:
       return false;

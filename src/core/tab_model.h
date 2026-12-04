@@ -45,7 +45,8 @@ class TabModel {
  public:
   using Clock = std::function<uint64_t()>;
 
-  explicit TabModel(Clock clock) : clock_(std::move(clock)) {}
+  // `ids` is the number of the next tab, when several models share it.
+  explicit TabModel(Clock clock, TabId* ids = nullptr) : clock_(std::move(clock)), ids_(ids) {}
   TabModel(const TabModel&) = delete;
   TabModel& operator=(const TabModel&) = delete;
 
@@ -61,6 +62,15 @@ class TabModel {
   void RestoreSpace(SpaceId space, std::vector<Tab> tabs, size_t active);
   // Another set of tabs comes in front; a space that has none yet gets a blank one.
   void SwitchSpace(SpaceId space);
+  // One that is not in front, as it goes to another model. No tab is told to close.
+  struct Space {
+    std::vector<Tab> tabs;
+    size_t active = 0;
+    std::vector<std::wstring> closed;
+  };
+  Space TakeSpace(SpaceId space);
+  void PutSpace(SpaceId space, Space taken);
+  void Enter(SpaceId space);        // the first that comes in front, after PutSpace
   void RemoveSpace(SpaceId space);  // with its tabs, unless it is in front
   SpaceId space() const { return space_; }
   SpaceId SpaceOf(TabId id) const;  // 0 when there is no such tab
@@ -93,11 +103,8 @@ class TabModel {
   const Tab* Find(TabId id) const;  // in any space
 
  private:
-  struct Away {  // a space that is not in front
-    std::vector<Tab> tabs;
-    size_t active = 0;
-    std::vector<std::wstring> closed;
-  };
+  using Away = Space;
+  TabId NextId() { return ids_ ? (*ids_)++ : next_id_++; }
   void CloseAway(TabId id);
   void Prepare(std::vector<Tab>& tabs);
   Tab* FindMutable(TabId id);
@@ -117,6 +124,7 @@ class TabModel {
   bool close_to_last_ = false;
   bool emptied_ = false;
   TabId next_id_ = 1;
+  TabId* ids_ = nullptr;  // in place of it
 };
 
 }  // namespace sill

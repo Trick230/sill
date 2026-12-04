@@ -41,6 +41,7 @@ class Pages {
     std::function<void(const std::wstring& url)> open_bookmark;
     std::function<void()> settings_changed;
     std::function<void()> bookmarks_changed;
+    std::function<void()> history_changed;                     // other than by a visit
     std::function<bool()> clear_browsing_data;                 // false when the engine does not run
     std::function<std::vector<std::wstring>()> allowed_sites;  // where blocking is off
     std::function<void(const std::wstring& site)> block_again;
@@ -62,6 +63,7 @@ class Pages {
     std::function<void(uint32_t id)> remove_form;
     std::function<void()> import_passwords;
     std::function<void(size_t browser)> import_browser;  // of OtherBrowsers()
+    std::function<SpaceId()> home_space;                 // of this window
     std::function<const Spaces&()> spaces;
     std::function<const wchar_t*(const Space& space)> space_glyph;
     std::function<void(SpaceAction action, uint32_t id)> space_action;
@@ -85,6 +87,9 @@ class Pages {
   void OnAction(size_t row, int action);
   void OnQuery(const std::wstring& query);
   void OnDownloadsChanged();
+  // Another window changed them.
+  void UseBookmarksOf(const Pages& other);
+  void OnHistoryChanged(const Pages& other);
   void OnPermissionsChanged();
   void OnSpacesChanged() { OnPermissionsChanged(); }
   void OnExtensionsChanged() { OnPermissionsChanged(); }

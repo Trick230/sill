@@ -1,5 +1,6 @@
 #include "app/application.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <optional>
 #include <utility>
@@ -12,6 +13,11 @@
 #include "platform/shell.h"
 
 namespace sill {
+namespace {
+
+constexpr UINT kRearmLowMemoryMs = 5'000;
+
+}  // namespace
 
 Application::Shared::Shared(Options given, Application& app)
     : options(std::move(given)),
@@ -37,9 +43,10 @@ Engine::Config Application::EngineConfig(const Options& options, const Settings&
   config.on_extensions = [this] {
     // Not inside the engine's own call.
     shared_.ui_thread.Post([this] {
-      if (window_) window_->OnExtensionsChanged();
+      for (BrowserWindow* window : Open()) window->OnExtensionsChanged();
     });
   };
+  config.on_gone = [this] { shared_.downloads.OnEngineGone(); };
   const std::wstring zoom_path = options.data_dir + L"\\zoom.txt";
   config.zoom = SiteZoom::Decode(ReadWholeFile(zoom_path).value_or(""));
   config.on_zoom = [zoom_path](const SiteZoom& zoom) { WriteFileAtomic(zoom_path, zoom.Encode()); };
@@ -85,24 +92,31 @@ void Application::StartUpdater() {
        .delay_ms = test ? kTestDelayMs : kDelayMs,
        .arguments =
            test ? L"--test-hooks \"--data-dir=" + options.data_dir + L"\"" : std::wstring(),
-       .on_ready = [this] { window_->OnUpdateReady(); }});
+       .on_ready = [this] {
+         for (BrowserWindow* window : Open()) window->OnUpdateReady();
+       }});
 }
 
 void Application::ConnectDownloads() {
   Downloads& downloads = shared_.downloads;
-  downloads.Attach(window_->hwnd());
   downloads.SetEngineList([this](TabId id, Downloads::EngineList how) {
-    return window_->running() && window_->ShowEngineDownloads(id, how);
+    BrowserWindow* window = WindowOfTab(id);
+    return window && window->ShowEngineDownloads(id, how);
   });
-  downloads.SetChanged([this] { window_->OnDownloadsChanged(); });
+  downloads.SetChanged([this] {
+    for (BrowserWindow* window : Open()) window->OnDownloadsChanged();
+  });
   downloads.SetStarted([this] {
     // So that it is seen to start, wherever the user is. Not inside the engine's call.
-    shared_.ui_thread.Post([this] { window_->OnDownloadStarted(); });
+    shared_.ui_thread.Post([this] {
+      if (BrowserWindow* window = FrontWindow()) window->OnDownloadStarted();
+    });
   });
   downloads.Configure(shared_.settings.download_dir, shared_.settings.ask_where);
 }
 
 int Application::Run(HINSTANCE instance, int show_command) {
+  instance_ = instance;
   const Options& options = shared_.options;
   const std::wstring url =
       options.url.empty()
@@ -114,26 +128,33 @@ int Application::Run(HINSTANCE instance, int show_command) {
   }
   if (!EnsureDirectory(options.data_dir) || !shared_.ui_thread.Create(instance)) return 1;
   LoadSpaces();
-  window_ = std::make_unique<BrowserWindow>(*this);
-  if (!window_->Create(instance)) return 1;
   ConnectDownloads();
-  window_->Start(show_command, url);
+  OpenWindow(shared_.spaces.active().id, show_command);
+  BrowserWindow* first = FrontWindow();
+  if (!first) return 1;
+  first->TidyFiles();
+  RestoreWindows();
+  // The others came after it, and would be over it.
+  SetWindowPos(first->hwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  if (!url.empty()) first->OnInput(url);
   StartUpdater();
-  shared_.ui_thread.SetLowMemoryCallback([this] { window_->OnLowMemory(); });
+  shared_.ui_thread.SetLowMemoryCallback([this] { OnLowMemory(); });
   shared_.ui_thread.ArmLowMemory();
 
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
     // Shortcuts work wherever the focus is inside Sill's own windows.
-    if ((message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) &&
-        window_->HandleKey(static_cast<UINT>(message.wParam),
-                           (HIWORD(message.lParam) & KF_REPEAT) != 0)) {
-      continue;
+    if (message.message == WM_KEYDOWN || message.message == WM_SYSKEYDOWN) {
+      BrowserWindow* window = WindowAt(message.hwnd);
+      if (window && window->HandleKey(static_cast<UINT>(message.wParam),
+                                      (HIWORD(message.lParam) & KF_REPEAT) != 0)) {
+        continue;
+      }
     }
     TranslateMessage(&message);
-    window_->SetDispatching(true);
+    for (const auto& window : windows_) window->SetDispatching(true);
     DispatchMessageW(&message);
-    window_->SetDispatching(false);
+    for (const auto& window : windows_) window->SetDispatching(false);
   }
   const int code = static_cast<int>(message.wParam);
   // Closed while the engine starts: what it answers is closed too, and it ends with Sill.
@@ -145,6 +166,104 @@ int Application::Run(HINSTANCE instance, int show_command) {
   }
   if (!shared_.ending) shared_.updater.Apply();
   return code;
+}
+
+void Application::OnLowMemory() {
+  for (BrowserWindow* window : Open()) window->OnLowMemory();
+  shared_.ui_thread.PostDelayed(kRearmLowMemoryMs, [this] { shared_.ui_thread.ArmLowMemory(); });
+}
+
+std::vector<BrowserWindow*> Application::Open() const {
+  std::vector<BrowserWindow*> open;
+  for (const auto& window : windows_) {
+    if (window->running()) open.push_back(window.get());
+  }
+  return open;
+}
+
+BrowserWindow* Application::FrontWindow() const {
+  if (front_) return front_;
+  const std::vector<BrowserWindow*> open = Open();
+  return open.empty() ? nullptr : open.back();
+}
+
+BrowserWindow* Application::WindowAt(HWND hwnd) const {
+  const HWND root = GetAncestor(hwnd, GA_ROOTOWNER);
+  for (BrowserWindow* window : Open()) {
+    if (window->hwnd() == root) return window;
+  }
+  return FrontWindow();
+}
+
+BrowserWindow* Application::WindowOf(SpaceId space) const {
+  for (BrowserWindow* window : Open()) {
+    if (window->HasSpace(space)) return window;
+  }
+  return nullptr;
+}
+
+BrowserWindow* Application::WindowOfTab(TabId id) const {
+  for (BrowserWindow* window : Open()) {
+    if (window->HasTab(id)) return window;
+  }
+  return nullptr;
+}
+
+bool Application::IsLast(const BrowserWindow* window) const {
+  const std::vector<BrowserWindow*> open = Open();
+  return open.size() == 1 && open.front() == window;
+}
+
+void Application::OpenWindow(SpaceId space, int show_command) {
+  // The window that shows it goes to another one first, and stays as it is when there is none.
+  BrowserWindow* from = WindowOf(space);
+  if (from && from->home_space() == space && !from->LeaveSpace()) return;
+  auto made = std::make_unique<BrowserWindow>(*this);
+  if (!made->Create(instance_)) return;
+  BrowserWindow& window = *made;
+  windows_.push_back(std::move(made));
+  window.Start(space, show_command);
+  if (show_command != SW_SHOWNOACTIVATE) OnWindowActivated(&window);
+  SaveWindows();
+}
+
+void Application::RestoreWindows() {
+  const std::string listed =
+      shared_.settings.restore_session ? ReadWholeFile(WindowsPath()).value_or("") : "";
+  for (size_t from = 0; from < listed.size();) {
+    const auto space = static_cast<SpaceId>(std::strtoul(listed.c_str() + from, nullptr, 10));
+    if (shared_.spaces.FindSpace(space) && !WindowOf(space)) OpenWindow(space, SW_SHOWNOACTIVATE);
+    const size_t end = listed.find('\n', from);
+    from = end == std::string::npos ? listed.size() : end + 1;
+  }
+  starting_ = false;
+  SaveWindows();
+}
+
+void Application::SaveWindows() {
+  // Windows ends Sill one window at a time, and they all come back.
+  if (starting_ || shared_.ending) return;
+  std::string open;
+  for (const BrowserWindow* window : Open()) open += std::to_string(window->home_space()) + "\n";
+  if (ReadWholeFile(WindowsPath()) != open) WriteFileAtomic(WindowsPath(), open);
+}
+
+void Application::OnWindowActivated(BrowserWindow* window) {
+  front_ = window;
+  shared_.downloads.Attach(window->hwnd());
+  shared_.spaces.SetActive(window->home_space());
+}
+
+void Application::OnWindowClosed(BrowserWindow* window) {
+  if (front_ == window) front_ = nullptr;
+  BrowserWindow* next = FrontWindow();
+  if (!next) {
+    PostQuitMessage(0);
+    return;
+  }
+  OnWindowActivated(next);
+  SaveWindows();
+  next->SaveSpaces();
 }
 
 }  // namespace sill

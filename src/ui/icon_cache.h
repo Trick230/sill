@@ -28,6 +28,11 @@ class IconCache {
 
   void Put(std::wstring_view url, const std::string& png);
 
+  void Clear() {
+    images_.clear();
+    tiles_.clear();
+  }
+
   // Null when the site has no known icon. Valid until the next call.
   const IconImage* Get(std::wstring_view url, int size);
 

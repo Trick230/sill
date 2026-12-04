@@ -58,7 +58,7 @@ bool FindBar::Create(HWND owner, HINSTANCE instance, Callbacks callbacks) {
   wc.hInstance = instance;
   wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
   wc.lpszClassName = kClass;
-  if (!RegisterClassExW(&wc)) return false;
+  if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
   if (!CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_LAYERED, kClass, L"", WS_POPUP, 0, 0, 0, 0, owner,
                        nullptr, instance, this)) {
     return false;
