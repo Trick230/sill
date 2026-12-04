@@ -58,7 +58,7 @@ constexpr int kMinHeight = 360;
 // DWMWA_SYSTEMBACKDROP_TYPE and DWMSBT_TRANSIENTWINDOW, Windows 11 22H2.
 constexpr DWORD kSystemBackdropType = 38;
 constexpr int kAcrylicBackdrop = 3;
-constexpr UINT_PTR kMotionTimer = 100;  // below are the timers of Application
+constexpr UINT_PTR kMotionTimer = 100;  // below are the timers of BrowserWindow
 constexpr UINT_PTR kCaretTimer = 101;
 constexpr int kDragThreshold = 6;
 constexpr UINT kZoomMs = 1'500;

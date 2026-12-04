@@ -90,6 +90,7 @@ target_link_libraries(sill_ui PUBLIC sill_core sill_engine
 
 add_executable(sill
   app/application.cpp
+  app/browser_window.cpp
   app/install.cpp
   app/main.cpp
   app/options.cpp
