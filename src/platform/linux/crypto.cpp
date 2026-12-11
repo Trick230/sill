@@ -37,6 +37,8 @@ constexpr size_t kMost = 1 << 30;
 constexpr std::string_view kMagic = "SLK1";
 constexpr size_t kAadSize = 4 + kIdSize;
 constexpr auto kBound = std::chrono::seconds(60);
+// One deadline for a whole key fetch, set where the fetch starts.
+std::chrono::steady_clock::time_point g_deadline;
 
 bool InitNss() {
   static std::once_flag once;
@@ -141,13 +143,14 @@ const Libs& SecretLibs() {
 
 const SecretSchema& Schema() {
   static const SecretSchema schema{
-      "app.sill.DataKey", 0, {{"version", 0}}, 0, {}, {}, {}, {}, {}, {}, {}};
+      "app.sill.DataKey", 0, {{"version", 0}, {"id", 0}}, 0, {}, {}, {}, {}, {}, {}, {}};
   return schema;
 }
 
-GHashTable* Attributes() {
+GHashTable* Attributes(const char* id) {
   GHashTable* table = g_hash_table_new(g_str_hash, g_str_equal);
   g_hash_table_insert(table, const_cast<char*>("version"), const_cast<char*>("1"));
+  if (id) g_hash_table_insert(table, const_cast<char*>("id"), const_cast<char*>(id));
   return table;
 }
 
@@ -160,7 +163,7 @@ void Bounded(const Libs& libs, Fn&& fn) {
   bool done = false;
   std::thread watcher([&] {
     std::unique_lock lock(mutex);
-    if (!wake.wait_for(lock, kBound, [&] { return done; })) libs.cancel(cancellable);
+    if (!wake.wait_until(lock, g_deadline, [&] { return done; })) libs.cancel(cancellable);
   });
   fn(cancellable);
   {
@@ -175,7 +178,7 @@ void Bounded(const Libs& libs, Fn&& fn) {
 bool SecretSearch(std::vector<crypto_seam::KeyItem>* items) {
   const Libs& libs = SecretLibs();
   if (!libs.ok) return false;
-  GHashTable* attributes = Attributes();
+  GHashTable* attributes = Attributes(nullptr);
   bool ok = true;
   Bounded(libs, [&](void* cancellable) {
     GError* error = nullptr;
@@ -212,10 +215,12 @@ bool SecretSearch(std::vector<crypto_seam::KeyItem>* items) {
   return ok;
 }
 
-bool SecretStore(std::string_view key_b64) {
+// Items with equal attributes are replaced, so the key id is one: a hidden old key is never hit.
+bool SecretStore(std::string_view key_b64, std::string_view id_hex) {
   const Libs& libs = SecretLibs();
   if (!libs.ok) return false;
-  GHashTable* attributes = Attributes();
+  const std::string id(id_hex);
+  GHashTable* attributes = Attributes(id.c_str());
   std::string text(key_b64);
   bool ok = false;
   Bounded(libs, [&](void* cancellable) {
@@ -240,7 +245,7 @@ bool LockKeys() {
   const std::string path = std::string(dir) + "/sill-datakey.lock";
   const int fd = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
   if (fd < 0) return false;
-  const auto end = std::chrono::steady_clock::now() + kBound;
+  const auto end = g_deadline;
   while (true) {
     if (flock(fd, LOCK_EX | LOCK_NB) == 0) {
       g_lock_fd = fd;
@@ -261,7 +266,17 @@ void UnlockKeys() {
 }
 
 std::mutex g_key_mutex;
-std::string g_cached_key;
+std::string g_cached_key;         // the key to protect with
+std::vector<std::string> g_keys;  // every key of the last successful search
+bool g_searched = false;          // g_keys is from a search
+bool g_created = false;           // this process made a key after that search
+
+void ForgetKeys() {
+  Wipe(g_cached_key);
+  WipeAll(g_keys);
+  g_searched = false;
+  g_created = false;
+}
 
 // The keys of all items. False (and nothing kept) when the keyring errs, an item is locked or
 // something other than a 32-byte key is stored: then nothing is made or overwritten.
@@ -271,12 +286,15 @@ bool CollectKeys(std::vector<std::string>* keys) {
   for (auto& item : items) {
     if (ok && item.locked) ok = false;
     if (ok) {
-      const auto decoded = DecodeBase64(std::wstring(item.key_b64.begin(), item.key_b64.end()));
+      std::wstring wide(item.key_b64.begin(), item.key_b64.end());
+      auto decoded = DecodeBase64(wide);
+      explicit_bzero(wide.data(), wide.size() * sizeof(wchar_t));
       if (decoded && decoded->size() == kKeySize) {
         keys->push_back(*decoded);
       } else {
         ok = false;
       }
+      if (decoded) Wipe(*decoded);
     }
     Wipe(item.key_b64);
   }
@@ -292,10 +310,21 @@ std::string KeyId(std::string_view key) {
   return id;
 }
 
-// The one key to protect with: found, or made once under the cross-process lock.
+std::string ToHex(std::string_view data) {
+  std::string out;
+  for (char ch : data) {
+    out += "0123456789abcdef"[static_cast<unsigned char>(ch) >> 4];
+    out += "0123456789abcdef"[static_cast<unsigned char>(ch) & 15];
+  }
+  return out;
+}
+
+// The one key to protect with: found, or made once under the cross-process lock. The whole fetch
+// has one deadline.
 std::string KeyToProtect() {
   std::lock_guard guard(g_key_mutex);
   if (!g_cached_key.empty()) return g_cached_key;
+  g_deadline = std::chrono::steady_clock::now() + kBound;
   std::vector<std::string> keys;
   if (!CollectKeys(&keys) || keys.size() > 1) {
     WipeAll(keys);
@@ -307,8 +336,11 @@ std::string KeyToProtect() {
     bool ok = CollectKeys(&keys) && keys.size() <= 1;
     if (ok && keys.empty()) {
       std::string fresh = RandomBytes(kKeySize);
-      ok = fresh.size() == kKeySize && crypto_seam::store_key(ToBase64(fresh));
+      std::string text = ToBase64(fresh);
+      ok = fresh.size() == kKeySize && crypto_seam::store_key(text, ToHex(KeyId(fresh)));
+      Wipe(text);
       Wipe(fresh);
+      g_created = true;
       ok = ok && CollectKeys(&keys) && keys.size() == 1;
     }
     crypto_seam::unlock_keys();
@@ -322,17 +354,26 @@ std::string KeyToProtect() {
   return g_cached_key;
 }
 
-// The key with this id, if the keyring has it. Never makes one.
+// The key with this id, if the keyring has it. Never makes one. The keyring is searched once per
+// process, and again only after this process made a key.
 std::string KeyForId(std::string_view id) {
   std::lock_guard guard(g_key_mutex);
   if (!g_cached_key.empty() && KeyId(g_cached_key) == id) return g_cached_key;
+  for (const auto& key : g_keys) {
+    if (KeyId(key) == id) return key;
+  }
+  if (g_searched && !g_created) return {};
+  g_deadline = std::chrono::steady_clock::now() + kBound;
   std::vector<std::string> keys;
   if (!CollectKeys(&keys)) return {};
+  WipeAll(g_keys);
+  g_keys = keys;
+  g_searched = true;
+  g_created = false;
   std::string found;
   for (const auto& key : keys) {
     if (KeyId(key) == id) found = key;
   }
-  if (keys.size() == 1 && !found.empty()) g_cached_key = found;
   WipeAll(keys);
   return found;
 }
@@ -377,13 +418,13 @@ std::optional<std::string> Gcm(bool encrypt, std::string_view key, std::string_v
 namespace crypto_seam {
 
 bool (*search_keys)(std::vector<KeyItem>* items) = SecretSearch;
-bool (*store_key)(std::string_view key_b64) = SecretStore;
+bool (*store_key)(std::string_view key_b64, std::string_view id_hex) = SecretStore;
 bool (*lock_keys)() = LockKeys;
 void (*unlock_keys)() = UnlockKeys;
 
 void ResetKeyCache() {
   std::lock_guard guard(g_key_mutex);
-  Wipe(g_cached_key);
+  ForgetKeys();
 }
 
 }  // namespace crypto_seam
@@ -423,7 +464,7 @@ bool IsSigned(std::string_view key, std::string_view signature, std::string_view
     VFYContext* context =
         VFY_CreateContext(public_key, &sig, SEC_OID_PKCS1_SHA256_WITH_RSA_ENCRYPTION, nullptr);
     if (context) {
-      ok = true;
+      ok = VFY_Begin(context) == SECSuccess;
       for (std::string_view part : {first, second}) {
         while (ok && !part.empty()) {
           const size_t size = std::min(part.size(), kMost);

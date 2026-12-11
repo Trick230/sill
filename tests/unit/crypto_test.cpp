@@ -121,9 +121,15 @@ TEST(ProtectRoundTrip) {
 
 namespace {
 
+struct FakeItem {
+  crypto_seam::KeyItem item;
+  std::string id;       // the "id" attribute; the store replaces an item with an equal one
+  bool hidden = false;  // a locked database: the search does not list it
+};
+
 // An in-memory keyring: a list of items, or an error; plus the store and the lock.
 struct FakeRing {
-  std::vector<crypto_seam::KeyItem> items;
+  std::vector<FakeItem> items;
   bool error = false;
   bool store_fails = false;
   bool lock_fails = false;
@@ -136,19 +142,27 @@ struct FakeRing {
 
 FakeRing g_ring;
 
+void Add(const std::string& key_b64, bool locked, bool hidden = false, const std::string& id = "") {
+  g_ring.items.push_back({{key_b64, locked}, id.empty() ? key_b64 : id, hidden});
+}
+
 bool FakeSearch(std::vector<crypto_seam::KeyItem>* items) {
   if (g_ring.error) return false;
-  *items = g_ring.items;
+  items->clear();
+  for (const auto& entry : g_ring.items) {
+    if (!entry.hidden) items->push_back(entry.item);
+  }
   if (g_ring.searches++ == 0 && !g_ring.late.empty()) {
-    g_ring.items.push_back({g_ring.late, false});
+    g_ring.items.push_back({{g_ring.late, false}, g_ring.late, false});
   }
   return true;
 }
 
-bool FakeStore(std::string_view key_b64) {
+bool FakeStore(std::string_view key_b64, std::string_view id_hex) {
   ++g_ring.stores;
   if (g_ring.store_fails) return false;
-  g_ring.items.push_back({std::string(key_b64), false});
+  std::erase_if(g_ring.items, [&](const FakeItem& e) { return e.id == id_hex; });
+  g_ring.items.push_back({{std::string(key_b64), false}, std::string(id_hex), false});
   return true;
 }
 
@@ -176,7 +190,7 @@ struct RingScope {
     crypto_seam::unlock_keys = saved_unlock;
   }
   bool (*saved_search)(std::vector<crypto_seam::KeyItem>*) = crypto_seam::search_keys;
-  bool (*saved_store)(std::string_view) = crypto_seam::store_key;
+  bool (*saved_store)(std::string_view, std::string_view) = crypto_seam::store_key;
   bool (*saved_lock)() = crypto_seam::lock_keys;
   void (*saved_unlock)() = crypto_seam::unlock_keys;
 };
@@ -228,19 +242,22 @@ TEST(KeyringErrorFailsClosed) {
 
 TEST(LockedItemNeverCreates) {
   RingScope scope;
-  g_ring.items.push_back({"", true});
+  Add("", true);
   CHECK(!Protect("secret"));
-  CHECK(!Unprotect(std::string(60, 'x')));
+  const std::string shaped = "SLK1" + std::string(8, 'i') + std::string(12, 'n') +
+                             std::string(6, 'c') + std::string(16, 't');
+  CHECK(!Unprotect(shaped));
+  CHECK(g_ring.locks == 0);
   CHECK(g_ring.stores == 0);
   CHECK(g_ring.items.size() == 1);
 }
 
 TEST(WrongLengthKeyFailsClosed) {
   RingScope scope;
-  g_ring.items.push_back({ToBase64("short"), false});
+  Add(ToBase64("short"), false);
   CHECK(!Protect("secret"));
   CHECK(g_ring.stores == 0);
-  CHECK(g_ring.items.size() == 1 && g_ring.items[0].key_b64 == ToBase64("short"));
+  CHECK(g_ring.items.size() == 1 && g_ring.items[0].item.key_b64 == ToBase64("short"));
 }
 
 TEST(UnprotectNeverCreates) {
@@ -253,6 +270,7 @@ TEST(UnprotectNeverCreates) {
   RingScope scope;
   CHECK(!Unprotect(blob));
   CHECK(g_ring.stores == 0);
+  CHECK(g_ring.locks == 0);
   CHECK(g_ring.items.empty());
 }
 
@@ -263,7 +281,7 @@ TEST(NonMatchingKeyIdFails) {
     blob = Protect("secret").value_or("");
   }
   RingScope scope;
-  g_ring.items.push_back({KeyB64('x'), false});
+  Add(KeyB64('x'), false);
   CHECK(!Unprotect(blob));
   CHECK(g_ring.stores == 0);
 }
@@ -273,18 +291,18 @@ TEST(TwoKeysUnprotectBothProtectNone) {
   std::string blob_b;
   {
     RingScope scope;
-    g_ring.items.push_back({KeyB64('a'), false});
+    Add(KeyB64('a'), false);
     blob_a = Protect("from a").value_or("");
   }
   {
     RingScope scope;
-    g_ring.items.push_back({KeyB64('b'), false});
+    Add(KeyB64('b'), false);
     blob_b = Protect("from b").value_or("");
   }
   CHECK(!blob_a.empty() && !blob_b.empty());
   RingScope scope;
-  g_ring.items.push_back({KeyB64('a'), false});
-  g_ring.items.push_back({KeyB64('b'), false});
+  Add(KeyB64('a'), false);
+  Add(KeyB64('b'), false);
   CHECK(!Protect("secret"));
   CHECK(Unprotect(blob_a) == "from a");
   CHECK(Unprotect(blob_b) == "from b");
@@ -303,6 +321,29 @@ TEST(StoreOrLockFailureFailsClosed) {
   g_ring.lock_fails = true;
   CHECK(!Protect("secret"));
   CHECK(g_ring.stores == 0);
+}
+
+TEST(HiddenKeySurvivesStore) {
+  std::string blob_old;
+  {
+    RingScope scope;
+    Add(KeyB64('o'), false);
+    blob_old = Protect("old").value_or("");
+  }
+  CHECK(!blob_old.empty());
+  RingScope scope;
+  // The old key sits in a locked database: the search does not list it.
+  Add(KeyB64('o'), false, true, ToHex(blob_old.substr(4, 8)));
+  const auto fresh = Protect("new");
+  CHECK(fresh.has_value());
+  CHECK(g_ring.stores == 1);
+  CHECK(g_ring.items.size() == 2);  // the hidden item was not replaced
+  // Worst case later: both are visible.
+  g_ring.items[0].hidden = false;
+  crypto_seam::ResetKeyCache();
+  CHECK(!Protect("again"));
+  CHECK(Unprotect(blob_old) == "old");
+  CHECK(fresh && Unprotect(*fresh) == "new");
 }
 
 TEST(TwoProcessesEndWithOneKey) {
