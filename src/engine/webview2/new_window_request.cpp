@@ -2,8 +2,8 @@
 
 #include <utility>
 
-#include "engine/tab_view.h"
-#include "engine/webview2_new_window_request.h"
+#include "engine/webview2/new_window_request.h"
+#include "engine/webview2/tab_view.h"
 
 namespace sill {
 namespace {

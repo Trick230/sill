@@ -11,14 +11,14 @@
 #include "core/question.h"
 #include "core/settings.h"
 #include "core/tab_model.h"
-#include "engine/com.h"
 #include "engine/download_start.h"
 #include "engine/engine_controller.h"
 #include "engine/new_window_request.h"
 #include "engine/page_notice.h"
-#include "engine/page_pickers.h"
-#include "engine/prompts.h"
 #include "engine/tab_view_delegate.h"
+#include "engine/webview2/com.h"
+#include "engine/webview2/page_pickers.h"
+#include "engine/webview2/prompts.h"
 
 namespace sill {
 

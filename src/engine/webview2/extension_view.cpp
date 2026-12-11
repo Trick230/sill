@@ -2,8 +2,8 @@
 
 #include <utility>
 
-#include "engine/webview2_engine_controller.h"
-#include "engine/webview2_extension_view.h"
+#include "engine/webview2/engine_controller.h"
+#include "engine/webview2/extension_view.h"
 
 namespace sill {
 

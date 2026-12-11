@@ -2,7 +2,7 @@
 // toolchain does not have.
 #pragma once
 
-#include "engine/com.h"
+#include "engine/webview2/com.h"
 
 namespace sill {
 

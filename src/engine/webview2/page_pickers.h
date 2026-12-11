@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "core/pick.h"
-#include "engine/com.h"
+#include "engine/webview2/com.h"
 
 namespace sill {
 

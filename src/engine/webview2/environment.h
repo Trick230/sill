@@ -7,9 +7,9 @@
 #include <string>
 #include <vector>
 
-#include "engine/com.h"
 #include "engine/engine_controller.h"
 #include "engine/environment.h"
+#include "engine/webview2/com.h"
 #include "platform/native_window.h"
 
 namespace sill {

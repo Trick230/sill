@@ -61,23 +61,23 @@ endif()
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
-  engine/dev_tools.cpp
+  engine/webview2/dev_tools.cpp
   engine/downloads.cpp
   engine/engine.cpp
-  engine/engine_store.cpp
-  engine/environment.cpp
-  engine/environment_options.cpp
+  engine/webview2/engine_store.cpp
+  engine/webview2/environment.cpp
+  engine/webview2/environment_options.cpp
   engine/extension_events.cpp
-  engine/extension_view.cpp
+  engine/webview2/extension_view.cpp
   engine/extensions.cpp
-  engine/new_window_request.cpp
-  engine/page_notice.cpp
-  engine/page_pickers.cpp
+  engine/webview2/new_window_request.cpp
+  engine/webview2/page_notice.cpp
+  engine/webview2/page_pickers.cpp
   engine/permissions.cpp
-  engine/prompts.cpp
+  engine/webview2/prompts.cpp
   engine/tab_host.cpp
-  engine/tab_view.cpp)
-target_link_libraries(sill_engine PUBLIC sill_core sill_platform sill_webview2 PRIVATE advapi32 gdi32 user32)
+  engine/webview2/tab_view.cpp)
+target_link_libraries(sill_engine PUBLIC sill_core sill_platform PRIVATE sill_webview2 advapi32 gdi32 user32)
 
 add_library(sill_ui STATIC
   ui/accessible.cpp

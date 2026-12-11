@@ -16,7 +16,7 @@
 #include "core/utf.h"
 #include "engine/environment.h"
 #include "engine/stand_ins.h"
-#include "engine/webview2_engine_store.h"
+#include "engine/webview2/engine_store.h"
 #include "platform/file.h"
 #include "platform/http.h"
 #include "platform/mapped_file.h"

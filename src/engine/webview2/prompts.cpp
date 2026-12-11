@@ -1,11 +1,11 @@
-#include "engine/prompts.h"
+#include "engine/webview2/prompts.h"
 
 #include <algorithm>
 #include <string_view>
 #include <utility>
 
 #include "core/url_input.h"
-#include "engine/webview2_permissions.h"
+#include "engine/webview2/permissions.h"
 #include "platform/shell.h"
 
 namespace sill {

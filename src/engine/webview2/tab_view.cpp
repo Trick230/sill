@@ -1,4 +1,4 @@
-#include "engine/tab_view.h"
+#include "engine/webview2/tab_view.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,10 +10,10 @@
 #include "core/base64.h"
 #include "core/json_text.h"
 #include "core/url_input.h"
-#include "engine/webview2_download_start.h"
-#include "engine/webview2_engine_controller.h"
-#include "engine/webview2_new_window_request.h"
-#include "engine/webview2_page_notice.h"
+#include "engine/webview2/download_start.h"
+#include "engine/webview2/engine_controller.h"
+#include "engine/webview2/new_window_request.h"
+#include "engine/webview2/page_notice.h"
 
 namespace sill {
 namespace {

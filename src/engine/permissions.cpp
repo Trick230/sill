@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <utility>
 
-#include "engine/webview2_engine_store.h"
-#include "engine/webview2_permissions.h"
+#include "engine/webview2/engine_store.h"
+#include "engine/webview2/permissions.h"
 
 namespace sill {
 namespace {

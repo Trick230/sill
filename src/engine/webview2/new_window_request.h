@@ -1,8 +1,8 @@
 // What a new window of WebView2 holds, for the engine's own code.
 #pragma once
 
-#include "engine/com.h"
 #include "engine/new_window_request.h"
+#include "engine/webview2/com.h"
 
 namespace sill {
 

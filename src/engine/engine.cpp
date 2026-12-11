@@ -2,7 +2,7 @@
 
 #include <utility>
 
-#include "engine/webview2_environment.h"
+#include "engine/webview2/environment.h"
 
 namespace sill {
 namespace {
