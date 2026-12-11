@@ -1,15 +1,17 @@
 // Runs work on the UI thread after the current message, and reports low system memory.
 #pragma once
 
-#include <windows.h>
-
 #include <cstdint>
 #include <functional>
 #include <map>
 
-#include "platform/handle.h"
+#ifdef _WIN32
+struct HWND__;
+#endif
 
 namespace sill {
+
+struct UiThreadWin;
 
 class UiThread {
  public:
@@ -33,16 +35,18 @@ class UiThread {
   void ArmLowMemory();
 
  private:
-  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
-  static void CALLBACK OnLowMemoryWait(PVOID context, BOOLEAN timed_out);
+  friend struct UiThreadWin;
+
+#ifdef _WIN32
   void DisarmLowMemory();
 
-  HWND hwnd_ = nullptr;
-  UniqueHandle low_memory_;
-  HANDLE wait_ = nullptr;
+  HWND__* hwnd_ = nullptr;
+  void* low_memory_ = nullptr;
+  void* wait_ = nullptr;
+  std::map<uintptr_t, std::function<void()>> delayed_;
+  uintptr_t next_timer_ = 1;
+#endif
   std::function<void()> low_memory_callback_;
-  std::map<UINT_PTR, std::function<void()>> delayed_;
-  UINT_PTR next_timer_ = 1;
 };
 
 }  // namespace sill

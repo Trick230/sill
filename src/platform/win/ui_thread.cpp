@@ -1,5 +1,7 @@
 #include "platform/ui_thread.h"
 
+#include <windows.h>
+
 #include <memory>
 #include <utility>
 
@@ -21,8 +23,14 @@ void PostTo(HWND hwnd, Task task) {
 
 }  // namespace
 
+struct UiThreadWin {
+  static LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam);
+  static void CALLBACK OnLowMemoryWait(PVOID context, BOOLEAN timed_out);
+};
+
 UiThread::~UiThread() {
   DisarmLowMemory();
+  if (low_memory_) CloseHandle(low_memory_);
   if (!hwnd_) return;
   MSG message;
   while (PeekMessageW(&message, hwnd_, kRunTask, kRunTask, PM_REMOVE)) {
@@ -34,7 +42,7 @@ UiThread::~UiThread() {
 bool UiThread::Create() {
   const HINSTANCE instance = GetModuleHandleW(nullptr);
   WNDCLASSW wc{};
-  wc.lpfnWndProc = WndProc;
+  wc.lpfnWndProc = UiThreadWin::WndProc;
   wc.hInstance = instance;
   wc.lpszClassName = kClassName;
   RegisterClassW(&wc);
@@ -48,7 +56,7 @@ bool UiThread::Create() {
 void UiThread::Post(std::function<void()> task) { PostTo(hwnd_, std::move(task)); }
 
 void UiThread::PostDelayed(uint32_t milliseconds, std::function<void()> task) {
-  const UINT_PTR timer = next_timer_++;
+  const UINT_PTR timer = static_cast<UINT_PTR>(next_timer_++);
   delayed_.emplace(timer, std::move(task));
   SetTimer(hwnd_, timer, milliseconds, nullptr);
 }
@@ -64,22 +72,24 @@ void UiThread::SetLowMemoryCallback(std::function<void()> callback) {
 void UiThread::ArmLowMemory() {
   DisarmLowMemory();
   if (!low_memory_) {
-    low_memory_ = UniqueHandle(CreateMemoryResourceNotification(LowMemoryResourceNotification));
+    low_memory_ = CreateMemoryResourceNotification(LowMemoryResourceNotification);
   }
   if (!low_memory_) return;
-  RegisterWaitForSingleObject(&wait_, low_memory_.get(), OnLowMemoryWait, hwnd_, INFINITE,
+  HANDLE wait = nullptr;
+  RegisterWaitForSingleObject(&wait, low_memory_, UiThreadWin::OnLowMemoryWait, hwnd_, INFINITE,
                               WT_EXECUTEONLYONCE);
+  wait_ = wait;
 }
 
 void UiThread::DisarmLowMemory() {
   if (HANDLE wait = std::exchange(wait_, nullptr)) UnregisterWaitEx(wait, INVALID_HANDLE_VALUE);
 }
 
-void CALLBACK UiThread::OnLowMemoryWait(PVOID context, BOOLEAN) {
+void CALLBACK UiThreadWin::OnLowMemoryWait(PVOID context, BOOLEAN) {
   PostMessageW(static_cast<HWND>(context), kLowMemory, 0, 0);
 }
 
-LRESULT CALLBACK UiThread::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
+LRESULT CALLBACK UiThreadWin::WndProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   if (message == kRunTask) {
     const std::unique_ptr<Task> task(reinterpret_cast<Task*>(lparam));
     (*task)();

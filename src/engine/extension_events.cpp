@@ -1,5 +1,7 @@
 #include "engine/extension_events.h"
 
+#include <windows.h>
+
 #include <string_view>
 #include <utility>
 
