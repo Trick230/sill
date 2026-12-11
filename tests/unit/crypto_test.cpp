@@ -1,10 +1,18 @@
 #include "platform/crypto.h"
 
 #include <string>
+#include <vector>
 
 #include "test.h"
 
 #ifndef _WIN32
+#include <nss.h>
+#include <pk11pub.h>
+#include <stdlib.h>
+
+#include <filesystem>
+
+#include "core/base64.h"
 #include "platform/linux/crypto_seam.h"
 #endif
 
@@ -113,31 +121,89 @@ TEST(ProtectRoundTrip) {
 
 namespace {
 
-std::string TestKey() { return std::string(32, 'k'); }
-std::string NoKey() { return {}; }
-
-struct KeyScope {
-  explicit KeyScope(std::string (*fn)()) { crypto_seam::data_key_fn = fn; }
-  ~KeyScope() { crypto_seam::data_key_fn = nullptr; }
+// An in-memory keyring: a list of items, or an error; plus the store and the lock.
+struct FakeRing {
+  std::vector<crypto_seam::KeyItem> items;
+  bool error = false;
+  bool store_fails = false;
+  bool lock_fails = false;
+  int searches = 0;
+  int stores = 0;
+  int locks = 0;
+  int unlocks = 0;
+  std::string late;  // added by "another process" right after the first search
 };
+
+FakeRing g_ring;
+
+bool FakeSearch(std::vector<crypto_seam::KeyItem>* items) {
+  if (g_ring.error) return false;
+  *items = g_ring.items;
+  if (g_ring.searches++ == 0 && !g_ring.late.empty()) {
+    g_ring.items.push_back({g_ring.late, false});
+  }
+  return true;
+}
+
+bool FakeStore(std::string_view key_b64) {
+  ++g_ring.stores;
+  if (g_ring.store_fails) return false;
+  g_ring.items.push_back({std::string(key_b64), false});
+  return true;
+}
+
+bool FakeLock() {
+  ++g_ring.locks;
+  return !g_ring.lock_fails;
+}
+
+void FakeUnlock() { ++g_ring.unlocks; }
+
+struct RingScope {
+  RingScope() {
+    g_ring = FakeRing();
+    crypto_seam::ResetKeyCache();
+    crypto_seam::search_keys = FakeSearch;
+    crypto_seam::store_key = FakeStore;
+    crypto_seam::lock_keys = FakeLock;
+    crypto_seam::unlock_keys = FakeUnlock;
+  }
+  ~RingScope() {
+    crypto_seam::ResetKeyCache();
+    crypto_seam::search_keys = saved_search;
+    crypto_seam::store_key = saved_store;
+    crypto_seam::lock_keys = saved_lock;
+    crypto_seam::unlock_keys = saved_unlock;
+  }
+  bool (*saved_search)(std::vector<crypto_seam::KeyItem>*) = crypto_seam::search_keys;
+  bool (*saved_store)(std::string_view) = crypto_seam::store_key;
+  bool (*saved_lock)() = crypto_seam::lock_keys;
+  void (*saved_unlock)() = crypto_seam::unlock_keys;
+};
+
+std::string KeyB64(char fill) { return ToBase64(std::string(32, fill)); }
 
 }  // namespace
 
 TEST(ProtectRoundTrip) {
-  KeyScope scope(TestKey);
+  RingScope scope;
   const auto blob = Protect("secret");
   CHECK(blob.has_value());
-  CHECK(blob && blob->size() == 1 + 12 + 6 + 16);
+  CHECK(blob && blob->size() == 4 + 8 + 12 + 6 + 16);
+  CHECK(blob && blob->substr(0, 4) == "SLK1");
   CHECK(blob && blob->find("secret") == std::string::npos);
   CHECK(blob && Unprotect(*blob) == "secret");
+  CHECK(g_ring.stores == 1);
+  CHECK(g_ring.locks == 1 && g_ring.unlocks == 1);
   const auto other = Protect("secret");
   CHECK(other && blob && *other != *blob);
+  CHECK(g_ring.stores == 1);
   const auto empty = Protect("");
   CHECK(empty && Unprotect(*empty) == "");
 }
 
 TEST(UnprotectRejectsChanges) {
-  KeyScope scope(TestKey);
+  RingScope scope;
   const auto blob = Protect("secret");
   CHECK(blob.has_value());
   if (!blob) return;
@@ -148,30 +214,135 @@ TEST(UnprotectRejectsChanges) {
   }
   CHECK(!Unprotect(blob->substr(0, blob->size() - 1)));
   CHECK(!Unprotect(*blob + "x"));
-  CHECK(!Unprotect(blob->substr(0, 28)));
+  CHECK(!Unprotect(blob->substr(0, 39)));
   CHECK(!Unprotect(""));
 }
 
-TEST(UnprotectWithOtherKeyFails) {
+TEST(KeyringErrorFailsClosed) {
+  RingScope scope;
+  g_ring.error = true;
+  CHECK(!Protect("secret"));
+  CHECK(g_ring.stores == 0);
+  CHECK(g_ring.locks == 0);
+}
+
+TEST(LockedItemNeverCreates) {
+  RingScope scope;
+  g_ring.items.push_back({"", true});
+  CHECK(!Protect("secret"));
+  CHECK(!Unprotect(std::string(60, 'x')));
+  CHECK(g_ring.stores == 0);
+  CHECK(g_ring.items.size() == 1);
+}
+
+TEST(WrongLengthKeyFailsClosed) {
+  RingScope scope;
+  g_ring.items.push_back({ToBase64("short"), false});
+  CHECK(!Protect("secret"));
+  CHECK(g_ring.stores == 0);
+  CHECK(g_ring.items.size() == 1 && g_ring.items[0].key_b64 == ToBase64("short"));
+}
+
+TEST(UnprotectNeverCreates) {
   std::string blob;
   {
-    KeyScope scope(TestKey);
+    RingScope scope;
     blob = Protect("secret").value_or("");
   }
   CHECK(!blob.empty());
-  KeyScope scope([]() -> std::string { return std::string(32, 'x'); });
+  RingScope scope;
   CHECK(!Unprotect(blob));
+  CHECK(g_ring.stores == 0);
+  CHECK(g_ring.items.empty());
 }
 
-TEST(ProtectWithoutKeyFails) {
+TEST(NonMatchingKeyIdFails) {
   std::string blob;
   {
-    KeyScope scope(TestKey);
+    RingScope scope;
     blob = Protect("secret").value_or("");
   }
-  KeyScope scope(NoKey);
-  CHECK(!Protect("secret"));
+  RingScope scope;
+  g_ring.items.push_back({KeyB64('x'), false});
   CHECK(!Unprotect(blob));
+  CHECK(g_ring.stores == 0);
+}
+
+TEST(TwoKeysUnprotectBothProtectNone) {
+  std::string blob_a;
+  std::string blob_b;
+  {
+    RingScope scope;
+    g_ring.items.push_back({KeyB64('a'), false});
+    blob_a = Protect("from a").value_or("");
+  }
+  {
+    RingScope scope;
+    g_ring.items.push_back({KeyB64('b'), false});
+    blob_b = Protect("from b").value_or("");
+  }
+  CHECK(!blob_a.empty() && !blob_b.empty());
+  RingScope scope;
+  g_ring.items.push_back({KeyB64('a'), false});
+  g_ring.items.push_back({KeyB64('b'), false});
+  CHECK(!Protect("secret"));
+  CHECK(Unprotect(blob_a) == "from a");
+  CHECK(Unprotect(blob_b) == "from b");
+  CHECK(g_ring.stores == 0);
+}
+
+TEST(StoreOrLockFailureFailsClosed) {
+  {
+    RingScope scope;
+    g_ring.store_fails = true;
+    CHECK(!Protect("secret"));
+    CHECK(g_ring.stores == 1);
+    CHECK(g_ring.unlocks == 1);
+  }
+  RingScope scope;
+  g_ring.lock_fails = true;
+  CHECK(!Protect("secret"));
+  CHECK(g_ring.stores == 0);
+}
+
+TEST(TwoProcessesEndWithOneKey) {
+  RingScope scope;
+  const auto first = Protect("one");
+  crypto_seam::ResetKeyCache();  // a second process starts without a cache
+  const auto second = Protect("two");
+  CHECK(first && second);
+  CHECK(g_ring.stores == 1);
+  CHECK(g_ring.items.size() == 1);
+  CHECK(first && Unprotect(*first) == "one");
+  CHECK(second && Unprotect(*second) == "two");
+}
+
+TEST(KeyMadeMeanwhileIsUsed) {
+  RingScope scope;
+  g_ring.late = KeyB64('z');
+  const auto blob = Protect("secret");
+  CHECK(blob && Unprotect(*blob) == "secret");
+  CHECK(g_ring.stores == 0);
+  CHECK(g_ring.items.size() == 1);
+}
+
+// What Chromium does after our NSS init must still work.
+TEST(NssInitCoexistsWithChromium) {
+  CHECK(Sha256("x").size() == 32);  // our init has run
+  CHECK(NSS_NoDB_Init(nullptr) == SECSuccess);
+  char pattern[] = "/tmp/sill-nss-XXXXXX";
+  CHECK(mkdtemp(pattern) != nullptr);
+  const std::string dir = pattern;
+  const std::string spec = "configdir='sql:" + dir + "' tokenDescription='t'";
+  PK11SlotInfo* slot = SECMOD_OpenUserDB(spec.c_str());
+  CHECK(slot != nullptr);
+  if (slot) {
+    CHECK(!PK11_IsReadOnly(slot));
+    SECMOD_CloseUserDB(slot);
+    PK11_FreeSlot(slot);
+  }
+  std::error_code ignored;
+  std::filesystem::remove_all(dir, ignored);
 }
 
 #endif

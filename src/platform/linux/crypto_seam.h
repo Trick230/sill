@@ -1,12 +1,28 @@
-// Linux-only hook that lets tests run Protect and Unprotect without a keyring.
+// Linux-only hooks that let tests run Protect and Unprotect without a keyring.
 #pragma once
 
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace sill::crypto_seam {
 
-// When set, gives the 32-byte data key, or an empty string for none; the Secret Service is not
-// used. Null in production.
-extern std::string (*data_key_fn)();
+struct KeyItem {
+  std::string key_b64;  // empty when locked
+  bool locked = false;
+};
+
+// Lists the data key items of the keyring without ever unlocking it; false is an error.
+extern bool (*search_keys)(std::vector<KeyItem>* items);
+
+// Saves a new data key item (base64 text); false is an error.
+extern bool (*store_key)(std::string_view key_b64);
+
+// The lock that serializes making a key across processes; false when it cannot be taken.
+extern bool (*lock_keys)();
+extern void (*unlock_keys)();
+
+// Forgets the key kept in memory.
+void ResetKeyCache();
 
 }  // namespace sill::crypto_seam

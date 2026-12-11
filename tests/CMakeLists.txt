@@ -33,6 +33,12 @@ add_executable(unit_tests
   unit/url_skip_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
+if(NOT WIN32)
+  # The crypto test emulates Chromium's NSS init after ours.
+  target_include_directories(unit_tests SYSTEM PRIVATE
+    "${CMAKE_SYSROOT}/usr/include/nss"
+    "${CMAKE_SYSROOT}/usr/include/nspr")
+endif()
 
 if(WIN32)
   # Used by the e2e checks of screen readers.
