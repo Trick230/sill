@@ -21,19 +21,19 @@ Engine::Engine(UiThread& ui_thread, Config config)
                 .lists = std::move(config.filter_lists),
                 .trusted = std::move(config.trusted_lists),
                 .user_filters = std::move(config.user_filters)},
-               [this](const std::wstring& store) { return AnyView(store); }),
+               [this](const std::wstring& store) { return StoreOf(store); }),
       extensions_(ui_thread,
                   {.dir = std::move(config.extensions_dir),
-                   .any_view = [this](const std::wstring& store) { return AnyView(store); },
+                   .store_of = [this](const std::wstring& store) { return StoreOf(store); },
                    .on_changed = std::move(config.on_extensions)}) {
   blocker_.SetOnScripts([this] {
     for (EngineUser* user : users_) user->OnScriptsChanged();
   });
 }
 
-ICoreWebView2* Engine::AnyView(const std::wstring& store) const {
+StoreHandle Engine::StoreOf(const std::wstring& store) const {
   for (const EngineUser* user : users_) {
-    if (ICoreWebView2* view = user->ViewIn(store)) return view;
+    if (StoreHandle handle = user->StoreIn(store)) return handle;
   }
   return nullptr;
 }

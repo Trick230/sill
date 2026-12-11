@@ -9,6 +9,7 @@
 #include "core/base64.h"
 #include "core/update.h"
 #include "core/utf.h"
+#include "engine/webview2_engine_store.h"
 #include "platform/crypto.h"
 #include "platform/file.h"
 #include "platform/http.h"
@@ -185,12 +186,9 @@ void Extensions::Fetch(const StoreItem& item,
 }
 
 ComPtr<ICoreWebView2Profile7> Extensions::ProfileOf(const std::wstring& store) const {
-  ICoreWebView2* view = config_.any_view(store);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view) return {};
-  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return {};
-  return SILL_AS(profile, ICoreWebView2Profile7);
+  const StoreHandle handle = config_.store_of(store);
+  if (!handle) return {};
+  return SILL_AS(handle->profile, ICoreWebView2Profile7);
 }
 
 void Extensions::Install(const std::wstring& store, ExtensionInfo info, Done done) {

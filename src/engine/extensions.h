@@ -10,6 +10,7 @@
 
 #include "core/extension_package.h"
 #include "engine/com.h"
+#include "engine/engine_store.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -27,7 +28,7 @@ class Extensions {
   struct Config {
     std::wstring dir;
     // A live page of a store, or null when there is none.
-    std::function<ICoreWebView2*(const std::wstring& store)> any_view;
+    std::function<StoreHandle(const std::wstring& store)> store_of;
     std::function<void()> on_changed;
   };
   // `error` is empty when it went well.

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include "engine/webview2_engine_store.h"
+
 namespace sill {
 namespace {
 
@@ -30,11 +32,9 @@ const Kind* Find(PermissionKind kind) {
   return it == std::end(kKinds) ? nullptr : it;
 }
 
-ComPtr<ICoreWebView2Profile4> ProfileOf(ICoreWebView2* view) {
-  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return {};
-  return SILL_AS(profile, ICoreWebView2Profile4);
+ComPtr<ICoreWebView2Profile4> ProfileOf(const StoreHandle& store) {
+  if (!store) return {};
+  return SILL_AS(store->profile, ICoreWebView2Profile4);
 }
 
 }  // namespace
@@ -82,8 +82,9 @@ const wchar_t* PermissionWish(PermissionKind kind) {
   return known ? known->wish : nullptr;
 }
 
-void ListPermissions(ICoreWebView2* view, std::function<void(std::vector<SitePermission>)> done) {
-  const auto profile = ProfileOf(view);
+void ListPermissions(const StoreHandle& store,
+                     std::function<void(std::vector<SitePermission>)> done) {
+  const auto profile = ProfileOf(store);
   if (!profile) return;
   profile->GetNonDefaultPermissionSettings(
       SILL_CALLBACK(GetNonDefaultPermissionSettingsCompletedHandler,
@@ -118,9 +119,9 @@ void ListPermissions(ICoreWebView2* view, std::function<void(std::vector<SitePer
           .get());
 }
 
-void ForgetPermission(ICoreWebView2* view, const SitePermission& permission,
+void ForgetPermission(const StoreHandle& store, const SitePermission& permission,
                       std::function<void()> done) {
-  const auto profile = ProfileOf(view);
+  const auto profile = ProfileOf(store);
   if (!profile) return;
   profile->SetPermissionState(
       ToEngineKind(permission.kind), permission.origin.c_str(),

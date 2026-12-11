@@ -212,7 +212,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnTabClosing(TabId id) override;
 
   // EngineUser
-  ICoreWebView2* ViewIn(const std::wstring& store) const override;
+  StoreHandle StoreIn(const std::wstring& store) const override;
   void OnScriptsChanged() override;
   void OnEngineGone() override;
 
@@ -302,7 +302,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void RemoveAllPages();
   void TakeBack(std::deque<Pending> questions);
   void ShowProblem(TabId id);
-  ICoreWebView2* AnyView(const std::wstring& store) const { return engine_.AnyView(store); }
+  StoreHandle StoreOf(const std::wstring& store) const { return engine_.StoreOf(store); }
   std::wstring StoreOf(TabId id) const { return store_of_ ? store_of_(id) : std::wstring(); }
   bool MayCapture(const Tab& tab) const;
   void RefreshPermissionsOf(const std::wstring& store);

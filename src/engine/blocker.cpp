@@ -16,6 +16,7 @@
 #include "core/utf.h"
 #include "engine/environment.h"
 #include "engine/stand_ins.h"
+#include "engine/webview2_engine_store.h"
 #include "platform/file.h"
 #include "platform/http.h"
 #include "platform/mapped_file.h"
@@ -325,10 +326,10 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>
 
 }  // namespace
 
-Blocker::Blocker(UiThread& ui_thread, Config config, ViewProvider any_view)
+Blocker::Blocker(UiThread& ui_thread, Config config, StoreProvider store_of)
     : ui_thread_(ui_thread),
       config_(std::move(config)),
-      any_view_(std::move(any_view)),
+      store_of_(std::move(store_of)),
       extension_dir_(config_.dir + L"\\extension") {
   if (!enabled()) return;
   allowed_sites_ = ReadHosts(config_.dir + kSitesFile);
@@ -453,13 +454,10 @@ void Blocker::Forget(const std::wstring& store) {
 }
 
 void Blocker::Protect(const std::wstring& store) {
-  ICoreWebView2* view = any_view_(store);
+  const StoreHandle handle = store_of_(store);
   Store& state = Of(store);
-  if (state.is_protected || !view) return;
-  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
-  if (const auto profile3 = SILL_AS(profile, ICoreWebView2Profile3)) {
+  if (state.is_protected || !handle) return;
+  if (const auto profile3 = SILL_AS(handle->profile, ICoreWebView2Profile3)) {
     state.is_protected = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
         enabled() && strict_ ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
                              : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
@@ -497,14 +495,10 @@ void Blocker::StartUpdate() {
 }
 
 void Blocker::Install(const std::wstring& store) {
-  ICoreWebView2* view = any_view_(store);
+  const StoreHandle handle = store_of_(store);
   Store& state = Of(store);
-  if (state.installing || !view) return;
-  const auto shared = ComPtr<ICoreWebView2>::Share(view);
-  const auto view13 = SILL_AS(shared, ICoreWebView2_13);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
-  const auto profile7 = SILL_AS(profile, ICoreWebView2Profile7);
+  if (state.installing || !handle) return;
+  const auto profile7 = SILL_AS(handle->profile, ICoreWebView2Profile7);
   const std::string generation = Generation();
   if (!profile7 || generation.empty() ||
       !WriteFileAtomic(extension_dir_ + L"\\manifest.json", Manifest()) ||

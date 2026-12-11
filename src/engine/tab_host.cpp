@@ -9,6 +9,7 @@
 #include "core/json_text.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "engine/webview2_engine_store.h"
 #include "platform/audio_label.h"
 #include "platform/file.h"
 
@@ -92,9 +93,10 @@ TabHost::~TabHost() {
   engine_.Remove(this);
 }
 
-ICoreWebView2* TabHost::ViewIn(const std::wstring& store) const {
+StoreHandle TabHost::StoreIn(const std::wstring& store) const {
   for (const auto& [id, page] : pages_) {
-    if (page.view && page.store == store) return page.view->core();
+    if (!page.view || page.store != store) continue;
+    if (StoreHandle handle = StoreOfView(page.view->core())) return handle;
   }
   return nullptr;
 }
@@ -533,19 +535,19 @@ const std::vector<SitePermission>& TabHost::permissions() const {
 void TabHost::RefreshPermissions() { RefreshPermissionsOf(ActiveStore()); }
 
 void TabHost::RefreshPermissionsOf(const std::wstring& store) {
-  ICoreWebView2* view = AnyView(store);
-  if (!view) return;
+  const StoreHandle handle = StoreOf(store);
+  if (!handle) return;
   ListPermissions(
-      view, [this, alive = std::weak_ptr<int>(alive_), store](std::vector<SitePermission> all) {
-        if (alive.expired() || !AnyView(store)) return;
+      handle, [this, alive = std::weak_ptr<int>(alive_), store](std::vector<SitePermission> all) {
+        if (alive.expired() || !StoreOf(store)) return;
         permissions_[store] = std::move(all);
         if (delegate_) delegate_->OnHostPermissions();
       });
 }
 
 void TabHost::ForgetPermission(const SitePermission& permission) {
-  if (ICoreWebView2* view = AnyView(ActiveStore())) {
-    sill::ForgetPermission(view, permission, [this, alive = std::weak_ptr<int>(alive_)] {
+  if (const StoreHandle handle = StoreOf(ActiveStore())) {
+    sill::ForgetPermission(handle, permission, [this, alive = std::weak_ptr<int>(alive_)] {
       if (!alive.expired()) RefreshPermissions();
     });
   }
@@ -1178,18 +1180,15 @@ void TabHost::NoteVisit(TabId id) {
 }
 
 bool TabHost::ClearBrowsingData() {
-  ICoreWebView2* view = AnyView(ActiveStore());
-  if (!view) return false;
-  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return false;
-  const auto profile2 = SILL_AS(profile, ICoreWebView2Profile2);
+  const StoreHandle handle = StoreOf(ActiveStore());
+  if (!handle) return false;
+  const auto profile2 = SILL_AS(handle->profile, ICoreWebView2Profile2);
   return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
 }
 
 bool TabHost::MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made) {
   const std::wstring store = ActiveStore();
-  if (store == kPrivateStore || !AnyView(store)) return false;  // it would start the engine
+  if (store == kPrivateStore || !StoreOf(store)) return false;  // it would start the engine
   environment_.Get([parent, store, made](ICoreWebView2Environment* environment) {
     if (!environment) {
       made(nullptr);

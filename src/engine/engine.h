@@ -11,6 +11,7 @@
 
 #include "core/site_zoom.h"
 #include "engine/blocker.h"
+#include "engine/engine_store.h"
 #include "engine/environment.h"
 #include "engine/extensions.h"
 #include "engine/permissions.h"
@@ -22,7 +23,7 @@ namespace sill {
 class EngineUser {
  public:
   // A live page of a store, or null when there is none.
-  virtual ICoreWebView2* ViewIn(const std::wstring& store) const = 0;
+  virtual StoreHandle StoreIn(const std::wstring& store) const = 0;
   virtual void OnScriptsChanged() = 0;
   virtual void OnEngineGone() = 0;  // with every page
 
@@ -53,7 +54,7 @@ class Engine {
   // Each is taken out before it goes.
   void Add(EngineUser* user) { users_.push_back(user); }
   void Remove(EngineUser* user) { std::erase(users_, user); }
-  ICoreWebView2* AnyView(const std::wstring& store) const;
+  StoreHandle StoreOf(const std::wstring& store) const;
 
   Environment& environment() { return environment_; }
   Blocker& blocker() { return blocker_; }

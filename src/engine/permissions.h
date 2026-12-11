@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "engine/com.h"
+#include "engine/engine_store.h"
 
 namespace sill {
 
@@ -41,8 +42,9 @@ struct SitePermission {
 const wchar_t* PermissionWish(PermissionKind kind);
 
 // Of the profile of the page. Not called when the engine cannot tell.
-void ListPermissions(ICoreWebView2* view, std::function<void(std::vector<SitePermission>)> done);
-void ForgetPermission(ICoreWebView2* view, const SitePermission& permission,
+void ListPermissions(const StoreHandle& store,
+                     std::function<void(std::vector<SitePermission>)> done);
+void ForgetPermission(const StoreHandle& store, const SitePermission& permission,
                       std::function<void()> done);
 
 }  // namespace sill

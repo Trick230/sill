@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "engine/com.h"
+#include "engine/engine_store.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -29,9 +30,9 @@ class Blocker {
     std::wstring user_filters;  // a file of the user's own, never trusted; empty for none
   };
   // A live page of a store, or null when there is none.
-  using ViewProvider = std::function<ICoreWebView2*(const std::wstring& store)>;
+  using StoreProvider = std::function<StoreHandle(const std::wstring& store)>;
 
-  Blocker(UiThread& ui_thread, Config config, ViewProvider any_view);
+  Blocker(UiThread& ui_thread, Config config, StoreProvider store_of);
   Blocker(const Blocker&) = delete;
   Blocker& operator=(const Blocker&) = delete;
 
@@ -93,7 +94,7 @@ class Blocker {
 
   UiThread& ui_thread_;
   Config config_;
-  ViewProvider any_view_;
+  StoreProvider store_of_;
   std::wstring extension_dir_;
   std::set<std::string, std::less<>> allowed_sites_;
   std::vector<std::function<void()>> waiting_;
