@@ -32,21 +32,32 @@ add_library(sill_core STATIC
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_core PUBLIC sill_options)
 
-if(NOT WIN32)
+if(WIN32)
+  add_library(sill_platform STATIC
+    platform/win/audio_label.cpp
+    platform/win/browser_import.cpp
+    platform/win/consent.cpp
+    platform/win/crypto.cpp
+    platform/win/file.cpp
+    platform/win/http.cpp
+    platform/win/shell.cpp
+    platform/win/ui_thread.cpp)
+else()
+  # consent, ui_thread and audio_label are left out: their headers still include windows.h.
+  add_library(sill_platform STATIC
+    platform/linux/browser_import.cpp
+    platform/linux/crypto.cpp
+    platform/linux/file.cpp
+    platform/linux/http.cpp
+    platform/linux/shell.cpp)
+endif()
+target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+if(WIN32)
+  target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
+else()
+  target_link_libraries(sill_platform PUBLIC sill_core sill_options)
   return()
 endif()
-
-add_library(sill_platform STATIC
-  platform/audio_label.cpp
-  platform/browser_import.cpp
-  platform/consent.cpp
-  platform/crypto.cpp
-  platform/file.cpp
-  platform/http.cpp
-  platform/shell.cpp
-  platform/ui_thread.cpp)
-target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 
 add_library(sill_engine STATIC
   engine/blocker.cpp
