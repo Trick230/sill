@@ -67,6 +67,7 @@ add_library(sill_engine STATIC
   engine/environment.cpp
   engine/environment_options.cpp
   engine/extension_events.cpp
+  engine/extension_view.cpp
   engine/extensions.cpp
   engine/page_notice.cpp
   engine/page_pickers.cpp

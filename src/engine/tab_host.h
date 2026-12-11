@@ -153,7 +153,8 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   ExtensionEvents& extension_events() { return extension_events_; }
   // Of the space in front.
   std::wstring ActiveStore() const { return StoreOf(model_.active_id()); }
-  bool MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made);
+  bool MakeExtensionView(NativeWindow parent, ExtensionView::Events events,
+                         std::function<void(std::unique_ptr<ExtensionView>)> made);
   void GoBack();
   void GoForward();
   bool CanGoBack() const;

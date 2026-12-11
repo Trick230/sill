@@ -7,7 +7,7 @@
 #include <memory>
 #include <string>
 
-#include "engine/com.h"
+#include "engine/extension_view.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -16,7 +16,8 @@ class ExtensionEvents {
  public:
   // Whether something in the extension was listening.
   using Done = std::function<void(bool heard)>;
-  using MakeView = std::function<bool(std::function<void(ICoreWebView2Controller*)> made)>;
+  using MakeView = std::function<bool(ExtensionView::Events events,
+                                      std::function<void(std::unique_ptr<ExtensionView>)> made)>;
 
   ExtensionEvents(UiThread& ui_thread, MakeView make_view);
   ~ExtensionEvents();
@@ -33,7 +34,7 @@ class ExtensionEvents {
   struct Call;
   void Start(const std::wstring& id, const wchar_t* event, const std::wstring& arguments,
              const std::wstring& page, Done done);
-  void OnMade(Call& call, ICoreWebView2Controller* controller);
+  void OnMade(Call& call, std::unique_ptr<ExtensionView> view);
   void Wake(Call& call);
   void OnAttached(Call& call, const std::wstring& json);
   // Later, as it may be inside a call of the engine.

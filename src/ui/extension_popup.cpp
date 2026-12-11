@@ -113,15 +113,15 @@ void ExtensionPopup::ShowDocked(const std::wstring& url, const RECT& rect) {
   alive_ = std::make_shared<int>(0);
   visible_ = true;
   MoveDocked(rect);
-  if (!callbacks_.make_view(hwnd_, [this, alive = std::weak_ptr<int>(alive_),
-                                    url](ICoreWebView2Controller* controller) {
-        if (alive.expired() || !controller) {
-          if (controller) controller->Close();
-          if (!alive.expired()) PostMessageW(hwnd_, kClose, 0, 0);
-          return;
-        }
-        OnMade(controller, url);
-      })) {
+  if (!callbacks_.make_view(
+          hwnd_, EventsFor(url),
+          [this, alive = std::weak_ptr<int>(alive_), url](std::unique_ptr<ExtensionView> view) {
+            if (alive.expired() || !view) {
+              if (!alive.expired()) PostMessageW(hwnd_, kClose, 0, 0);
+              return;
+            }
+            OnMade(std::move(view), url);
+          })) {
     Hide();
     return;
   }
@@ -133,7 +133,7 @@ void ExtensionPopup::MoveDocked(const RECT& rect) {
   const int width = static_cast<int>(rect.right - rect.left);
   const int height = static_cast<int>(rect.bottom - rect.top);
   SetWindowPos(hwnd_, HWND_TOP, rect.left, rect.top, width, height, SWP_NOACTIVATE);
-  if (controller_) controller_->put_Bounds({0, 0, width, height});
+  if (view_) view_->SetBounds(0, 0, width, height);
 }
 
 void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, bool below,
@@ -151,15 +151,15 @@ void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, 
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme.field_border, sizeof(theme.field_border));
   visible_ = true;
   SetSize(kStartWidth, kStartHeight);
-  if (!callbacks_.make_view(hwnd_, [this, alive = std::weak_ptr<int>(alive_),
-                                    url](ICoreWebView2Controller* controller) {
-        if (alive.expired() || !controller) {
-          if (controller) controller->Close();
-          if (!alive.expired()) PostMessageW(hwnd_, kClose, 0, 0);
-          return;
-        }
-        OnMade(controller, url);
-      })) {
+  if (!callbacks_.make_view(
+          hwnd_, EventsFor(url),
+          [this, alive = std::weak_ptr<int>(alive_), url](std::unique_ptr<ExtensionView> view) {
+            if (alive.expired() || !view) {
+              if (!alive.expired()) PostMessageW(hwnd_, kClose, 0, 0);
+              return;
+            }
+            OnMade(std::move(view), url);
+          })) {
     Hide();
     return;
   }
@@ -167,109 +167,61 @@ void ExtensionPopup::Show(const std::wstring& url, POINT corner, bool at_right, 
   SetActiveWindow(hwnd_);
 }
 
-void ExtensionPopup::OnMade(ICoreWebView2Controller* controller, const std::wstring& url) {
-  controller_ = ComPtr<ICoreWebView2Controller>::Share(controller);
-  if (FAILED(controller_->get_CoreWebView2(view_.Out()))) return;
-  EventRegistrationToken token;
-  ComPtr<ICoreWebView2Settings> settings;
-  if (SUCCEEDED(view_->get_Settings(settings.Out()))) {
-    settings->put_AreDevToolsEnabled(FALSE);
-    settings->put_IsStatusBarEnabled(FALSE);
-    settings->put_AreDefaultContextMenusEnabled(FALSE);
-  }
+ExtensionView::Events ExtensionPopup::EventsFor(const std::wstring& url) {
   const std::wstring origin = url.substr(0, url.find(L'/', url.find(L"//") + 2) + 1);
+  ExtensionView::Events events;
   // Other pages open in a tab.
-  view_->add_NavigationStarting(
-      SILL_CALLBACK(NavigationStartingEventHandler,
-                    [this, origin](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
-                      CoString to;
-                      if (FAILED(args->get_Uri(to.Out())) ||
-                          std::wstring_view(to.c_str()).starts_with(origin)) {
-                        return;
-                      }
-                      args->put_Cancel(TRUE);
-                      if (IsWebUrl(to.c_str())) callbacks_.on_open(to.c_str());
-                    })
-          .get(),
-      &token);
-  view_->add_NewWindowRequested(
-      SILL_CALLBACK(NewWindowRequestedEventHandler,
-                    [this, origin](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) {
-                      CoString to;
-                      args->put_Handled(TRUE);
-                      if (FAILED(args->get_Uri(to.Out()))) return;
-                      const std::wstring_view address = to.c_str();
-                      if (IsWebUrl(address) || address.starts_with(origin))
-                        callbacks_.on_open(to.c_str());
-                    })
-          .get(),
-      &token);
+  events.on_navigating = [this, origin](const std::wstring& to) {
+    if (std::wstring_view(to).starts_with(origin)) return true;
+    if (IsWebUrl(to)) callbacks_.on_open(to);
+    return false;
+  };
+  events.on_new_window = [this, origin](const std::wstring& to) {
+    if (IsWebUrl(to) || std::wstring_view(to).starts_with(origin)) callbacks_.on_open(to);
+  };
   // The name of the window, which screen readers say: the title of the page of the extension.
-  view_->add_DocumentTitleChanged(
-      SILL_CALLBACK(DocumentTitleChangedEventHandler,
-                    [this](ICoreWebView2* sender, IUnknown*) {
-                      CoString title;
-                      if (SUCCEEDED(sender->get_DocumentTitle(title.Out())) && hwnd_) {
-                        SetWindowTextW(hwnd_, title.c_str());
-                      }
-                    })
-          .get(),
-      &token);
-  view_->add_WindowCloseRequested(
-      SILL_CALLBACK(WindowCloseRequestedEventHandler,
-                    [this](ICoreWebView2*, IUnknown*) { PostMessageW(hwnd_, kClose, 0, 0); })
-          .get(),
-      &token);
-  controller_->add_AcceleratorKeyPressed(
-      SILL_CALLBACK(
-          AcceleratorKeyPressedEventHandler,
-          [this](ICoreWebView2Controller*, ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
-            UINT key = 0;
-            COREWEBVIEW2_KEY_EVENT_KIND kind{};
-            args->get_VirtualKey(&key);
-            args->get_KeyEventKind(&kind);
-            if (key != VK_ESCAPE || kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) return;
-            args->put_Handled(TRUE);
-            PostMessageW(hwnd_, kClose, 0, 0);
-          })
-          .get(),
-      &token);
+  events.on_title = [this](const std::wstring& title) {
+    if (hwnd_) SetWindowTextW(hwnd_, title.c_str());
+  };
+  events.on_close = [this] { PostMessageW(hwnd_, kClose, 0, 0); };
+  events.on_escape = [this] { PostMessageW(hwnd_, kClose, 0, 0); };
+  return events;
+}
+
+void ExtensionPopup::OnMade(std::unique_ptr<ExtensionView> view, const std::wstring& url) {
+  view_ = std::move(view);
+  view_->HideEngineUi();
   SetSize(kStartWidth, kStartHeight);
-  controller_->put_IsVisible(TRUE);
+  view_->SetVisible(true);
   // The usual way to run a script first does not reach the pages of extensions.
-  view_->CallDevToolsProtocolMethod(L"Page.enable", L"{}", nullptr);
-  view_->CallDevToolsProtocolMethod(
-      L"Page.addScriptToEvaluateOnNewDocument",
-      (L"{\"source\":" + ToJsonString(kShim) + L"}").c_str(),
-      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
-                                                                 alive = std::weak_ptr<int>(alive_),
-                                                                 url](HRESULT, LPCWSTR) {
-        if (!alive.expired() && view_) view_->Navigate(url.c_str());
-      }).get());
+  view_->Call(L"Page.enable", L"{}");
+  view_->Call(L"Page.addScriptToEvaluateOnNewDocument",
+              L"{\"source\":" + ToJsonString(kShim) + L"}",
+              [this, alive = std::weak_ptr<int>(alive_), url](std::optional<std::wstring>) {
+                if (!alive.expired() && view_) view_->Navigate(url);
+              });
   if (docked_) {
     RECT client{};
     GetClientRect(hwnd_, &client);
-    controller_->put_Bounds(client);
+    view_->SetBounds(0, 0, static_cast<int>(client.right), static_cast<int>(client.bottom));
     return;  // as large as its part of the window, and the focus stays where it is
   }
-  controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+  view_->Focus();
   SetTimer(hwnd_, kMeasureTimer, kMeasureMs, nullptr);
 }
 
 void ExtensionPopup::Measure() {
   if (!view_) return;
   if (++measured_ > kMeasures) KillTimer(hwnd_, kMeasureTimer);
-  view_->ExecuteScript(
-      kSize,
-      SILL_CALLBACK(ExecuteScriptCompletedHandler, [this, alive = std::weak_ptr<int>(alive_)](
-                                                       HRESULT status, LPCWSTR json) {
-        if (alive.expired() || FAILED(status) || !json) return;
+  view_->RunScript(
+      kSize, [this, alive = std::weak_ptr<int>(alive_)](std::optional<std::wstring> json) {
+        if (alive.expired() || !json) return;
         int width = 0;
         int height = 0;
-        if (swscanf(json, L"\"%dx%d\"", &width, &height) == 2 && width > 0 && height > 0) {
+        if (swscanf(json->c_str(), L"\"%dx%d\"", &width, &height) == 2 && width > 0 && height > 0) {
           SetSize(width, height);
         }
-      }).get());
+      });
 }
 
 void ExtensionPopup::SetSize(int width, int height) {
@@ -283,7 +235,7 @@ void ExtensionPopup::SetSize(int width, int height) {
                             static_cast<int>(monitor.rcWork.left));
   SetWindowPos(hwnd_, nullptr, left, static_cast<int>(corner_.y) - (below_ ? 0 : high), wide, high,
                SWP_NOACTIVATE | SWP_NOZORDER);
-  if (controller_) controller_->put_Bounds({0, 0, wide, high});
+  if (view_) view_->SetBounds(0, 0, wide, high);
 }
 
 void ExtensionPopup::Hide() {
@@ -295,9 +247,7 @@ void ExtensionPopup::Hide() {
   ShowWindow(hwnd_, SW_HIDE);
   url_.clear();
   if (docked_ && callbacks_.on_hidden) callbacks_.on_hidden();
-  view_.Reset();
-  const ComPtr<ICoreWebView2Controller> closing = std::exchange(controller_, {});
-  if (closing) closing->Close();
+  view_.reset();
 }
 
 LRESULT ExtensionPopup::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
@@ -313,7 +263,7 @@ LRESULT ExtensionPopup::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       if (LOWORD(wparam) == WA_INACTIVE && visible_) PostMessageW(hwnd_, kClose, 0, 0);
       return 0;
     case WM_SETFOCUS:
-      if (controller_) controller_->MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+      if (view_) view_->Focus();
       return 0;
     case WM_CLOSE:  // Alt+F4 is about the program
       Hide();

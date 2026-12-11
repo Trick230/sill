@@ -398,9 +398,9 @@ bool BrowserWindow::Create(HINSTANCE instance) {
             });
   };
   callbacks.on_tabs_shown = [this] { OnTabsShown(); };
-  callbacks.extension.make_view = [this](HWND parent,
-                                         std::function<void(ICoreWebView2Controller*)> made) {
-    return host_.MakeView(parent, std::move(made));
+  callbacks.extension.make_view = [this](HWND parent, ExtensionView::Events events,
+                                         std::function<void(std::unique_ptr<ExtensionView>)> made) {
+    return host_.MakeExtensionView(parent, std::move(events), std::move(made));
   };
   callbacks.extension.on_open = [this](std::wstring address) {
     ui_thread_.Post([this, address = std::move(address)] { model_.Add(address, true); });

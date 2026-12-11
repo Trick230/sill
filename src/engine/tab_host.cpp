@@ -10,6 +10,7 @@
 #include "core/url_input.h"
 #include "core/utf.h"
 #include "engine/webview2_engine_store.h"
+#include "engine/webview2_extension_view.h"
 #include "platform/audio_label.h"
 #include "platform/file.h"
 
@@ -82,9 +83,11 @@ TabHost::TabHost(TabModel& model, UiThread& ui_thread, Engine& engine, Config co
       on_engine_gone_(std::move(config.on_engine_gone)),
       on_login_(std::move(config.on_login)),
       knows_logins_(std::move(config.knows_logins)),
-      extension_events_(ui_thread, [this](std::function<void(ICoreWebView2Controller*)> made) {
-        return parent_ && MakeView(parent_, std::move(made));
-      }) {
+      extension_events_(
+          ui_thread, [this](ExtensionView::Events events,
+                            std::function<void(std::unique_ptr<ExtensionView>)> made) {
+            return parent_ && MakeExtensionView(parent_, std::move(events), std::move(made));
+          }) {
   engine_.Add(this);
 }
 
@@ -1186,10 +1189,12 @@ bool TabHost::ClearBrowsingData() {
   return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
 }
 
-bool TabHost::MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)> made) {
+bool TabHost::MakeExtensionView(NativeWindow parent, ExtensionView::Events events,
+                                std::function<void(std::unique_ptr<ExtensionView>)> made) {
   const std::wstring store = ActiveStore();
   if (store == kPrivateStore || !StoreOf(store)) return false;  // it would start the engine
-  environment_.Get([parent, store, made](ICoreWebView2Environment* environment) {
+  environment_.Get([parent, store, events = std::move(events),
+                    made](ICoreWebView2Environment* environment) mutable {
     if (!environment) {
       made(nullptr);
       return;
@@ -1197,8 +1202,11 @@ bool TabHost::MakeView(HWND parent, std::function<void(ICoreWebView2Controller*)
     const HRESULT result =
         CreateController(environment, parent, store,
                          SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
-                                       [made](HRESULT status, ICoreWebView2Controller* controller) {
-                                         made(SUCCEEDED(status) ? controller : nullptr);
+                                       [made, events = std::move(events)](
+                                           HRESULT status, ICoreWebView2Controller* controller) {
+                                         made(SUCCEEDED(status) && controller
+                                                  ? MakeExtensionViewOf(controller, events)
+                                                  : nullptr);
                                        })
                              .get());
     if (FAILED(result)) made(nullptr);

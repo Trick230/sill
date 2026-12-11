@@ -42,20 +42,10 @@ void Replace(std::wstring& text, std::wstring_view what, std::wstring_view with)
 }  // namespace
 
 struct ExtensionEvents::Call {
-  ~Call() {
-    if (receiver) receiver->remove_DevToolsProtocolEventReceived(token);
-    receiver.Reset();
-    view.Reset();
-    if (controller) controller->Close();
-  }
-
   std::wstring base;  // of the addresses of the extension
   std::wstring script;
   Done done;
-  ComPtr<ICoreWebView2Controller> controller;
-  ComPtr<ICoreWebView2> view;
-  ComPtr<ICoreWebView2DevToolsProtocolEventReceiver> receiver;
-  EventRegistrationToken token{};
+  std::unique_ptr<ExtensionView> view;
   bool told = false;
 };
 
@@ -92,15 +82,25 @@ void ExtensionEvents::Start(const std::wstring& id, const wchar_t* event,
   const std::weak_ptr<Call> weak = call;
   calls_.push_back(std::move(call));
   const std::weak_ptr<int> alive = alive_;
-  const bool started = make_view_([this, alive, weak](ICoreWebView2Controller* controller) {
-    const auto made = weak.lock();
-    if (alive.expired() || !made || !controller) {
-      if (controller) controller->Close();
-      if (!alive.expired()) Finish(weak, false);
-      return;
-    }
-    OnMade(*made, controller);
-  });
+  const auto ours = [alive, weak]() -> std::shared_ptr<Call> {
+    return alive.expired() ? nullptr : weak.lock();
+  };
+  ExtensionView::Events events;
+  events.on_loaded = [this, ours] {
+    if (const auto call = ours()) Wake(*call);
+  };
+  events.on_attached = [this, ours](const std::wstring& json) {
+    if (const auto call = ours()) OnAttached(*call, json);
+  };
+  const bool started =
+      make_view_(std::move(events), [this, alive, weak](std::unique_ptr<ExtensionView> view) {
+        const auto made = weak.lock();
+        if (alive.expired() || !made || !view) {
+          if (!alive.expired()) Finish(weak, false);
+          return;
+        }
+        OnMade(*made, std::move(view));
+      });
   if (!started) {
     Finish(weak, false);
     return;
@@ -110,55 +110,18 @@ void ExtensionEvents::Start(const std::wstring& id, const wchar_t* event,
   });
 }
 
-void ExtensionEvents::OnMade(Call& call, ICoreWebView2Controller* controller) {
-  call.controller = ComPtr<ICoreWebView2Controller>::Share(controller);
-  controller->put_IsVisible(FALSE);
-  std::weak_ptr<Call> weak;
-  for (const auto& one : calls_) {
-    if (one.get() == &call) weak = one;
-  }
-  const std::weak_ptr<int> alive = alive_;
-  const auto ours = [alive, weak]() -> std::shared_ptr<Call> {
-    return alive.expired() ? nullptr : weak.lock();
-  };
-  EventRegistrationToken token{};
-  if (FAILED(controller->get_CoreWebView2(call.view.Out())) ||
-      FAILED(call.view->GetDevToolsProtocolEventReceiver(L"Target.attachedToTarget",
-                                                         call.receiver.Out()))) {
-    Finish(weak, false);
-    return;
-  }
-  call.receiver->add_DevToolsProtocolEventReceived(
-      SILL_CALLBACK(
-          DevToolsProtocolEventReceivedEventHandler,
-          [this, ours](ICoreWebView2*, ICoreWebView2DevToolsProtocolEventReceivedEventArgs* args) {
-            CoString json;
-            const auto call = ours();
-            if (call && SUCCEEDED(args->get_ParameterObjectAsJson(json.Out()))) {
-              OnAttached(*call, json.c_str());
-            }
-          })
-          .get(),
-      &call.token);
-  call.view->add_NavigationCompleted(
-      SILL_CALLBACK(NavigationCompletedEventHandler,
-                    [this, ours](ICoreWebView2*, ICoreWebView2NavigationCompletedEventArgs*) {
-                      if (const auto call = ours()) Wake(*call);
-                    })
-          .get(),
-      &token);
+void ExtensionEvents::OnMade(Call& call, std::unique_ptr<ExtensionView> view) {
+  call.view = std::move(view);
+  call.view->SetVisible(false);
   // The one page that every extension has.
-  call.view->Navigate((call.base + L"manifest.json").c_str());
+  call.view->Navigate(call.base + L"manifest.json");
 }
 
 void ExtensionEvents::Wake(Call& call) {
-  call.view->CallDevToolsProtocolMethod(
-      L"Target.setAutoAttach",
-      L"{\"autoAttach\":true,\"waitForDebuggerOnStart\":false,\"flatten\":true}", nullptr);
-  call.view->CallDevToolsProtocolMethod(L"ServiceWorker.enable", L"{}", nullptr);
-  call.view->CallDevToolsProtocolMethod(
-      L"ServiceWorker.startWorker", (L"{\"scopeURL\":" + ToJsonString(call.base) + L"}").c_str(),
-      nullptr);
+  call.view->Call(L"Target.setAutoAttach",
+                  L"{\"autoAttach\":true,\"waitForDebuggerOnStart\":false,\"flatten\":true}");
+  call.view->Call(L"ServiceWorker.enable", L"{}");
+  call.view->Call(L"ServiceWorker.startWorker", L"{\"scopeURL\":" + ToJsonString(call.base) + L"}");
 }
 
 void ExtensionEvents::OnAttached(Call& call, const std::wstring& json) {
@@ -173,25 +136,16 @@ void ExtensionEvents::OnAttached(Call& call, const std::wstring& json) {
   for (const auto& one : calls_) {
     if (one.get() == &call) weak = one;
   }
-  const auto view11 = SILL_AS(call.view, ICoreWebView2_11);
-  if (!view11) {
-    Finish(weak, false);
-    return;
-  }
   call.told = true;
-  view11->CallDevToolsProtocolMethodForSession(
-      FromUtf8((*event)["sessionId"].string).c_str(), L"Runtime.evaluate",
-      (L"{\"awaitPromise\":true,\"returnByValue\":true,\"userGesture\":true,\"expression\":" +
-       ToJsonString(call.script) + L"}")
-          .c_str(),
-      SILL_CALLBACK(CallDevToolsProtocolMethodCompletedHandler, [this,
-                                                                 alive = std::weak_ptr<int>(alive_),
-                                                                 weak](HRESULT status,
-                                                                       LPCWSTR answer) {
+  call.view->CallInSession(
+      FromUtf8((*event)["sessionId"].string), L"Runtime.evaluate",
+      L"{\"awaitPromise\":true,\"returnByValue\":true,\"userGesture\":true,\"expression\":" +
+          ToJsonString(call.script) + L"}",
+      [this, alive = std::weak_ptr<int>(alive_), weak](std::optional<std::wstring> answer) {
         if (alive.expired()) return;
-        const auto heard = SUCCEEDED(status) && answer ? Json::Parse(ToUtf8(answer)) : std::nullopt;
+        const auto heard = answer ? Json::Parse(ToUtf8(*answer)) : std::nullopt;
         Finish(weak, heard && (*heard)["result"]["value"].boolean);
-      }).get());
+      });
 }
 
 void ExtensionEvents::Finish(const std::weak_ptr<Call>& call, bool heard) {
