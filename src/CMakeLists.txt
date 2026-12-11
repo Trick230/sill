@@ -64,11 +64,13 @@ add_library(sill_engine STATIC
   engine/dev_tools.cpp
   engine/downloads.cpp
   engine/engine.cpp
+  engine/engine_store.cpp
   engine/environment.cpp
   engine/environment_options.cpp
   engine/extension_events.cpp
   engine/extension_view.cpp
   engine/extensions.cpp
+  engine/new_window_request.cpp
   engine/page_notice.cpp
   engine/page_pickers.cpp
   engine/permissions.cpp

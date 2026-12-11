@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "engine/webview2_engine_controller.h"
 #include "engine/webview2_extension_view.h"
 
 namespace sill {
@@ -96,10 +97,11 @@ void ExtensionView::CallInSession(const std::wstring& session, const std::wstrin
       }).get());
 }
 
-std::unique_ptr<ExtensionView> MakeExtensionViewOf(ICoreWebView2Controller* controller,
+std::unique_ptr<ExtensionView> MakeExtensionViewOf(std::unique_ptr<EngineController> engine,
                                                    ExtensionView::Events events) {
   auto impl = std::make_unique<ExtensionView::Impl>();
-  impl->controller = ComPtr<ICoreWebView2Controller>::Share(controller);
+  impl->controller = engine->Take();
+  ICoreWebView2Controller* const controller = impl->controller.get();
   if (FAILED(controller->get_CoreWebView2(impl->view.Out()))) {
     controller->Close();
     return nullptr;

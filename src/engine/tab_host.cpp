@@ -9,6 +9,7 @@
 #include "core/json_text.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "engine/webview2_engine_controller.h"
 #include "engine/webview2_engine_store.h"
 #include "engine/webview2_extension_view.h"
 #include "platform/audio_label.h"
@@ -28,40 +29,6 @@ constexpr int kToolsGap = 8;      // pixels
 constexpr UINT kCloseMs = 600;    // that a page has to answer whether it may be closed
 constexpr UINT kUnsavedMs = 500;  // that pages have to answer before the window is closed
 constexpr size_t kMaxQuestions = 20;
-
-// A window that a page asked for. The page waits until it is told, so it is told in every case:
-// also when the tab is closed before its page exists.
-class WindowRequest {
- public:
-  WindowRequest(std::function<void(std::function<void()>)> post,
-                ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args,
-                ComPtr<ICoreWebView2Deferral> deferral)
-      : post_(std::move(post)), args_(std::move(args)), deferral_(std::move(deferral)) {}
-  WindowRequest(const WindowRequest&) = delete;
-  WindowRequest& operator=(const WindowRequest&) = delete;
-  ~WindowRequest() {
-    // Later: this may be let go inside the engine's own call.
-    if (!given_) post_([args = args_, deferral = deferral_] { Answer(args, deferral); });
-  }
-
-  void Give(ICoreWebView2* window) {
-    given_ = true;
-    args_->put_NewWindow(window);
-    Answer(args_, deferral_);
-  }
-
- private:
-  static void Answer(const ComPtr<ICoreWebView2NewWindowRequestedEventArgs>& args,
-                     const ComPtr<ICoreWebView2Deferral>& deferral) {
-    args->put_Handled(TRUE);
-    deferral->Complete();
-  }
-
-  bool given_ = false;
-  std::function<void(std::function<void()>)> post_;
-  ComPtr<ICoreWebView2NewWindowRequestedEventArgs> args_;
-  ComPtr<ICoreWebView2Deferral> deferral_;
-};
 
 }  // namespace
 
@@ -245,61 +212,44 @@ void TabHost::OpenDevTools(TabId id, std::optional<POINT> inspect) {
   tools_inspect_ = inspect;
   tools_turn_ = std::make_shared<int>(0);
   LayoutTools();
-  environment_.Get([this, alive = std::weak_ptr<int>(alive_),
-                    turn = std::weak_ptr<int>(tools_turn_)](ICoreWebView2Environment* environment) {
-    if (alive.expired() || turn.expired()) return;
-    if (!environment) {
-      CloseDevTools();
-      return;
-    }
-    const HRESULT result = environment->CreateCoreWebView2Controller(
-        tools_window_,
-        SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
-                      [this, alive, turn, focus_at_start = GetFocus()](
-                          HRESULT status, ICoreWebView2Controller* controller) {
-                        if (alive.expired() || turn.expired()) {
-                          if (controller) controller->Close();
-                          return;
-                        }
-                        TabView* view = ViewOf(tools_tab_);
-                        if (FAILED(status) || !controller || !view) {
-                          if (controller) controller->Close();
-                          // Not inside the engine's own call.
-                          ui_thread_.Post([this, alive, turn] {
-                            if (!alive.expired() && !turn.expired()) CloseDevTools();
-                          });
-                          return;
-                        }
-                        DevTools::Callbacks callbacks;
-                        callbacks.on_key = [this](UINT key, bool repeated) {
-                          // The rest are keys of the tools.
-                          const bool ours =
-                              key == VK_F12 || key == VK_F11 ||
-                              (GetKeyState(VK_CONTROL) < 0 &&
-                               (key == 'T' || key == 'W' || key == VK_TAB ||
-                                (GetKeyState(VK_SHIFT) < 0 && (key == 'I' || key == 'J'))));
-                          return ours && OnViewKey(key, repeated);
-                        };
-                        callbacks.on_open = [this, alive](const std::wstring& url) {
-                          ui_thread_.Post([this, alive, url] {
-                            if (!alive.expired() && IsWebUrl(url)) model_.Add(url, true);
-                          });
-                        };
-                        tools_ = std::make_unique<DevTools>(
-                            ComPtr<ICoreWebView2Controller>::Share(controller),
-                            ComPtr<ICoreWebView2>::Share(view->core()), std::move(callbacks));
-                        if (tools_inspect_)
-                          tools_->Inspect(*std::exchange(tools_inspect_, std::nullopt));
-                        LayoutTools();
-                        // Not when the user went elsewhere meanwhile.
-                        if (tools_shown_ && focus_at_start == GetFocus() &&
-                            GetForegroundWindow() == parent_) {
-                          tools_->Focus();
-                        }
-                      })
-            .get());
-    if (FAILED(result)) CloseDevTools();
-  });
+  const std::weak_ptr<int> alive = alive_;
+  const std::weak_ptr<int> turn = tools_turn_;
+  environment_.MakeToolsView(
+      tools_window_,
+      [this, alive, turn,
+       focus_at_start = GetFocus()](std::unique_ptr<EngineController> controller) {
+        if (alive.expired() || turn.expired()) return;
+        TabView* view = ViewOf(tools_tab_);
+        if (!controller || !view) {
+          // Not inside the engine's own call.
+          ui_thread_.Post([this, alive, turn] {
+            if (!alive.expired() && !turn.expired()) CloseDevTools();
+          });
+          return;
+        }
+        DevTools::Callbacks callbacks;
+        callbacks.on_key = [this](UINT key, bool repeated) {
+          // The rest are keys of the tools.
+          const bool ours = key == VK_F12 || key == VK_F11 ||
+                            (GetKeyState(VK_CONTROL) < 0 &&
+                             (key == 'T' || key == 'W' || key == VK_TAB ||
+                              (GetKeyState(VK_SHIFT) < 0 && (key == 'I' || key == 'J'))));
+          return ours && OnViewKey(key, repeated);
+        };
+        callbacks.on_open = [this, alive](const std::wstring& url) {
+          ui_thread_.Post([this, alive, url] {
+            if (!alive.expired() && IsWebUrl(url)) model_.Add(url, true);
+          });
+        };
+        tools_ = std::make_unique<DevTools>(std::move(controller), *view, std::move(callbacks));
+        if (tools_inspect_) tools_->Inspect(*std::exchange(tools_inspect_, std::nullopt));
+        LayoutTools();
+        // Not when the user went elsewhere meanwhile.
+        if (tools_shown_ && focus_at_start == GetFocus() && GetForegroundWindow() == parent_) {
+          tools_->Focus();
+        }
+      },
+      [alive, turn] { return !alive.expired() && !turn.expired(); });
 }
 
 void TabHost::CloseDevTools() {
@@ -896,30 +846,20 @@ void TabHost::CreateView(TabId id, ViewReady ready) {
   page.stopped = false;
   page.failed = false;
   const std::weak_ptr<int> alive = alive_;
-  environment_.Get([this, alive, id, generation, store = page.store,
-                    ready = std::move(ready)](ICoreWebView2Environment* environment) {
-    if (alive.expired()) return;
-    if (!environment) {
-      FailPage(id, generation);
-      return;
-    }
-    auto handler = SILL_CALLBACK(
-        CreateCoreWebView2ControllerCompletedHandler,
-        [this, alive, id, generation, ready](HRESULT result, ICoreWebView2Controller* controller) {
-          if (alive.expired()) {
-            if (controller) controller->Close();
-          } else {
-            OnControllerCreated(id, generation, SUCCEEDED(result) ? controller : nullptr, ready);
-          }
-        });
-    if (FAILED(CreateController(environment, parent_, store, handler.get()))) {
-      FailPage(id, generation);
-    }
-  });
+  environment_.MakeView(
+      parent_, page.store,
+      [this, alive, id, generation,
+       ready = std::move(ready)](std::unique_ptr<EngineController> controller) {
+        // Closed with the controller, when it is let go.
+        if (alive.expired()) return;
+        OnControllerCreated(id, generation, std::move(controller), ready);
+      },
+      [alive] { return !alive.expired(); });
 }
 
 void TabHost::OnControllerCreated(TabId id, uint32_t generation,
-                                  ICoreWebView2Controller* controller, const ViewReady& ready) {
+                                  std::unique_ptr<EngineController> controller,
+                                  const ViewReady& ready) {
   if (!controller) {
     FailPage(id, generation);
     return;
@@ -927,12 +867,10 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   const auto it = pages_.find(id);
   if (it == pages_.end() || it->second.generation != generation) {
     // The tab was closed while its page was starting. Not inside the engine's own call.
-    ui_thread_.Post(
-        [unused = ComPtr<ICoreWebView2Controller>::Share(controller)] { unused->Close(); });
+    ui_thread_.Post([unused = std::shared_ptr<EngineController>(std::move(controller))] {});
     return;
   }
-  auto view = std::make_unique<TabView>(id, ComPtr<ICoreWebView2Controller>::Share(controller),
-                                        this, background_);
+  auto view = std::make_unique<TabView>(id, std::move(controller), this, background_);
   if (!view->valid()) {
     FailPage(id, generation);
     return;
@@ -940,7 +878,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
   if (blocker_.enabled() && count_blocked_) view->CountBlocked();
   view->SetEngineFill(engine_fill_);  // kept by the engine for the whole profile
   it->second.view = std::move(view);
-  ApplyScheme(it->second.view->core());
+  it->second.view->SetColorScheme(scheme_);
   if (const Tab* tab = model_.Find(id); tab && tab->muted) it->second.view->SetMuted(true);
   if (!permissions_.contains(it->second.store)) RefreshPermissionsOf(it->second.store);
   blocker_.OnViewCreated(it->second.store);
@@ -981,18 +919,8 @@ void TabHost::SetColorScheme(ThemeChoice choice) {
   if (scheme_ == choice) return;
   scheme_ = choice;
   for (const auto& [id, page] : pages_) {
-    if (page.view) ApplyScheme(page.view->core());
+    if (page.view) page.view->SetColorScheme(scheme_);
   }
-}
-
-void TabHost::ApplyScheme(ICoreWebView2* view) const {
-  const auto view13 = SILL_AS(ComPtr<ICoreWebView2>::Share(view), ICoreWebView2_13);
-  ComPtr<ICoreWebView2Profile> profile;
-  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
-  profile->put_PreferredColorScheme(
-      scheme_ == ThemeChoice::kLight  ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT
-      : scheme_ == ThemeChoice::kDark ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
-                                      : COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO);
 }
 
 void TabHost::SetCorners(int radius) {
@@ -1184,33 +1112,18 @@ void TabHost::NoteVisit(TabId id) {
 
 bool TabHost::ClearBrowsingData() {
   const StoreHandle handle = StoreOf(ActiveStore());
-  if (!handle) return false;
-  const auto profile2 = SILL_AS(handle->profile, ICoreWebView2Profile2);
-  return profile2 && SUCCEEDED(profile2->ClearBrowsingDataAll(nullptr));
+  return handle && sill::ClearBrowsingData(handle);
 }
 
 bool TabHost::MakeExtensionView(NativeWindow parent, ExtensionView::Events events,
                                 std::function<void(std::unique_ptr<ExtensionView>)> made) {
   const std::wstring store = ActiveStore();
   if (store == kPrivateStore || !StoreOf(store)) return false;  // it would start the engine
-  environment_.Get([parent, store, events = std::move(events),
-                    made](ICoreWebView2Environment* environment) mutable {
-    if (!environment) {
-      made(nullptr);
-      return;
-    }
-    const HRESULT result =
-        CreateController(environment, parent, store,
-                         SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
-                                       [made, events = std::move(events)](
-                                           HRESULT status, ICoreWebView2Controller* controller) {
-                                         made(SUCCEEDED(status) && controller
-                                                  ? MakeExtensionViewOf(controller, events)
-                                                  : nullptr);
-                                       })
-                             .get());
-    if (FAILED(result)) made(nullptr);
-  });
+  environment_.MakeView(
+      parent, store,
+      [made, events = std::move(events)](std::unique_ptr<EngineController> controller) {
+        made(controller ? MakeExtensionViewOf(std::move(controller), events) : nullptr);
+      });
   return true;
 }
 
@@ -1225,32 +1138,13 @@ void TabHost::DeleteStore(const std::wstring& store, std::function<void()> done)
   permissions_.erase(store);
   blocker_.Forget(store);
   extensions_.Forget(store);
-  // Only a view of it can name it to the engine.
-  environment_.Get([this, alive = std::weak_ptr<int>(alive_), store,
-                    done = std::move(done)](ICoreWebView2Environment* environment) {
-    if (alive.expired() || !environment) return;
-    CreateController(
-        environment, parent_, store,
-        SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
-                      [alive, done](HRESULT status, ICoreWebView2Controller* controller) {
-                        ComPtr<ICoreWebView2> view;
-                        ComPtr<ICoreWebView2Profile> profile;
-                        if (FAILED(status) || !controller) return;
-                        if (SUCCEEDED(controller->get_CoreWebView2(view.Out()))) {
-                          const auto view13 = SILL_AS(view, ICoreWebView2_13);
-                          if (view13) view13->get_Profile(profile.Out());
-                        }
-                        const auto profile8 = profile ? SILL_AS(profile, ICoreWebView2Profile8)
-                                                      : ComPtr<ICoreWebView2Profile8>();
-                        // Closes the view too, once the engine is done.
-                        if (!profile8 || FAILED(profile8->Delete())) {
-                          controller->Close();
-                        } else if (!alive.expired()) {
-                          done();
-                        }
-                      })
-            .get());
-  });
+  const std::weak_ptr<int> alive = alive_;
+  environment_.DeleteStore(
+      parent_, store,
+      [alive, done = std::move(done)] {
+        if (!alive.expired()) done();
+      },
+      [alive] { return !alive.expired(); });
 }
 
 void TabHost::OnViewLoaded(TabId id, bool ok) {
@@ -1262,44 +1156,34 @@ void TabHost::OnViewLoaded(TabId id, bool ok) {
   if (y > 0) it->second.view->ScrollTo(y);
 }
 
-void TabHost::OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) {
-  BOOL user_initiated = FALSE;
-  args->get_IsUserInitiated(&user_initiated);
-  if (!user_initiated) {
-    args->put_Handled(TRUE);  // unrequested popup
+void TabHost::OnViewNewWindow(TabId opener, NewWindowRequest& request) {
+  if (!request.user_initiated()) {
+    request.Refuse();  // unrequested popup
     return;
   }
-  CoString uri;
-  args->get_Uri(uri.Out());
+  std::wstring url = request.url();
   const Tab* from = model_.Find(opener);
   // In the space in front: that of another would be opened in the wrong one.
-  if (IsInternalUrl(uri.c_str()) || !model_.IsHere(opener) ||
-      (from && blocker_.IsPopupBlocked(Host(from->url), Host(uri.c_str())))) {
-    args->put_Handled(TRUE);
+  if (IsInternalUrl(url) || !model_.IsHere(opener) ||
+      (from && blocker_.IsPopupBlocked(Host(from->url), Host(url)))) {
+    request.Refuse();
     return;
   }
-  ComPtr<ICoreWebView2WindowFeatures> features;
-  BOOL sized = FALSE;
-  if (SUCCEEDED(args->get_WindowFeatures(features.Out()))) features->get_HasSize(&sized);
   // The engine does not say how a link was clicked. A popup with a size is always wanted in front.
   const bool middle = GetAsyncKeyState(VK_MBUTTON) != 0;  // down now or pressed since last asked
-  const bool background = !sized && (middle || GetAsyncKeyState(VK_CONTROL) < 0);
-  ComPtr<ICoreWebView2Deferral> deferral;
-  if (FAILED(args->GetDeferral(deferral.Out()))) return;
-  std::wstring url = uri.c_str();
+  const bool background = !request.has_size() && (middle || GetAsyncKeyState(VK_CONTROL) < 0);
+  std::shared_ptr<PendingWindow> pending = request.Defer(ui_thread_.Poster());
+  if (!pending) return;
   if (url.empty()) url = L"about:blank";
   // The new page must be handed to the opener, otherwise sign-in popups lose window.opener.
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), opener, url = std::move(url),
-                   background,
-                   request = std::make_shared<WindowRequest>(
-                       ui_thread_.Poster(),
-                       ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args), deferral)] {
+                   background, pending = std::move(pending)] {
     if (alive.expired() || !model_.IsHere(opener)) return;
     const TabId id = model_.Add({}, false, link_last_);
     // Taken out when given, so that the page is told at once and not when the function goes.
-    auto waiting = std::make_shared<std::shared_ptr<WindowRequest>>(request);
+    auto waiting = std::make_shared<std::shared_ptr<PendingWindow>>(pending);
     CreateView(id, [waiting](TabView& view) {
-      (*waiting)->Give(view.core());
+      (*waiting)->Give(view);
       waiting->reset();
     });
     model_.SetUrl(id, url);

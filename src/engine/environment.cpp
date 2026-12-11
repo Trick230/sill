@@ -3,6 +3,7 @@
 #include <psapi.h>
 
 #include "engine/environment_options.h"
+#include "engine/webview2_engine_controller.h"
 #include "platform/handle.h"
 
 namespace sill {
@@ -71,6 +72,84 @@ HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
   }
   if (!store.empty()) return E_NOINTERFACE;
   return start(environment->CreateCoreWebView2Controller(parent, handler));
+}
+
+namespace {
+
+std::unique_ptr<EngineController> ControllerOf(HRESULT status,
+                                               ICoreWebView2Controller* controller) {
+  if (FAILED(status) || !controller) return nullptr;
+  return std::make_unique<EngineController>(ComPtr<ICoreWebView2Controller>::Share(controller));
+}
+
+}  // namespace
+
+void Environment::MakeView(NativeWindow parent, const std::wstring& store,
+                           std::function<void(std::unique_ptr<EngineController>)> made,
+                           std::function<bool()> wanted) {
+  Get([parent, store, made, wanted = std::move(wanted)](ICoreWebView2Environment* environment) {
+    if (wanted && !wanted()) return;
+    if (!environment) {
+      made(nullptr);
+      return;
+    }
+    const HRESULT result =
+        CreateController(environment, parent, store,
+                         SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                                       [made](HRESULT status, ICoreWebView2Controller* controller) {
+                                         made(ControllerOf(status, controller));
+                                       })
+                             .get());
+    if (FAILED(result)) made(nullptr);
+  });
+}
+
+void Environment::MakeToolsView(NativeWindow parent,
+                                std::function<void(std::unique_ptr<EngineController>)> made,
+                                std::function<bool()> wanted) {
+  Get([parent, made, wanted = std::move(wanted)](ICoreWebView2Environment* environment) {
+    if (wanted && !wanted()) return;
+    if (!environment) {
+      made(nullptr);
+      return;
+    }
+    const HRESULT result = environment->CreateCoreWebView2Controller(
+        parent, SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                              [made](HRESULT status, ICoreWebView2Controller* controller) {
+                                made(ControllerOf(status, controller));
+                              })
+                    .get());
+    if (FAILED(result)) made(nullptr);
+  });
+}
+
+void Environment::DeleteStore(NativeWindow parent, const std::wstring& store,
+                              std::function<void()> deleted, std::function<bool()> wanted) {
+  Get([parent, store, deleted = std::move(deleted),
+       wanted = std::move(wanted)](ICoreWebView2Environment* environment) {
+    if ((wanted && !wanted()) || !environment) return;
+    CreateController(environment, parent, store,
+                     SILL_CALLBACK(CreateCoreWebView2ControllerCompletedHandler,
+                                   [deleted](HRESULT status, ICoreWebView2Controller* controller) {
+                                     ComPtr<ICoreWebView2> view;
+                                     ComPtr<ICoreWebView2Profile> profile;
+                                     if (FAILED(status) || !controller) return;
+                                     if (SUCCEEDED(controller->get_CoreWebView2(view.Out()))) {
+                                       const auto view13 = SILL_AS(view, ICoreWebView2_13);
+                                       if (view13) view13->get_Profile(profile.Out());
+                                     }
+                                     const auto profile8 =
+                                         profile ? SILL_AS(profile, ICoreWebView2Profile8)
+                                                 : ComPtr<ICoreWebView2Profile8>();
+                                     // Closes the view too, once the engine is done.
+                                     if (!profile8 || FAILED(profile8->Delete())) {
+                                       controller->Close();
+                                     } else {
+                                       deleted();
+                                     }
+                                   })
+                         .get());
+  });
 }
 
 void Environment::Finish(ICoreWebView2Environment* environment) {

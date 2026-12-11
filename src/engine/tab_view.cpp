@@ -11,6 +11,8 @@
 #include "core/json_text.h"
 #include "core/url_input.h"
 #include "engine/webview2_download_start.h"
+#include "engine/webview2_engine_controller.h"
+#include "engine/webview2_new_window_request.h"
 #include "engine/webview2_page_notice.h"
 
 namespace sill {
@@ -215,9 +217,9 @@ COREWEBVIEW2_COLOR ToEngineColor(COLORREF color) {
 
 }  // namespace
 
-TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDelegate* delegate,
+TabView::TabView(TabId id, std::unique_ptr<EngineController> controller, TabViewDelegate* delegate,
                  COLORREF background)
-    : id_(id), controller_(std::move(controller)), delegate_(delegate) {
+    : id_(id), controller_(controller->Take()), delegate_(delegate) {
   controller_->put_IsVisible(FALSE);
   SetCanvasColor(background);
   if (FAILED(controller_->get_CoreWebView2(view_.Out()))) return;
@@ -510,7 +512,10 @@ void TabView::Subscribe() {
   view_->add_NewWindowRequested(
       SILL_CALLBACK(NewWindowRequestedEventHandler,
                     [this](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) {
-                      delegate_->OnViewNewWindow(id_, args);
+                      NewWindowRequest request(
+                          std::make_unique<NewWindowRequest::Impl>(NewWindowRequest::Impl{
+                              ComPtr<ICoreWebView2NewWindowRequestedEventArgs>::Share(args)}));
+                      delegate_->OnViewNewWindow(id_, request);
                     })
           .get(),
       &token);
@@ -750,6 +755,16 @@ void TabView::SubscribeSigns() {
             .get(),
         &token);
   }
+}
+
+void TabView::SetColorScheme(ThemeChoice choice) {
+  const auto view13 = SILL_AS(view_, ICoreWebView2_13);
+  ComPtr<ICoreWebView2Profile> profile;
+  if (!view13 || FAILED(view13->get_Profile(profile.Out()))) return;
+  profile->put_PreferredColorScheme(
+      choice == ThemeChoice::kLight  ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT
+      : choice == ThemeChoice::kDark ? COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK
+                                     : COREWEBVIEW2_PREFERRED_COLOR_SCHEME_AUTO);
 }
 
 void TabView::SetMuted(bool muted) {

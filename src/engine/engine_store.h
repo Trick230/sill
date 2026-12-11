@@ -9,4 +9,7 @@ namespace sill {
 struct EngineStore;
 using StoreHandle = std::shared_ptr<EngineStore>;
 
+// Everything the store holds of its pages' browsing. False when the engine did not do it.
+bool ClearBrowsingData(const StoreHandle& store);
+
 }  // namespace sill

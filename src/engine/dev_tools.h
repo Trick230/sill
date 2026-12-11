@@ -13,8 +13,11 @@
 #include <vector>
 
 #include "engine/com.h"
+#include "engine/engine_controller.h"
 
 namespace sill {
+
+class TabView;
 
 class DevTools {
  public:
@@ -23,9 +26,8 @@ class DevTools {
     std::function<void(const std::wstring& url)> on_open;  // a link was followed
   };
 
-  // `controller` is of the view that the tools are shown in.
-  DevTools(ComPtr<ICoreWebView2Controller> controller, ComPtr<ICoreWebView2> page,
-           Callbacks callbacks);
+  // `controller` is of the view that the tools are shown in, `page` the one they inspect.
+  DevTools(std::unique_ptr<EngineController> controller, TabView& page, Callbacks callbacks);
   ~DevTools();
   DevTools(const DevTools&) = delete;
   DevTools& operator=(const DevTools&) = delete;

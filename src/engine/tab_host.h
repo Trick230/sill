@@ -230,7 +230,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnViewSound(TabId id, bool playing) override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
-  void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) override;
+  void OnViewNewWindow(TabId opener, NewWindowRequest& request) override;
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
@@ -278,11 +278,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
 
   void EnsureLive(TabId id);
   void CreateView(TabId id, ViewReady ready);
-  void OnControllerCreated(TabId id, uint32_t generation, ICoreWebView2Controller* controller,
-                           const ViewReady& ready);
+  void OnControllerCreated(TabId id, uint32_t generation,
+                           std::unique_ptr<EngineController> controller, const ViewReady& ready);
   void FailPage(TabId id, uint32_t generation);
   void NoteVisit(TabId id);
-  void ApplyScheme(ICoreWebView2* view) const;
   void ApplyCorners() const;
   void OpenDevTools(TabId id, std::optional<POINT> inspect);
   void CloseDevTools();

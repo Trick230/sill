@@ -5,6 +5,8 @@
 
 #include "core/json_text.h"
 #include "engine/protocol_events.h"
+#include "engine/tab_view.h"
+#include "engine/webview2_engine_controller.h"
 
 namespace sill {
 namespace {
@@ -121,9 +123,10 @@ constexpr Undo kUndo[] = {
 
 }  // namespace
 
-DevTools::DevTools(ComPtr<ICoreWebView2Controller> controller, ComPtr<ICoreWebView2> page,
-                   Callbacks callbacks)
-    : controller_(std::move(controller)), page_(std::move(page)), callbacks_(std::move(callbacks)) {
+DevTools::DevTools(std::unique_ptr<EngineController> controller, TabView& page, Callbacks callbacks)
+    : controller_(controller->Take()),
+      page_(ComPtr<ICoreWebView2>::Share(page.core())),
+      callbacks_(std::move(callbacks)) {
   if (FAILED(controller_->get_CoreWebView2(tools_.Out()))) return;
   const std::weak_ptr<int> alive = alive_;
   EventRegistrationToken token;

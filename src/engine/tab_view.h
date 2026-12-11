@@ -9,9 +9,12 @@
 #include "core/menu_item.h"
 #include "core/page_problem.h"
 #include "core/question.h"
+#include "core/settings.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
 #include "engine/download_start.h"
+#include "engine/engine_controller.h"
+#include "engine/new_window_request.h"
 #include "engine/page_notice.h"
 #include "engine/page_pickers.h"
 #include "engine/prompts.h"
@@ -37,7 +40,7 @@ class TabViewDelegate {
   virtual void OnViewSound(TabId id, bool playing) = 0;
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;
-  virtual void OnViewNewWindow(TabId opener, ICoreWebView2NewWindowRequestedEventArgs* args) = 0;
+  virtual void OnViewNewWindow(TabId opener, NewWindowRequest& request) = 0;
   virtual void OnViewCloseRequested(TabId id) = 0;
   virtual void OnViewProcessGone(TabId id, bool whole_browser) = 0;
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
@@ -79,7 +82,7 @@ struct ProbeResult {
 
 class TabView {
  public:
-  TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDelegate* delegate,
+  TabView(TabId id, std::unique_ptr<EngineController> controller, TabViewDelegate* delegate,
           COLORREF background);
   ~TabView();
   TabView(const TabView&) = delete;
@@ -88,6 +91,8 @@ class TabView {
   // False when the controller came without a usable page.
   bool valid() const { return static_cast<bool>(view_); }
   ICoreWebView2* core() const { return view_.get(); }
+  // Of the profile, which every page of the store shares.
+  void SetColorScheme(ThemeChoice choice);
 
   void Navigate(const std::wstring& url);
   void Reload();
