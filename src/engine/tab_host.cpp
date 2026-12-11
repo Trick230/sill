@@ -784,8 +784,7 @@ void TabHost::OnViewStatus(TabId id, std::wstring text) {
   if (delegate_ && id == model_.active_id()) delegate_->OnHostStatus(text);
 }
 
-void TabHost::OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
-                           std::wstring origin) {
+void TabHost::OnViewNotice(TabId id, std::shared_ptr<PageNotice> notice, std::wstring origin) {
   // Not inside the engine's own call.
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, notice = std::move(notice),
                    origin = std::move(origin)] {

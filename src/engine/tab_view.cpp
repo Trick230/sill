@@ -11,6 +11,7 @@
 #include "core/json_text.h"
 #include "core/url_input.h"
 #include "engine/webview2_download_start.h"
+#include "engine/webview2_page_notice.h"
 
 namespace sill {
 namespace {
@@ -737,12 +738,14 @@ void TabView::SubscribeSigns() {
     view24->add_NotificationReceived(
         SILL_CALLBACK(NotificationReceivedEventHandler,
                       [this](ICoreWebView2*, ICoreWebView2NotificationReceivedEventArgs* args) {
-                        ComPtr<ICoreWebView2Notification> notice;
-                        if (FAILED(args->get_Notification(notice.Out())) || !notice) return;
+                        ComPtr<ICoreWebView2Notification> notification;
+                        if (FAILED(args->get_Notification(notification.Out())) || !notification)
+                          return;
                         args->put_Handled(TRUE);
                         CoString origin;
                         args->get_SenderOrigin(origin.Out());
-                        delegate_->OnViewNotice(id_, std::move(notice), origin.c_str());
+                        delegate_->OnViewNotice(id_, MakePageNotice(notification.get()),
+                                                origin.c_str());
                       })
             .get(),
         &token);

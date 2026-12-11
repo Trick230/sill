@@ -12,6 +12,7 @@
 #include "core/internal_pages.h"
 #include "core/motion.h"
 #include "core/tab_model.h"
+#include "engine/page_notice.h"
 #include "engine/tab_host.h"
 #include "ui/address_field.h"
 #include "ui/dialog.h"
@@ -212,7 +213,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnHostQuestion() override;
   void OnHostStatus(const std::wstring& text) override;
   void OnHostZoom(double factor) override;
-  void OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+  void OnHostNotice(TabId id, std::shared_ptr<PageNotice> notice,
                     const std::wstring& origin) override;
   void OnHostOutside(const std::wstring& uri) override;
   void OnHostPermissions() override;

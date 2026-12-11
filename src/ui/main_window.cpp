@@ -761,38 +761,26 @@ void MainWindow::OnHostZoom(double factor) {
              dpi_, theme_, kZoomMs);
 }
 
-void MainWindow::OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+void MainWindow::OnHostNotice(TabId id, std::shared_ptr<PageNotice> notice,
                               const std::wstring& origin) {
-  CoString title;
-  CoString body;
-  BOOL stays = FALSE;
-  notice->get_Title(title.Out());
-  notice->get_Body(body.Out());
-  notice->get_RequiresInteraction(&stays);
   Notice card;
-  card.title = title.c_str();
-  card.body = body.c_str();
+  card.title = notice->Title();
+  card.body = notice->Body();
   card.site = origin;
-  card.stays = stays != FALSE;
+  card.stays = notice->Stays();
   card.clicked = [this, id, notice] {
-    notice->ReportClicked();
-    notice->ReportClosed();
+    notice->Clicked();
+    notice->Closed();
     if (IsIconic(hwnd_)) ShowWindow(hwnd_, SW_RESTORE);
     SetForegroundWindow(hwnd_);
     callbacks_.on_show_tab(id);
   };
-  card.closed = [notice] { notice->ReportClosed(); };
+  card.closed = [notice] { notice->Closed(); };
   const uint32_t number = notices_.Show(std::move(card), dpi_, theme_);
   if (number == 0) return;
-  notice->ReportShown();
-  EventRegistrationToken token;
-  notice->add_CloseRequested(
-      SILL_CALLBACK(NotificationCloseRequestedEventHandler,
-                    [hwnd = hwnd_, number](ICoreWebView2Notification*, IUnknown*) {
-                      PostMessageW(hwnd, kRemoveNotice, number, 0);
-                    })
-          .get(),
-      &token);
+  notice->Shown();
+  notice->OnCloseRequested(
+      [hwnd = hwnd_, number] { PostMessageW(hwnd, kRemoveNotice, number, 0); });
 }
 
 void MainWindow::OnHostOutside(const std::wstring& uri) {

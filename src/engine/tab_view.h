@@ -12,6 +12,7 @@
 #include "core/tab_model.h"
 #include "engine/com.h"
 #include "engine/download_start.h"
+#include "engine/page_notice.h"
 #include "engine/page_pickers.h"
 #include "engine/prompts.h"
 
@@ -62,8 +63,7 @@ class TabViewDelegate {
   virtual void OnViewHeldKey(TabId id, const std::wstring& key) = 0;
   virtual void OnViewStatus(TabId id, std::wstring text) = 0;  // the link under the pointer
   virtual void OnViewZoom(TabId id, double factor) = 0;        // by the user
-  virtual void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
-                            std::wstring origin) = 0;
+  virtual void OnViewNotice(TabId id, std::shared_ptr<PageNotice> notice, std::wstring origin) = 0;
   // True when the key is a Sill shortcut and the page must not see it.
   virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
   virtual void OnViewFocused() = 0;  // the page took the keyboard, as a click on it does

@@ -17,6 +17,7 @@
 #include "engine/dev_tools.h"
 #include "engine/engine.h"
 #include "engine/extension_events.h"
+#include "engine/page_notice.h"
 #include "engine/permissions.h"
 #include "engine/tab_view.h"
 #include "platform/ui_thread.h"
@@ -37,7 +38,7 @@ class TabHostDelegate {
   virtual void OnHostQuestion() = 0;  // another one is in front, or none
   virtual void OnHostStatus(const std::wstring& text) = 0;
   virtual void OnHostZoom(double factor) = 0;
-  virtual void OnHostNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
+  virtual void OnHostNotice(TabId id, std::shared_ptr<PageNotice> notice,
                             const std::wstring& origin) = 0;
   virtual void OnHostOutside(const std::wstring& uri) = 0;
   virtual void OnHostPermissions() = 0;  // the list changed
@@ -249,8 +250,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnViewHeldKey(TabId id, const std::wstring& key) override;
   void OnViewStatus(TabId id, std::wstring text) override;
   void OnViewZoom(TabId id, double factor) override;
-  void OnViewNotice(TabId id, ComPtr<ICoreWebView2Notification> notice,
-                    std::wstring origin) override;
+  void OnViewNotice(TabId id, std::shared_ptr<PageNotice> notice, std::wstring origin) override;
   bool OnViewKey(UINT virtual_key, bool repeated) override;
   void OnViewFocused() override {
     if (delegate_) delegate_->OnHostPageFocused();
