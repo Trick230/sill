@@ -316,8 +316,9 @@ TabHost::Config BrowserWindow::HostConfig() {
   config.knows_logins = [this](const std::wstring& origin) {
     return !passwords_.Of(origin).empty();
   };
-  config.on_download = [this](TabId id, ICoreWebView2DownloadStartingEventArgs* args,
-                              bool is_private) { downloads_.OnStarting(id, args, is_private); };
+  config.on_download = [this](TabId id, DownloadStart& start, bool is_private) {
+    downloads_.OnStarting(id, start, is_private);
+  };
   config.on_engine_gone = [this] {
     ui_thread_.Post([this] {
       if (running_) window_.HideExtensionViews();

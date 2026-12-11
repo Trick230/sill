@@ -5,6 +5,7 @@
 #include <utility>
 
 #include "core/url_input.h"
+#include "engine/webview2_download_start.h"
 #include "platform/file.h"
 #include "platform/shell.h"
 
@@ -69,53 +70,44 @@ void Downloads::Configure(std::wstring folder, bool ask_where) {
   ask_where_ = ask_where;
 }
 
-void Downloads::OnStarting(TabId tab, ICoreWebView2DownloadStartingEventArgs* args,
-                           bool is_private) {
-  CoString named;
-  args->get_ResultFilePath(named.Out());
+void Downloads::OnStarting(TabId tab, DownloadStart& start, bool is_private) {
   // The engine shows no list of its own, unless it may have something to ask there: without it the
   // file would wait for ever.
-  if (!MayBeAskedAbout(named.c_str())) args->put_Handled(TRUE);
+  if (!MayBeAskedAbout(start.Path())) start.SetHandled(true);
   if (ask_where_) {
-    ComPtr<ICoreWebView2Deferral> deferral;
-    if (FAILED(args->GetDeferral(deferral.Out()))) return;
+    const std::shared_ptr<DownloadStart> later = start.Defer();
+    if (!later) return;
     // The dialog has a message loop of its own, which must not run inside the engine's call.
-    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), tab, deferral, is_private,
-                     shared = ComPtr<ICoreWebView2DownloadStartingEventArgs>::Share(args)] {
-      if (!alive.expired()) Choose(tab, shared, deferral, is_private);
+    ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), tab, later, is_private] {
+      if (!alive.expired()) Choose(tab, later, is_private);
     });
     return;
   }
-  CoString suggested;
-  args->get_ResultFilePath(suggested.Out());
-  std::wstring path = suggested.c_str();
+  std::wstring path = start.Path();
   if (!folder_.empty() && FileExists(folder_)) {
     path = FreePath(folder_ + L'\\' + FileName(path), [this](const std::wstring& other) {
       return std::ranges::any_of(list_.items(), [&other](const Download& item) {
         return item.IsActive() && lstrcmpiW(item.path.c_str(), other.c_str()) == 0;
       });
     });
-    args->put_ResultFilePath(path.c_str());
+    start.SetPath(path);
   }
-  Follow(tab, args, path, is_private);
+  Follow(tab, start, path, is_private);
 }
 
-void Downloads::Choose(TabId tab, ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
-                       ComPtr<ICoreWebView2Deferral> deferral, bool is_private) {
-  CoString suggested;
-  args->get_ResultFilePath(suggested.Out());
-  std::wstring start = suggested.c_str();
-  if (!folder_.empty() && FileExists(folder_)) start = folder_ + L'\\' + FileName(start);
+void Downloads::Choose(TabId tab, std::shared_ptr<DownloadStart> start, bool is_private) {
+  std::wstring first = start->Path();
+  if (!folder_.empty() && FileExists(folder_)) first = folder_ + L'\\' + FileName(first);
   const std::weak_ptr<int> alive = alive_;
-  const auto path = PickSaveName(parent_, start);
+  const auto path = PickSaveName(parent_, first);
   if (path) {
-    args->put_ResultFilePath(path->c_str());
-    if (MayBeAskedAbout(*path)) args->put_Handled(FALSE);  // under another name
-    if (!alive.expired()) Follow(tab, args.get(), *path, is_private);
+    start->SetPath(*path);
+    if (MayBeAskedAbout(*path)) start->SetHandled(false);  // under another name
+    if (!alive.expired()) Follow(tab, *start, *path, is_private);
   } else {
-    args->put_Cancel(TRUE);
+    start->Cancel();
   }
-  deferral->Complete();
+  start->Complete();
 }
 
 void Downloads::RemovePrivate() {
@@ -131,10 +123,9 @@ void Downloads::RemovePrivate() {
   if (!ids.empty()) Changed(true);
 }
 
-void Downloads::Follow(TabId tab, ICoreWebView2DownloadStartingEventArgs* args,
-                       const std::wstring& path, bool is_private) {
-  ComPtr<ICoreWebView2DownloadOperation> operation;
-  if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
+void Downloads::Follow(TabId tab, DownloadStart& start, const std::wstring& path, bool is_private) {
+  const ComPtr<ICoreWebView2DownloadOperation> operation = start.Operation();
+  if (!operation) return;
   CoString url;
   operation->get_Uri(url.Out());
   Download download;
@@ -145,9 +136,7 @@ void Downloads::Follow(TabId tab, ICoreWebView2DownloadStartingEventArgs* args,
   download.transient = is_private;
   const uint32_t id = list_.Add(std::move(download));
   operations_[id] = operation;
-  BOOL handled = FALSE;
-  args->get_Handled(&handled);
-  if (!handled) {
+  if (!start.Handled()) {
     tabs_[id] = tab;
   }
   const std::weak_ptr<int> alive = alive_;

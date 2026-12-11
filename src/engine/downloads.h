@@ -10,6 +10,7 @@
 #include "core/download_list.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
+#include "engine/download_start.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -30,7 +31,7 @@ class Downloads {
 
   // A page starts one. May ask the user where to.
   // Of a private one nothing is written down.
-  void OnStarting(TabId tab, ICoreWebView2DownloadStartingEventArgs* args, bool is_private);
+  void OnStarting(TabId tab, DownloadStart& start, bool is_private);
   // The list of the engine, over the page of a tab: only there can the user answer what it asks
   // about a file. False when it is not shown.
   enum class EngineList { kHide, kIfInFront, kShow };
@@ -52,10 +53,8 @@ class Downloads {
   void RemovePrivate();
 
  private:
-  void Choose(TabId tab, ComPtr<ICoreWebView2DownloadStartingEventArgs> args,
-              ComPtr<ICoreWebView2Deferral> deferral, bool is_private);
-  void Follow(TabId tab, ICoreWebView2DownloadStartingEventArgs* args, const std::wstring& path,
-              bool is_private);
+  void Choose(TabId tab, std::shared_ptr<DownloadStart> start, bool is_private);
+  void Follow(TabId tab, DownloadStart& start, const std::wstring& path, bool is_private);
   void Update(uint32_t id);
   void Ask(uint32_t id);  // when it still waits
   void Changed(bool save);

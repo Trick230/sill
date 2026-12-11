@@ -1160,8 +1160,8 @@ void TabHost::OnViewContent(TabId id, std::wstring url, bool error) {
 
 void TabHost::OnViewMoved(TabId id) { NoteVisit(id); }
 
-void TabHost::OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) {
-  if (on_download_) on_download_(id, args, StoreOf(id) == kPrivateStore);
+void TabHost::OnViewDownload(TabId id, DownloadStart& start) {
+  if (on_download_) on_download_(id, start, StoreOf(id) == kPrivateStore);
 }
 
 void TabHost::NoteVisit(TabId id) {

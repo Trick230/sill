@@ -10,6 +10,7 @@
 #include "core/base64.h"
 #include "core/json_text.h"
 #include "core/url_input.h"
+#include "engine/webview2_download_start.h"
 
 namespace sill {
 namespace {
@@ -805,7 +806,10 @@ void TabView::SubscribeDownloads() {
       SILL_CALLBACK(DownloadStartingEventHandler,
                     [this, alive = std::weak_ptr<int>(alive_), active = downloads_](
                         ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) {
-                      if (!alive.expired()) delegate_->OnViewDownload(id_, args);
+                      if (!alive.expired()) {
+                        DownloadStart start(args);
+                        delegate_->OnViewDownload(id_, start);
+                      }
                       ComPtr<ICoreWebView2DownloadOperation> operation;
                       if (FAILED(args->get_DownloadOperation(operation.Out()))) return;
                       ++*active;

@@ -11,6 +11,7 @@
 #include "core/question.h"
 #include "core/tab_model.h"
 #include "engine/com.h"
+#include "engine/download_start.h"
 #include "engine/page_pickers.h"
 #include "engine/prompts.h"
 
@@ -31,7 +32,7 @@ class TabViewDelegate {
   virtual void OnViewContent(TabId id, std::wstring url, bool error) = 0;
   virtual void OnViewLoaded(TabId id, bool ok) = 0;
   virtual void OnViewMoved(TabId id) = 0;  // to another address of the same document
-  virtual void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) = 0;
+  virtual void OnViewDownload(TabId id, DownloadStart& start) = 0;
   virtual void OnViewSound(TabId id, bool playing) = 0;
   virtual void OnViewHistory(TabId id) = 0;  // back or forward became possible or not
   virtual void OnViewIcon(TabId id, const std::string& png) = 0;

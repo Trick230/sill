@@ -63,8 +63,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
     std::function<void(TabId id, const std::wstring& url, const std::wstring& title)> on_visit;
     // That holds the cookies and the rest of a tab.
     std::function<std::wstring(TabId id)> store_of;
-    std::function<void(TabId id, ICoreWebView2DownloadStartingEventArgs*, bool is_private)>
-        on_download;
+    std::function<void(TabId id, DownloadStart&, bool is_private)> on_download;
     std::function<void()> on_engine_gone;
     // A sign-in that was sent to the site of the tab.
     std::function<void(TabId id, Login login)> on_login;
@@ -225,7 +224,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnViewContent(TabId id, std::wstring url, bool error) override;
   void OnViewLoaded(TabId id, bool ok) override;
   void OnViewMoved(TabId id) override;
-  void OnViewDownload(TabId id, ICoreWebView2DownloadStartingEventArgs* args) override;
+  void OnViewDownload(TabId id, DownloadStart& start) override;
   void OnViewSound(TabId id, bool playing) override;
   void OnViewHistory(TabId id) override;
   void OnViewIcon(TabId id, const std::string& png) override;
@@ -323,7 +322,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   std::function<uint64_t()> clock_;
   std::function<void(TabId, const std::wstring&, const std::wstring&)> on_visit_;
   std::function<std::wstring(TabId)> store_of_;
-  std::function<void(TabId, ICoreWebView2DownloadStartingEventArgs*, bool)> on_download_;
+  std::function<void(TabId, DownloadStart&, bool)> on_download_;
   std::function<void()> on_engine_gone_;
   std::function<void(TabId, Login)> on_login_;
   std::function<bool(const std::wstring& origin)> knows_logins_;
