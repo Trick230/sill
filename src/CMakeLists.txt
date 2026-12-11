@@ -45,20 +45,27 @@ if(WIN32)
     platform/win/shell.cpp
     platform/win/ui_thread.cpp)
 else()
-  # consent, ui_thread and audio_label are left out: their headers still include windows.h.
+  # consent and audio_label are left out: their headers still include windows.h.
   add_library(sill_platform STATIC
     platform/linux/browser_import.cpp
     platform/linux/crypto.cpp
     platform/linux/file.cpp
     platform/linux/http.cpp
     platform/linux/mapped_file.cpp
-    platform/linux/shell.cpp)
+    platform/linux/shell.cpp
+    platform/linux/ui_thread.cpp)
 endif()
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 if(WIN32)
   target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 else()
-  target_link_libraries(sill_platform PUBLIC sill_core sill_options)
+  # glib comes from the sysroot in deps/, never from the host.
+  set(SILL_SYSROOT "${CMAKE_SOURCE_DIR}/deps/sysroot-linux-x86_64-bullseye")
+  target_include_directories(sill_platform SYSTEM PRIVATE
+    "${SILL_SYSROOT}/usr/include/glib-2.0"
+    "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include")
+  target_link_libraries(sill_platform PUBLIC sill_core sill_options
+    PRIVATE "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libglib-2.0.so")
   return()
 endif()
 

@@ -9,6 +9,7 @@ packages=(
   'llvm|23.1.6|1|tar.zst|https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.zst|59e14234f145927f982b50627e8bafaf2fca50151b7d973d6a0b40796ddcfe9a'
   'cmake|4.5.1|1|tar.gz|https://github.com/Kitware/CMake/releases/download/v4.5.1/cmake-4.5.1-linux-x86_64.tar.gz|83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d'
   'ninja|1.13.2|0|zip|https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip|5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6'
+  'sysroot-linux-x86_64|bullseye|0|tar.xz|https://commondatastorage.googleapis.com/chrome-linux-sysroot/f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e|f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e'
 )
 
 mkdir -p "$deps"
@@ -39,6 +40,7 @@ for p in "${packages[@]}"; do
           'LLVM-*/lib' 'LLVM-*/include/c++' 'LLVM-*/include/x86_64-unknown-linux-gnu')
       fi
       tar --use-compress-program="zstd -d --long=31" -xf "$archive" -C "$dir" --strip-components="$strip" "${members[@]}" ;;
+    tar.xz) tar -xJf "$archive" -C "$dir" --strip-components="$strip" ;;
     tar.gz) tar -xzf "$archive" -C "$dir" --strip-components="$strip" ;;
     zip) unzip -q "$archive" -d "$dir"; chmod +x "$dir/ninja" ;;
   esac

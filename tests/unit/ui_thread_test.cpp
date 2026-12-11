@@ -1,0 +1,153 @@
+#include "platform/ui_thread.h"
+
+#include <chrono>
+#include <functional>
+#include <memory>
+#include <string>
+#include <thread>
+
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
+
+#include "test.h"
+
+using namespace sill;
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// Runs the loop of `ui` until `done()` holds or two seconds pass.
+void Pump(UiThread& ui, const std::function<bool()>& done) {
+  const auto deadline = Clock::now() + std::chrono::seconds(2);
+#ifdef _WIN32
+  static_cast<void>(ui);
+  while (!done() && Clock::now() < deadline) {
+    MSG message;
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    MsgWaitForMultipleObjects(0, nullptr, FALSE, 2, QS_ALLINPUT);
+  }
+#else
+  std::function<void()> poll = [&] {
+    if (done() || Clock::now() >= deadline) {
+      ui.Quit();
+    } else {
+      ui.PostDelayed(1, poll);
+    }
+  };
+  ui.Post(poll);
+  ui.Run();
+#endif
+}
+
+}  // namespace
+
+TEST(UiThreadPostRunsInOrder) {
+  UiThread ui;
+  CHECK(ui.Create());
+  std::string order;
+  ui.Post([&] { order += 'a'; });
+  ui.Post([&] { order += 'b'; });
+  ui.Post([&] { order += 'c'; });
+  Pump(ui, [&] { return order.size() == 3; });
+  CHECK(order == "abc");
+}
+
+TEST(UiThreadPostFromAnotherThreadRunsOnTheLoopThread) {
+  UiThread ui;
+  CHECK(ui.Create());
+  const auto loop_thread = std::this_thread::get_id();
+  const auto post = ui.Poster();
+  bool ran = false;
+  bool on_loop_thread = false;
+  std::thread worker([&] {
+    post([&] {
+      on_loop_thread = std::this_thread::get_id() == loop_thread;
+      ran = true;
+    });
+  });
+  Pump(ui, [&] { return ran; });
+  worker.join();
+  CHECK(ran);
+  CHECK(on_loop_thread);
+}
+
+TEST(UiThreadDelayedRunsInDueOrder) {
+  UiThread ui;
+  CHECK(ui.Create());
+  std::string order;
+  ui.PostDelayed(30, [&] { order += 'c'; });
+  ui.PostDelayed(10, [&] { order += 'a'; });
+#ifdef _WIN32
+  // SetTimer does not order timers that expire together.
+  Pump(ui, [&] { return order.size() == 2; });
+  CHECK(order == "ac");
+#else
+  ui.PostDelayed(10, [&] { order += 'b'; });
+  Pump(ui, [&] { return order.size() == 3; });
+  CHECK(order == "abc");
+#endif
+}
+
+TEST(UiThreadTaskPostedByATaskRunsLater) {
+  UiThread ui;
+  CHECK(ui.Create());
+  std::string order;
+  ui.Post([&] {
+    order += 'a';
+    ui.Post([&] { order += 'c'; });
+  });
+  ui.Post([&] { order += 'b'; });
+  Pump(ui, [&] { return order.size() == 3; });
+  CHECK(order == "abc");
+}
+
+TEST(UiThreadDropsQueuedTasksAtDestruction) {
+  const auto token = std::make_shared<int>(0);
+  std::function<void(std::function<void()>)> post;
+  bool ran = false;
+  {
+    UiThread ui;
+    CHECK(ui.Create());
+    post = ui.Poster();
+    ui.Post([token, &ran] { ran = true; });
+    ui.PostDelayed(1000, [token, &ran] { ran = true; });
+    CHECK(token.use_count() == 3);
+  }
+  CHECK(!ran);
+  CHECK(token.use_count() == 1);
+  post([token, &ran] { ran = true; });
+  CHECK(!ran);
+  CHECK(token.use_count() == 1);
+}
+
+#ifndef _WIN32
+TEST(UiThreadWatchFiresOnWriteUntilUnwatched) {
+  UiThread ui;
+  CHECK(ui.Create());
+  int fds[2];
+  CHECK(pipe(fds) == 0);
+  int fired = 0;
+  const uint64_t id = ui.Watch(fds[0], POLLIN, [&](short events) {
+    CHECK((events & POLLIN) != 0);
+    char byte;
+    static_cast<void>(read(fds[0], &byte, 1));
+    ++fired;
+  });
+  CHECK(id != 0);
+  CHECK(write(fds[1], "x", 1) == 1);
+  Pump(ui, [&] { return fired == 1; });
+  CHECK(fired == 1);
+  ui.Unwatch(id);
+  CHECK(write(fds[1], "y", 1) == 1);
+  const auto until = Clock::now() + std::chrono::milliseconds(30);
+  Pump(ui, [&] { return Clock::now() >= until; });
+  CHECK(fired == 1);
+  close(fds[0]);
+  close(fds[1]);
+}
+#endif

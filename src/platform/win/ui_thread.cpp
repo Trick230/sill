@@ -28,6 +28,8 @@ struct UiThreadWin {
   static void CALLBACK OnLowMemoryWait(PVOID context, BOOLEAN timed_out);
 };
 
+UiThread::UiThread() = default;
+
 UiThread::~UiThread() {
   DisarmLowMemory();
   if (low_memory_) CloseHandle(low_memory_);
