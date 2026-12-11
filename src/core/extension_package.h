@@ -1,6 +1,7 @@
 // Extensions of the stores: their pages, their packages (CRX3) and their manifests.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <set>
 #include <string>

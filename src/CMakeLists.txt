@@ -32,6 +32,10 @@ add_library(sill_core STATIC
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_core PUBLIC sill_options)
 
+if(NOT WIN32)
+  return()
+endif()
+
 add_library(sill_platform STATIC
   platform/audio_label.cpp
   platform/browser_import.cpp

@@ -25,7 +25,7 @@ std::wstring Bare(std::wstring_view url) {
 
 bool StartsAWord(std::wstring_view text, std::wstring_view word) {
   for (size_t i = text.find(word); i != std::wstring_view::npos; i = text.find(word, i + 1)) {
-    if (i == 0 || !std::iswalnum(text[i - 1])) return true;
+    if (i == 0 || !std::iswalnum(static_cast<std::wint_t>(text[i - 1]))) return true;
   }
   return false;
 }

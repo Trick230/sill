@@ -109,5 +109,5 @@ TEST(BookmarksOfThreeFieldsAndOfFourAreRead) {
   CHECK(marks.items()[0].title == L"A");
   CHECK(marks.FolderOf(1).empty());
   CHECK(Bookmarks::FolderName(std::wstring(100, L'x')).size() == 60);
-  CHECK(Bookmarks::FolderName(std::wstring(59, L'x') + L"\U0001F600").size() == 59);
+  CHECK(Bookmarks::FolderName(std::wstring(59, L'x') + L"\xD83D\xDE00").size() == 59);
 }

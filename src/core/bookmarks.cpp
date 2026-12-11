@@ -50,7 +50,7 @@ std::wstring Bookmarks::FolderName(std::wstring_view text) {
   std::wstring out;
   for (const wchar_t c : text.substr(0, kMaxFolderName)) out += c < 0x20 ? L' ' : c;
   if (!out.empty() && out.back() >= 0xD800 && out.back() < 0xDC00) out.pop_back();  // half a pair
-  const auto space = [](wchar_t c) { return std::iswspace(c) != 0; };
+  const auto space = [](wchar_t c) { return std::iswspace(static_cast<std::wint_t>(c)) != 0; };
   while (!out.empty() && space(out.back())) out.pop_back();
   const auto first = std::ranges::find_if_not(out, space);
   out.erase(out.begin(), first);

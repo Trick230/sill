@@ -8,7 +8,7 @@ using namespace sill;
 TEST(SessionRoundTrip) {
   std::vector<Tab> tabs(3);
   tabs[0].url = L"https://a.example/";
-  tabs[0].title = L"Título \U0001F600";
+  tabs[0].title = L"Título \xD83D\xDE00";
   tabs[1].scroll_y = 1234.4;
   tabs[1].url = L"https://b.example/";
   const auto session = DecodeSession(EncodeSession(tabs, 1));

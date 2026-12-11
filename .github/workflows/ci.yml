@@ -31,3 +31,19 @@ jobs:
       - name: Format
         shell: bash
         run: deps/llvm-*/bin/clang-format.exe --dry-run -Werror $(git ls-files "*.cpp" "*.h")
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: deps
+          key: deps-linux-${{ hashFiles('tools/setup.sh') }}
+      - name: Restore dependencies
+        run: tools/setup.sh
+      - name: Build
+        run: tools/build.sh
+      - name: Unit tests
+        run: build/linux/bin/unit_tests

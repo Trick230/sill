@@ -37,7 +37,8 @@ std::wstring PercentEncode(std::wstring_view text) {
 bool StartsWithNoCase(std::wstring_view s, std::wstring_view lower_prefix) {
   if (s.size() < lower_prefix.size()) return false;
   for (size_t i = 0; i < lower_prefix.size(); ++i) {
-    if (std::towlower(s[i]) != lower_prefix[i]) return false;
+    if (static_cast<wchar_t>(std::towlower(static_cast<std::wint_t>(s[i]))) != lower_prefix[i])
+      return false;
   }
   return true;
 }

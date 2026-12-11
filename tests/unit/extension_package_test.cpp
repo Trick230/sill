@@ -1,5 +1,7 @@
 #include "core/extension_package.h"
 
+#include <cstdint>
+
 #include "test.h"
 
 using namespace sill;
