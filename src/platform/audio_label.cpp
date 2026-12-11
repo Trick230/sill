@@ -14,8 +14,8 @@ namespace {
 constexpr GUID kSillGroup = {
     0x9f0b5c1e, 0x6d0d, 0x4e4b, {0x9c, 0x55, 0x3b, 0x1c, 0x7b, 0x0f, 0x51, 0xa2}};
 
-bool LabelOnDevice(IMMDevice* device, std::span<const DWORD> process_ids, const std::wstring& name,
-                   const std::wstring& icon) {
+bool LabelOnDevice(IMMDevice* device, std::span<const uint32_t> process_ids,
+                   const std::wstring& name, const std::wstring& icon) {
   ComPtr<IAudioSessionManager2> manager;
   ComPtr<IAudioSessionEnumerator> sessions;
   int count = 0;
@@ -44,7 +44,7 @@ bool LabelOnDevice(IMMDevice* device, std::span<const DWORD> process_ids, const 
 
 }  // namespace
 
-bool LabelAudioSessions(std::span<const DWORD> process_ids, const std::wstring& name,
+bool LabelAudioSessions(std::span<const uint32_t> process_ids, const std::wstring& name,
                         const std::wstring& icon) {
   ComPtr<IMMDeviceEnumerator> enumerator;
   ComPtr<IMMDeviceCollection> devices;

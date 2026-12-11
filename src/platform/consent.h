@@ -2,11 +2,10 @@
 // finger. For what must not be given to anyone who finds the PC unlocked, such as passwords.
 #pragma once
 
-#include <windows.h>
-
 #include <functional>
 #include <string>
 
+#include "platform/native_window.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -18,7 +17,7 @@ enum class Consent {
 };
 
 // `done` runs once, on the UI thread. `message` says what it is for, in the dialog of Windows.
-void AskConsent(UiThread& ui_thread, HWND window, const std::wstring& message,
+void AskConsent(UiThread& ui_thread, NativeWindow window, const std::wstring& message,
                 std::function<void(Consent)> done);
 
 }  // namespace sill

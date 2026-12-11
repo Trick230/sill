@@ -1,5 +1,7 @@
 #include "platform/shell.h"
 
+#include <windows.h>
+
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
@@ -45,11 +47,11 @@ void StartIn(IFileDialog* dialog, const std::wstring& folder) {
 
 }  // namespace
 
-void OpenPath(HWND parent, const std::wstring& path) {
+void OpenPath(NativeWindow parent, const std::wstring& path) {
   ShellExecuteW(parent, nullptr, path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-void OpenOutside(HWND parent, const std::wstring& uri) {
+void OpenOutside(NativeWindow parent, const std::wstring& uri) {
   // Not a path, nor what Windows runs by itself.
   if (ProgramFor(uri.substr(0, uri.find(L':'))).empty()) return;
   // It is put between quotes in the command of the program: none of it may end them.
@@ -120,7 +122,7 @@ std::string UserLanguage() {
   return out;
 }
 
-std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current) {
+std::optional<std::wstring> PickFolder(NativeWindow parent, const std::wstring& current) {
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {
@@ -133,7 +135,8 @@ std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current)
   return ResultOf(dialog.get(), parent);
 }
 
-std::optional<std::wstring> PickFile(HWND parent, const wchar_t* kind, const wchar_t* pattern) {
+std::optional<std::wstring> PickFile(NativeWindow parent, const wchar_t* kind,
+                                     const wchar_t* pattern) {
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {
@@ -144,7 +147,7 @@ std::optional<std::wstring> PickFile(HWND parent, const wchar_t* kind, const wch
   return ResultOf(dialog.get(), parent);
 }
 
-std::optional<std::wstring> PickSaveName(HWND parent, const std::wstring& suggested) {
+std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring& suggested) {
   ComPtr<IFileSaveDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {

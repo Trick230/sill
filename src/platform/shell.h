@@ -1,19 +1,19 @@
 // What Windows does for files and folders, and the clock of the user.
 #pragma once
 
-#include <windows.h>
-
 #include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
 
+#include "platform/native_window.h"
+
 namespace sill {
 
 // Both only after the user asked for it.
-void OpenPath(HWND parent, const std::wstring& path);
+void OpenPath(NativeWindow parent, const std::wstring& path);
 void ShowInFolder(const std::wstring& path);
-void OpenOutside(HWND parent, const std::wstring& uri);
+void OpenOutside(NativeWindow parent, const std::wstring& uri);
 
 // The program that opens such links, or nothing.
 std::wstring ProgramFor(const std::wstring& scheme);
@@ -24,9 +24,10 @@ std::wstring DownloadsFolder();
 std::string UserLanguage();
 
 // Empty when the user changes their mind.
-std::optional<std::wstring> PickFolder(HWND parent, const std::wstring& current);
-std::optional<std::wstring> PickFile(HWND parent, const wchar_t* kind, const wchar_t* pattern);
-std::optional<std::wstring> PickSaveName(HWND parent, const std::wstring& suggested);
+std::optional<std::wstring> PickFolder(NativeWindow parent, const std::wstring& current);
+std::optional<std::wstring> PickFile(NativeWindow parent, const wchar_t* kind,
+                                     const wchar_t* pattern);
+std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring& suggested);
 
 // The path, or one like "name (2).zip" when it is taken.
 // `taken` says which others are, beside the files there are.

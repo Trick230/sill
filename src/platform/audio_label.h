@@ -4,13 +4,14 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <span>
 #include <string>
 
 namespace sill {
 
 // Names the audio sessions of these processes. False when they have none yet.
-bool LabelAudioSessions(std::span<const DWORD> process_ids, const std::wstring& name,
+bool LabelAudioSessions(std::span<const uint32_t> process_ids, const std::wstring& name,
                         const std::wstring& icon);
 
 }  // namespace sill

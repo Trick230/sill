@@ -81,8 +81,8 @@ void Environment::Finish(ICoreWebView2Environment* environment) {
 
 void Environment::Reset() { environment_.Reset(); }
 
-std::vector<DWORD> Environment::ProcessIds() const {
-  std::vector<DWORD> ids;
+std::vector<uint32_t> Environment::ProcessIds() const {
+  std::vector<uint32_t> ids;
   const auto environment8 = SILL_AS(environment_, ICoreWebView2Environment8);
   ComPtr<ICoreWebView2ProcessInfoCollection> processes;
   if (!environment8 || FAILED(environment8->GetProcessInfos(processes.Out()))) return ids;
@@ -93,7 +93,7 @@ std::vector<DWORD> Environment::ProcessIds() const {
     INT32 id = 0;
     if (SUCCEEDED(processes->GetValueAtIndex(i, info.Out())) &&
         SUCCEEDED(info->get_ProcessId(&id))) {
-      ids.push_back(static_cast<DWORD>(id));
+      ids.push_back(static_cast<uint32_t>(id));
     }
   }
   return ids;
@@ -101,7 +101,7 @@ std::vector<DWORD> Environment::ProcessIds() const {
 
 uint64_t Environment::CommitMb() const {
   uint64_t bytes = 0;
-  for (const DWORD id : ProcessIds()) {
+  for (const uint32_t id : ProcessIds()) {
     const UniqueHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id));
     PROCESS_MEMORY_COUNTERS_EX counters{};
     counters.cb = sizeof(counters);

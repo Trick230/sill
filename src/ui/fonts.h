@@ -5,7 +5,7 @@
 
 #include <dwrite_3.h>
 
-#include "engine/com.h"
+#include "platform/com_ptr.h"
 
 namespace sill {
 

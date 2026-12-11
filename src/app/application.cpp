@@ -126,7 +126,7 @@ int Application::Run(HINSTANCE instance, int show_command) {
     shared_.instance.ForwardToOwner(url);
     return 0;
   }
-  if (!EnsureDirectory(options.data_dir) || !shared_.ui_thread.Create(instance)) return 1;
+  if (!EnsureDirectory(options.data_dir) || !shared_.ui_thread.Create()) return 1;
   LoadSpaces();
   ConnectDownloads();
   OpenWindow(shared_.spaces.active().id, show_command);

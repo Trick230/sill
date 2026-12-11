@@ -37,7 +37,7 @@ class Environment {
   // Forgets a browser process that died, so the next Get starts a new one.
   void Reset();
 
-  std::vector<DWORD> ProcessIds() const;
+  std::vector<uint32_t> ProcessIds() const;
 
   // Memory committed by every engine process, in MB. Zero when none runs.
   uint64_t CommitMb() const;

@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <map>
 
@@ -17,12 +18,12 @@ class UiThread {
   UiThread(const UiThread&) = delete;
   UiThread& operator=(const UiThread&) = delete;
 
-  bool Create(HINSTANCE instance);
+  bool Create();
 
   // Safe to call from inside an engine callback. Tasks still queued at destruction are dropped.
   void Post(std::function<void()> task);
 
-  void PostDelayed(UINT milliseconds, std::function<void()> task);
+  void PostDelayed(uint32_t milliseconds, std::function<void()> task);
 
   // Posts from any thread, and outlives this object.
   std::function<void(std::function<void()>)> Poster() const;

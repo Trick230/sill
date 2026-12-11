@@ -1119,7 +1119,7 @@ void TabHost::LabelSound(int attempts) {
   if (attempts == 0) return;
   ui_thread_.PostDelayed(kLabelDelayMs, [this, alive = std::weak_ptr<int>(alive_), attempts] {
     if (alive.expired()) return;
-    const std::vector<DWORD> ids = environment_.ProcessIds();
+    const std::vector<uint32_t> ids = environment_.ProcessIds();
     if (!LabelAudioSessions(ids, L"Sill", ExecutablePath())) LabelSound(attempts - 1);
   });
 }

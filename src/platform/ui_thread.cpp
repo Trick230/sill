@@ -31,7 +31,8 @@ UiThread::~UiThread() {
   DestroyWindow(hwnd_);
 }
 
-bool UiThread::Create(HINSTANCE instance) {
+bool UiThread::Create() {
+  const HINSTANCE instance = GetModuleHandleW(nullptr);
   WNDCLASSW wc{};
   wc.lpfnWndProc = WndProc;
   wc.hInstance = instance;
@@ -46,7 +47,7 @@ bool UiThread::Create(HINSTANCE instance) {
 
 void UiThread::Post(std::function<void()> task) { PostTo(hwnd_, std::move(task)); }
 
-void UiThread::PostDelayed(UINT milliseconds, std::function<void()> task) {
+void UiThread::PostDelayed(uint32_t milliseconds, std::function<void()> task) {
   const UINT_PTR timer = next_timer_++;
   delayed_.emplace(timer, std::move(task));
   SetTimer(hwnd_, timer, milliseconds, nullptr);

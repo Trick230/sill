@@ -85,7 +85,7 @@ void Wait(UiThread& ui_thread, std::shared_ptr<ComPtr<IConsentOperation>> operat
 
 }  // namespace
 
-void AskConsent(UiThread& ui_thread, HWND window, const std::wstring& message,
+void AskConsent(UiThread& ui_thread, NativeWindow window, const std::wstring& message,
                 std::function<void(Consent)> done) {
   ComPtr<IUserConsentVerifierInterop> interop;
   const String name(L"Windows.Security.Credentials.UI.UserConsentVerifier");

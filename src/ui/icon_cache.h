@@ -11,7 +11,7 @@
 #include <string_view>
 #include <vector>
 
-#include "engine/com.h"
+#include "platform/com_ptr.h"
 
 namespace sill {
 
