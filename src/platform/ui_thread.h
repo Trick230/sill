@@ -31,7 +31,7 @@ class UiThread {
   // Posts from any thread, and outlives this object.
   std::function<void(std::function<void()>)> Poster() const;
 
-  // `callback` runs when Windows reports low memory. Call ArmLowMemory again to be told once more.
+  // `callback` runs when the system reports low memory. Call ArmLowMemory again to be told again.
   void SetLowMemoryCallback(std::function<void()> callback);
   void ArmLowMemory();
 

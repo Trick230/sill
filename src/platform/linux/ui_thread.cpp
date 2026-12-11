@@ -74,26 +74,37 @@ std::string ReadSmallFile(const char* path) {
   return count > 0 ? std::string(buffer, static_cast<size_t>(count)) : std::string();
 }
 
+int OpenTriggered(const std::string& path, const std::string& trigger) {
+  const int fd = open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) return -1;
+  if (write(fd, trigger.data(), trigger.size()) != static_cast<ssize_t>(trigger.size())) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
 // Needs Linux 6.4 for an unprivileged trigger; on any failure there is no notice, and no polling.
 int OpenPressure() {
   const char* watch = std::getenv("MEMORY_PRESSURE_WATCH");
   const char* write_env = std::getenv("MEMORY_PRESSURE_WRITE");
-  const std::string path = PressurePath(watch, ReadSmallFile("/proc/self/cgroup"));
-  const int fd = open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
-  if (fd < 0) return -1;
   std::string trigger(kTrigger, sizeof kTrigger);  // With the NUL, as the kernel docs show.
-  if (watch && *watch && write_env && *write_env) {
-    const std::string text(write_env);
-    const auto decoded = DecodeBase64(std::wstring(text.begin(), text.end()));
-    if (!decoded) {
-      close(fd);
-      return -1;
+  if (watch && *watch) {
+    // systemd hands us a plain file (/dev/null when it is off, which is watched harmlessly); the
+    // FIFO and AF_UNIX variants of its protocol are not supported. No fallback: it chose the file.
+    if (write_env && *write_env) {
+      const std::string text(write_env);
+      const auto decoded = DecodeBase64(std::wstring(text.begin(), text.end()));
+      if (!decoded) return -1;
+      trigger = *decoded;
     }
-    trigger = *decoded;
+    return OpenTriggered(watch, trigger);
   }
-  if (write(fd, trigger.data(), trigger.size()) != static_cast<ssize_t>(trigger.size())) {
-    close(fd);
-    return -1;
+  const std::string path = PressurePath(nullptr, ReadSmallFile("/proc/self/cgroup"));
+  const int fd = OpenTriggered(path, trigger);
+  // The cgroup file may be unreadable (root-owned scope), missing (hybrid layout) or deleted.
+  if (fd < 0 && path != "/proc/pressure/memory") {
+    return OpenTriggered("/proc/pressure/memory", trigger);
   }
   return fd;
 }
@@ -278,6 +289,8 @@ void UiThread::ArmLowMemory() {
   if (!impl_ || impl_->pressure_watch) return;
   if (impl_->pressure_fd < 0) impl_->pressure_fd = pressure_seam::open_fn();
   if (impl_->pressure_fd < 0) return;
+  // A PSI event can be lost once if a higher-priority glib source wins the same iteration; it
+  // recovers at the next window.
   impl_->pressure_watch =
       Watch(impl_->pressure_fd, pressure_seam::events | POLLERR, [this](short happened) {
         Impl* impl = impl_.get();

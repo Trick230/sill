@@ -9,6 +9,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
+#include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
 #endif
@@ -223,8 +224,9 @@ TEST(UiThreadLowMemoryFiresOncePerArm) {
     ui.ArmLowMemory();
     Pump(ui, [&] { return fired > 0; });
     CHECK(fired == 1);
-    // Still readable, but disarmed.
-    Pump(ui, [] { return false; });
+    // Still readable, but disarmed: a few more turns of the loop change nothing.
+    int spins = 0;
+    Pump(ui, [&] { return ++spins > 10; });
     CHECK(fired == 1);
     ui.ArmLowMemory();
     Pump(ui, [&] { return fired > 1; });
@@ -233,5 +235,54 @@ TEST(UiThreadLowMemoryFiresOncePerArm) {
   pressure_seam::open_fn = saved_open;
   pressure_seam::events = saved_events;
   close(pressure_pipe[1]);
+}
+
+TEST(UiThreadLowMemoryCallbackMayArmAgain) {
+  CHECK(pipe(pressure_pipe) == 0);
+  CHECK(write(pressure_pipe[1], "x", 1) == 1);
+  const auto saved_open = pressure_seam::open_fn;
+  const short saved_events = pressure_seam::events;
+  pressure_seam::open_fn = OpenPipe;
+  pressure_seam::events = POLLIN;
+  {
+    UiThread ui;
+    CHECK(ui.Create());
+    int fired = 0;
+    ui.SetLowMemoryCallback([&] {
+      if (++fired < 3) ui.ArmLowMemory();
+    });
+    ui.ArmLowMemory();
+    Pump(ui, [&] { return fired >= 3; });
+    CHECK(fired == 3);
+    int spins = 0;
+    Pump(ui, [&] { return ++spins > 10; });
+    CHECK(fired == 3);
+  }
+  pressure_seam::open_fn = saved_open;
+  pressure_seam::events = saved_events;
+  close(pressure_pipe[1]);
+}
+
+TEST(UiThreadLowMemoryHangupClosesTheFdWithoutCallback) {
+  CHECK(pipe(pressure_pipe) == 0);
+  const int read_end = pressure_pipe[0];
+  const auto saved_open = pressure_seam::open_fn;
+  const short saved_events = pressure_seam::events;
+  pressure_seam::open_fn = OpenPipe;
+  pressure_seam::events = POLLIN;
+  {
+    UiThread ui;
+    CHECK(ui.Create());
+    int fired = 0;
+    ui.SetLowMemoryCallback([&] { ++fired; });
+    ui.ArmLowMemory();
+    close(pressure_pipe[1]);
+    int spins = 0;
+    Pump(ui, [&] { return ++spins > 10 || fcntl(read_end, F_GETFD) < 0; });
+    CHECK(fired == 0);
+    CHECK(fcntl(read_end, F_GETFD) < 0);
+  }
+  pressure_seam::open_fn = saved_open;
+  pressure_seam::events = saved_events;
 }
 #endif
