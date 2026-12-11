@@ -41,7 +41,8 @@ class UiThread {
   void Quit();
 
   // Calls `callback` with the poll events of `fd` (POLLIN, POLLOUT, ...). The source is dropped on
-  // POLLERR, POLLHUP and POLLNVAL. Returns an id for Unwatch, or 0 for a bad fd.
+  // POLLERR, POLLHUP and POLLNVAL, after one last call that must drain the fd. Returns an id for
+  // Unwatch, or 0 for a bad fd.
   uint64_t Watch(int fd, short events, std::function<void(short)> callback);
   void Unwatch(uint64_t id);
 #endif

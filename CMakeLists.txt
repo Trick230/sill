@@ -21,7 +21,7 @@ else()
   # libc++ and libc++abi from the deps LLVM, linked statically; glibc stays dynamic.
   target_compile_options(sill_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>)
   target_link_options(sill_options INTERFACE
-    -stdlib=libc++ -static-libstdc++ -static-libgcc -l:libc++abi.a -l:libunwind.a)
+    -stdlib=libc++ -static-libstdc++ -static-libgcc -l:libc++abi.a -l:libunwind.a -lpthread -ldl -lm -lrt)
 endif()
 # x86-64-v2 is the Windows 11 24H2 baseline, so one binary runs on every PC.
 target_compile_options(sill_options INTERFACE $<$<COMPILE_LANGUAGE:CXX>:

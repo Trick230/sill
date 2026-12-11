@@ -60,7 +60,7 @@ if(WIN32)
   target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 else()
   # glib comes from the sysroot in deps/, never from the host.
-  set(SILL_SYSROOT "${CMAKE_SOURCE_DIR}/deps/sysroot-linux-x86_64-bullseye")
+  set(SILL_SYSROOT "${CMAKE_SYSROOT}")
   target_include_directories(sill_platform SYSTEM PRIVATE
     "${SILL_SYSROOT}/usr/include/glib-2.0"
     "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include")

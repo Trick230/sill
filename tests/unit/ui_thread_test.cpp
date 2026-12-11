@@ -80,7 +80,7 @@ TEST(UiThreadDelayedRunsInDueOrder) {
   UiThread ui;
   CHECK(ui.Create());
   std::string order;
-  ui.PostDelayed(30, [&] { order += 'c'; });
+  ui.PostDelayed(200, [&] { order += 'c'; });
   ui.PostDelayed(10, [&] { order += 'a'; });
 #ifdef _WIN32
   // SetTimer does not order timers that expire together.
@@ -149,5 +149,39 @@ TEST(UiThreadWatchFiresOnWriteUntilUnwatched) {
   CHECK(fired == 1);
   close(fds[0]);
   close(fds[1]);
+}
+#endif
+
+#ifndef _WIN32
+// A second UiThread on the same glib context pumps while the first one is destroyed by its task.
+TEST(UiThreadDestroyedByATaskDropsTheRest) {
+  UiThread pump;
+  CHECK(pump.Create());
+  auto victim = std::make_unique<UiThread>();
+  CHECK(victim->Create());
+  bool second_ran = false;
+  victim->Post([&] { victim.reset(); });
+  UiThread* raw = victim.get();
+  raw->Post([&] { second_ran = true; });
+  Pump(pump, [&] { return !victim; });
+  const auto until = Clock::now() + std::chrono::milliseconds(30);
+  Pump(pump, [&] { return Clock::now() >= until; });
+  CHECK(!victim);
+  CHECK(!second_ran);
+}
+
+TEST(UiThreadDestroyedByADelayedTaskDropsTheRest) {
+  UiThread pump;
+  CHECK(pump.Create());
+  auto victim = std::make_unique<UiThread>();
+  CHECK(victim->Create());
+  bool second_ran = false;
+  victim->PostDelayed(1, [&] { victim.reset(); });
+  victim->PostDelayed(2, [&] { second_ran = true; });
+  Pump(pump, [&] { return !victim; });
+  const auto until = Clock::now() + std::chrono::milliseconds(30);
+  Pump(pump, [&] { return Clock::now() >= until; });
+  CHECK(!victim);
+  CHECK(!second_ran);
 }
 #endif

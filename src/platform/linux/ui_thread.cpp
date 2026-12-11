@@ -64,6 +64,7 @@ struct UiThread::Impl {
   };
 
   ~Impl() {
+    *alive = false;
     for (const guint source : {event_source, timer_source}) {
       if (source) g_source_remove(source);
     }
@@ -100,7 +101,12 @@ struct UiThread::Impl {
       const std::lock_guard<std::mutex> lock(self->queue->mutex);
       batch.swap(self->queue->tasks);
     }
-    for (Task& task : batch) task();
+    const std::shared_ptr<bool> alive = self->alive;
+    for (Task& task : batch) {
+      task();
+      // A task may destroy the UiThread; the rest of the batch is dropped with `batch`.
+      if (!*alive) return G_SOURCE_REMOVE;
+    }
     return G_SOURCE_CONTINUE;
   }
 
@@ -109,10 +115,12 @@ struct UiThread::Impl {
     uint64_t expirations = 0;
     static_cast<void>(read(fd, &expirations, sizeof expirations));
     const int64_t now = NowNanoseconds();
+    const std::shared_ptr<bool> alive = self->alive;
     // Out of the map before it runs, as it may ask for another; those wait for the next round.
     while (!self->timers.empty() && self->timers.begin()->first <= now) {
       auto node = self->timers.extract(self->timers.begin());
       node.mapped()();
+      if (!*alive) return G_SOURCE_REMOVE;
     }
     self->ArmTimer();
     return G_SOURCE_CONTINUE;
@@ -131,7 +139,9 @@ struct UiThread::Impl {
     if (it == self->watches.end()) return G_SOURCE_REMOVE;
     // Held across the call, as the callback may Unwatch itself.
     const std::shared_ptr<std::function<void(short)>> callback = it->second.callback;
+    const std::shared_ptr<bool> alive = self->alive;
     (*callback)(static_cast<short>(condition));
+    if (!*alive) return G_SOURCE_REMOVE;
     if (condition & (G_IO_ERR | G_IO_HUP | G_IO_NVAL)) {
       // The source goes away by returning false below.
       self->watches.erase(id);
@@ -147,7 +157,9 @@ struct UiThread::Impl {
   std::multimap<int64_t, Task> timers;
   std::map<uint64_t, WatchEntry> watches;
   uint64_t next_watch = 1;
-  std::atomic<bool> quit{false};
+  // Shared with running callbacks, which must not touch a destroyed UiThread.
+  std::shared_ptr<bool> alive = std::make_shared<bool>(true);
+  std::shared_ptr<std::atomic<bool>> quit = std::make_shared<std::atomic<bool>>(false);
 };
 
 UiThread::UiThread() = default;
@@ -196,12 +208,17 @@ void UiThread::SetLowMemoryCallback(std::function<void()> callback) {
 void UiThread::ArmLowMemory() {}
 
 void UiThread::Run() {
-  while (!impl_->quit.load()) g_main_context_iteration(nullptr, TRUE);
-  impl_->quit = false;
+  if (!impl_) return;
+  const std::shared_ptr<bool> alive = impl_->alive;
+  const std::shared_ptr<std::atomic<bool>> quit = impl_->quit;
+  while (*alive && !quit->load()) g_main_context_iteration(nullptr, TRUE);
+  // A task may have destroyed this object.
+  if (*alive) *quit = false;
 }
 
 void UiThread::Quit() {
-  impl_->quit = true;
+  if (!impl_) return;
+  *impl_->quit = true;
   g_main_context_wakeup(nullptr);
 }
 
