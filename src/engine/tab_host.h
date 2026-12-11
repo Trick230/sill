@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/discard_policy.h"
+#include "core/geometry.h"
 #include "core/passwords.h"
 #include "core/settings.h"
 #include "core/tab_model.h"
@@ -19,6 +20,7 @@
 #include "engine/page_notice.h"
 #include "engine/permissions.h"
 #include "engine/tab_view_delegate.h"
+#include "platform/native_window.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -29,13 +31,13 @@ class TabView;
 
 class TabHostDelegate {
  public:
-  virtual bool OnHostKey(UINT virtual_key, bool repeated) = 0;
+  virtual bool OnHostKey(uint32_t virtual_key, bool repeated) = 0;
   // At a point of the window. `done` has to be called.
-  virtual void OnHostMenu(std::vector<MenuItem> items, POINT point,
+  virtual void OnHostMenu(std::vector<MenuItem> items, Point point,
                           std::function<void(std::optional<int>)> done) = 0;
   virtual void OnHostFound(int index, int count) = 0;
   // `place` is the control, in the window.
-  virtual void OnHostPick(const PickRequest& request, const RECT& place) = 0;
+  virtual void OnHostPick(const PickRequest& request, const Rect& place) = 0;
   virtual void OnHostPickClosed() = 0;
   virtual void OnHostHeldKey(const std::wstring& key) = 0;
   virtual void OnHostQuestion() = 0;  // another one is in front, or none
@@ -80,7 +82,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   TabHost(const TabHost&) = delete;
   TabHost& operator=(const TabHost&) = delete;
 
-  void Attach(HWND parent, TabHostDelegate* delegate) {
+  void Attach(NativeWindow parent, TabHostDelegate* delegate) {
     parent_ = parent;
     delegate_ = delegate;
   }
@@ -97,10 +99,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   bool tools_visible() const { return tools_shown_; }
   // Room kept at the right for the side panel of an extension; 0 for none.
   void SetSideRoom(int width);
-  RECT SideBounds() const;
+  Rect SideBounds() const;
   // For the tests: 0 none, 1 their place is there, 2 their view, 3 they show the page.
   int tools_stage() const;
-  RECT ToolsGap() const;  // between the page and them, where they are resized
+  Rect ToolsGap() const;  // between the page and them, where they are resized
   void SetToolsWidth(int pixels);
   void SetToolsAllowed(bool allowed);  // not over a page that fills the screen// Closes the tab,
                                        // unless its page asks not to be left and the user stays.
@@ -184,11 +186,11 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   uint32_t BlockedOn(TabId id) const;
   bool IsCertificateIgnored(std::wstring_view url) const;
   bool rules_installed() const { return blocker_.rules_installed(); }
-  void SetBounds(const RECT& bounds);
+  void SetBounds(const Rect& bounds);
   // Of pages that have both.
   void SetColorScheme(ThemeChoice choice);
   void SetCorners(int radius);  // of the pages, in pixels
-  void SetBackground(COLORREF color) { background_ = color; }
+  void SetBackground(const Rgb& color) { background_ = color; }
   void SetWindowVisible(bool visible);
   void FocusPage();
   void NotifyMoved();
@@ -241,9 +243,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnViewCloseRequested(TabId id) override;
   void OnViewProcessGone(TabId id, bool whole_browser) override;
   void OnViewFullscreen(TabId id, bool on) override;
-  void OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+  void OnViewMenu(TabId id, std::vector<MenuItem> items, Point point,
                   std::function<void(std::optional<int>)> done) override;
-  void OnViewInspect(TabId id, POINT point) override;
+  void OnViewInspect(TabId id, Point point) override;
   void OnViewFound(TabId id, int index, int count) override;
   void OnViewAsk(TabId id, Question question, QuestionDone done) override;
   void OnViewPermission(TabId id) override;
@@ -259,7 +261,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void OnViewStatus(TabId id, std::wstring text) override;
   void OnViewZoom(TabId id, double factor) override;
   void OnViewNotice(TabId id, std::shared_ptr<PageNotice> notice, std::wstring origin) override;
-  bool OnViewKey(UINT virtual_key, bool repeated) override;
+  bool OnViewKey(uint32_t virtual_key, bool repeated) override;
   void OnViewFocused() override {
     if (delegate_) delegate_->OnHostPageFocused();
   }
@@ -290,12 +292,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   void FailPage(TabId id, uint32_t generation);
   void NoteVisit(TabId id);
   void ApplyCorners() const;
-  void OpenDevTools(TabId id, std::optional<POINT> inspect);
+  void OpenDevTools(TabId id, std::optional<Point> inspect);
   void CloseDevTools();
   void LayoutTools();
-  RECT Room() const;        // of the pages and the tools, without that of the side panel
-  RECT PageBounds() const;  // without the room of the tools
-  RECT ToolsBounds() const;
+  Rect Room() const;        // of the pages and the tools, without that of the side panel
+  Rect PageBounds() const;  // without the room of the tools
+  Rect ToolsBounds() const;
   void ShowIfActive(TabId id);
   void LabelSound(int attempts);
   void SuspendWhileHidden(bool was_idle);
@@ -340,10 +342,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   TabId held_tab_ = kNoTab;   // whose keys are kept
   uint32_t next_question_ = 1;
   uint32_t next_closing_ = 1;
-  HWND parent_ = nullptr;
+  NativeWindow parent_ = nullptr;
   TabHostDelegate* delegate_ = nullptr;
-  COLORREF background_ = RGB(255, 255, 255);
-  RECT bounds_{};
+  Rgb background_{255, 255, 255};
+  Rect bounds_{};
   ThemeChoice scheme_ = ThemeChoice::kSystem;
   int corners_ = 0;
   bool link_last_ = false;
@@ -351,12 +353,12 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   bool engine_fill_ = true;
   TabId find_tab_ = kNoTab;
   TabId tools_tab_ = kNoTab;
-  HWND tools_window_ = nullptr;  // holds them, so that they are not taken for a page
-  int tools_width_ = 0;          // 0 for the usual part of the room
-  int side_room_ = 0;            // of the side panel of an extension, at the right
+  NativeWindow tools_window_ = nullptr;  // holds them, so that they are not taken for a page
+  int tools_width_ = 0;                  // 0 for the usual part of the room
+  int side_room_ = 0;                    // of the side panel of an extension, at the right
   bool tools_allowed_ = true;
   bool tools_shown_ = false;
-  std::optional<POINT> tools_inspect_;
+  std::optional<Point> tools_inspect_;
   bool window_visible_ = true;
   uint64_t warm_until_ms_ = 0;
   uint32_t hidden_turn_ = 0;  // cancels the pending suspension of an earlier minimize

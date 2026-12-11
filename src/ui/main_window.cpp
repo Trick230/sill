@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "core/url_input.h"
+#include "platform/win/geometry.h"
 #include "ui/back_buffer.h"
 #include "ui/frame_clock.h"
 #include "ui/motion_allowed.h"
@@ -347,8 +348,8 @@ void MainWindow::Layout() {
   panel_.SetCorners(corners);
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   const RECT page = PageRect();
-  host_.SetBounds(page);
-  side_.MoveDocked(host_.SideBounds());
+  host_.SetBounds(ToRect(page));
+  side_.MoveDocked(ToRECT(host_.SideBounds()));
   host_.SetToolsAllowed(!fullscreen_);
   find_.MoveTo(FindCorner(), dpi_);
   dialog_.MoveTo(PageOnScreen(), dpi_);
@@ -497,7 +498,7 @@ void MainWindow::ShowSidePanel(const std::wstring& url) {
   if (again) return;
   if (fullscreen_) OnHostFullscreen(false);
   host_.SetSideRoom(Scale(kSideWidth, dpi_));
-  side_.ShowDocked(url, host_.SideBounds());
+  side_.ShowDocked(url, ToRECT(host_.SideBounds()));
 }
 
 void MainWindow::ShowExtension(const std::wstring& url) {
@@ -586,7 +587,7 @@ Popover::Place MainWindow::CardPlace(InternalPage page) const {
 
 RECT MainWindow::PageBesideTools() const {
   RECT page = PageRect();
-  const RECT tools = host_.ToolsGap();
+  const RECT tools = ToRECT(host_.ToolsGap());
   if (tools.right > tools.left) page.right = tools.left;
   return page;
 }
@@ -641,7 +642,8 @@ void MainWindow::NextAsk() {
                });
 }
 
-void MainWindow::OnHostPick(const PickRequest& request, const RECT& place) {
+void MainWindow::OnHostPick(const PickRequest& request, const Rect& host_place) {
+  const RECT place = ToRECT(host_place);
   RECT control = place;
   MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&control), 2);
   popover_.Hide();
@@ -802,7 +804,7 @@ void MainWindow::ClickProblem(ProblemView::Button button) {
 POINT MainWindow::FindCorner() const {
   const RECT page = PageRect();
   const int gap = Scale(metrics::kGap, dpi_);
-  const RECT tools = host_.ToolsGap();
+  const RECT tools = ToRECT(host_.ToolsGap());
   const LONG right = tools.right > tools.left ? tools.left : page.right;
   POINT corner{right - 2 * gap, page.top + gap};
   ClientToScreen(hwnd_, &corner);
@@ -1179,8 +1181,8 @@ void MainWindow::ShowMenu(std::vector<MenuItem> items, POINT point, Menu::Done d
   menu_.Show(std::move(items), point, dpi_, theme_, HasMotion(), std::move(done));
 }
 
-void MainWindow::OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) {
-  ShowMenu(std::move(items), point, std::move(done));
+void MainWindow::OnHostMenu(std::vector<MenuItem> items, Point point, Menu::Done done) {
+  ShowMenu(std::move(items), ToPOINT(point), std::move(done));
 }
 
 void MainWindow::OnTileMenu(size_t tile, POINT point) {
@@ -1450,7 +1452,7 @@ void MainWindow::OnMouseMove(POINT point) {
 
 void MainWindow::OnClick(POINT point, bool middle) {
   popover_.Hide();
-  const RECT gap = host_.ToolsGap();
+  const RECT gap = ToRECT(host_.ToolsGap());
   if (!middle && PtInRect(&gap, point)) {
     sizing_tools_ = true;
     SetCapture(hwnd_);
@@ -1608,7 +1610,7 @@ void MainWindow::OnThemeChanged() {
   DwmSetWindowAttribute(hwnd_, kSystemBackdropType, &backdrop, sizeof(backdrop));
   field_.SetTheme(theme_);
   if (SuggestsOverPage()) InvalidateSuggestions();
-  host_.SetBackground(theme_.solid);
+  host_.SetBackground(ToRgb(theme_.solid));
   InvalidateRect(hwnd_, nullptr, FALSE);
 }
 
@@ -1886,7 +1888,8 @@ LRESULT MainWindow::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
       POINT point;
       GetCursorPos(&point);
       ScreenToClient(hwnd_, &point);
-      if (const RECT gap = host_.ToolsGap(); LOWORD(lparam) == HTCLIENT && PtInRect(&gap, point)) {
+      if (const RECT gap = ToRECT(host_.ToolsGap());
+          LOWORD(lparam) == HTCLIENT && PtInRect(&gap, point)) {
         SetCursor(LoadCursorW(nullptr, IDC_SIZEWE));
         return TRUE;
       }

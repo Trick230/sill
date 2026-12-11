@@ -10,6 +10,7 @@ add_executable(unit_tests
   unit/filter_lists_test.cpp
   unit/filter_rules_test.cpp
   unit/form_data_test.cpp
+  unit/geometry_test.cpp
   unit/json_test.cpp
   unit/json_text_test.cpp
   unit/menu_item_test.cpp

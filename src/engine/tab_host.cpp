@@ -17,6 +17,7 @@
 #include "engine/webview2/tab_view.h"
 #include "platform/audio_label.h"
 #include "platform/file.h"
+#include "platform/win/geometry.h"
 
 namespace sill {
 namespace {
@@ -173,7 +174,7 @@ void TabHost::ToggleDevTools() {
   }
 }
 
-void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, Point point,
                          std::function<void(std::optional<int>)> done) {
   // Not inside the engine's own call.
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, items = std::move(items), point,
@@ -182,7 +183,7 @@ void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
       done(std::nullopt);
       return;
     }
-    const RECT page = PageBounds();
+    const Rect page = PageBounds();
     if (TabView* view = ViewOf(id)) view->pickers().KeepKeys(true);
     delegate_->OnHostMenu(std::move(items), {page.left + point.x, page.top + point.y},
                           [this, alive, id, done = std::move(done)](std::optional<int> chosen) {
@@ -193,11 +194,11 @@ void TabHost::OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
   });
 }
 
-void TabHost::OnViewInspect(TabId id, POINT point) {
+void TabHost::OnViewInspect(TabId id, Point point) {
   ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id, point] {
     if (alive.expired() || id != model_.active_id()) return;
     if (tools_tab_ == id && tools_) {
-      tools_->Inspect(point);
+      tools_->Inspect(ToPOINT(point));
       tools_->Focus();
     } else {
       OpenDevTools(id, point);
@@ -205,7 +206,7 @@ void TabHost::OnViewInspect(TabId id, POINT point) {
   });
 }
 
-void TabHost::OpenDevTools(TabId id, std::optional<POINT> inspect) {
+void TabHost::OpenDevTools(TabId id, std::optional<Point> inspect) {
   if (!ViewOf(id) || !parent_) return;
   CloseDevTools();
   tools_window_ = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_CLIPCHILDREN, 0, 0, 0, 0,
@@ -245,7 +246,7 @@ void TabHost::OpenDevTools(TabId id, std::optional<POINT> inspect) {
           });
         };
         tools_ = std::make_unique<DevTools>(std::move(controller), *view, std::move(callbacks));
-        if (tools_inspect_) tools_->Inspect(*std::exchange(tools_inspect_, std::nullopt));
+        if (tools_inspect_) tools_->Inspect(ToPOINT(*std::exchange(tools_inspect_, std::nullopt)));
         LayoutTools();
         // Not when the user went elsewhere meanwhile.
         if (tools_shown_ && focus_at_start == GetFocus() && GetForegroundWindow() == parent_) {
@@ -274,7 +275,7 @@ void TabHost::LayoutTools() {
   const bool changed = show != tools_shown_;
   tools_shown_ = show;
   if (tools_window_) {
-    const RECT r = ToolsBounds();
+    const Rect r = ToolsBounds();
     const int width = static_cast<int>(r.right - r.left);
     const int height = static_cast<int>(r.bottom - r.top);
     if (show) {
@@ -295,14 +296,14 @@ void TabHost::LayoutTools() {
   if (delegate_) delegate_->OnHostPageChanged();
 }
 
-RECT TabHost::Room() const {
-  RECT r = bounds_;
+Rect TabHost::Room() const {
+  Rect r = bounds_;
   if (side_room_ > 0) r.right = std::max(r.left, r.right - side_room_ - kToolsGap);
   return r;
 }
 
-RECT TabHost::SideBounds() const {
-  RECT r = bounds_;
+Rect TabHost::SideBounds() const {
+  Rect r = bounds_;
   r.left = std::max(r.left, r.right - side_room_);
   return r;
 }
@@ -313,25 +314,25 @@ void TabHost::SetSideRoom(int width) {
   SetBounds(bounds_);
 }
 
-RECT TabHost::ToolsBounds() const {
-  const RECT room_rect = Room();
+Rect TabHost::ToolsBounds() const {
+  const Rect room_rect = Room();
   const int room = static_cast<int>(room_rect.right - room_rect.left);
   const int wanted = tools_width_ > 0 ? tools_width_ : room * 2 / 5;
-  RECT r = room_rect;
+  Rect r = room_rect;
   r.left = r.right - std::clamp(wanted, room / 5, std::max(room * 4 / 5, room / 5));
   return r;
 }
 
-RECT TabHost::PageBounds() const {
-  RECT r = Room();
+Rect TabHost::PageBounds() const {
+  Rect r = Room();
   if (!tools_shown_) return r;
   r.right = std::max(r.left, ToolsBounds().left - kToolsGap);
   return r;
 }
 
-RECT TabHost::ToolsGap() const {
+Rect TabHost::ToolsGap() const {
   if (!tools_shown_) return {};
-  const RECT page = PageBounds();
+  const Rect page = PageBounds();
   return {page.right, page.top, page.right + kToolsGap, page.bottom};
 }
 
@@ -536,7 +537,7 @@ void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
         if (alive.expired() || !delegate_) return;
         TabView* view = ViewOf(id);
         if (!view) return;
-        const RECT page = PageBounds();
+        const RECT page = ToRECT(PageBounds());
         const LONG left = page.left + request.x;
         const LONG top = page.top + request.y;
         // Only what is seen of it: a page may not cover what is around.
@@ -562,7 +563,7 @@ void TabHost::OnViewPick(TabId id, long long context, PickRequest request) {
         pick_context_ = context;
         pick_turn_ = request.turn;
         pick_origin_ = secret ? request.value : std::wstring();
-        delegate_->OnHostPick(request, seen);
+        delegate_->OnHostPick(request, ToRect(seen));
       });
 }
 
@@ -873,7 +874,7 @@ void TabHost::OnControllerCreated(TabId id, uint32_t generation,
     ui_thread_.Post([unused = std::shared_ptr<EngineController>(std::move(controller))] {});
     return;
   }
-  auto view = std::make_unique<TabView>(id, std::move(controller), this, background_);
+  auto view = std::make_unique<TabView>(id, std::move(controller), this, ToCOLORREF(background_));
   if (!view->valid()) {
     FailPage(id, generation);
     return;
@@ -905,16 +906,16 @@ void TabHost::ShowIfActive(TabId id) {
   const Tab* tab = model_.Find(id);
   if (!tab || tab->IsBlank()) return;  // warmed, nothing to show yet
   if (pages_[id].problem) return;      // drawn by the window
-  view->Show(PageBounds());
+  view->Show(ToRECT(PageBounds()));
   if (corners_ > 0) ApplyCorners();
   const HWND focus = GetFocus();
   if (GetForegroundWindow() == parent_ && (focus == parent_ || !focus)) view->Focus();
 }
 
-void TabHost::SetBounds(const RECT& bounds) {
+void TabHost::SetBounds(const Rect& bounds) {
   bounds_ = bounds;
   if (tools_shown_) LayoutTools();
-  if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(PageBounds());
+  if (TabView* view = ViewOf(model_.active_id())) view->SetBounds(ToRECT(PageBounds()));
   if (corners_ > 0) ApplyCorners();
 }
 
@@ -943,7 +944,7 @@ void TabHost::ApplyCorners() const {
     }
     HRGN region = nullptr;
     if (corners_ > 0) {
-      const RECT page = PageBounds();
+      const Rect page = PageBounds();
       const int width = static_cast<int>(page.right - page.left);
       const int height = static_cast<int>(page.bottom - page.top);
       region = CreateRoundRectRgn(0, 0, width + 1, height + 1, 2 * corners_, 2 * corners_);

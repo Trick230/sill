@@ -202,12 +202,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void OnTabClosing(TabId id) override;
 
   // TabHostDelegate
-  bool OnHostKey(UINT virtual_key, bool repeated) override {
+  bool OnHostKey(uint32_t virtual_key, bool repeated) override {
     return HandleKey(virtual_key, repeated);
   }
-  void OnHostMenu(std::vector<MenuItem> items, POINT point, Menu::Done done) override;
+  void OnHostMenu(std::vector<MenuItem> items, Point point, Menu::Done done) override;
   void OnHostFound(int index, int count) override;
-  void OnHostPick(const PickRequest& request, const RECT& place) override;
+  void OnHostPick(const PickRequest& request, const Rect& place) override;
   void OnHostPickClosed() override;
   void OnHostHeldKey(const std::wstring& key) override;
   void OnHostQuestion() override;

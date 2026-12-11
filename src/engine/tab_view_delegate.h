@@ -1,14 +1,13 @@
 // What a live page tells the host that owns it.
 #pragma once
 
-#include <windows.h>
-
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "core/geometry.h"
 #include "core/menu_item.h"
 #include "core/page_problem.h"
 #include "core/pick.h"
@@ -45,9 +44,9 @@ class TabViewDelegate {
   virtual void OnViewFullscreen(TabId id, bool on) = 0;
   // The page wants a menu, at a point of its own window. `done` has to be called, with the row that
   // was chosen or with nothing.
-  virtual void OnViewMenu(TabId id, std::vector<MenuItem> items, POINT point,
+  virtual void OnViewMenu(TabId id, std::vector<MenuItem> items, Point point,
                           std::function<void(std::optional<int>)> done) = 0;
-  virtual void OnViewInspect(TabId id, POINT point) = 0;         // in pixels of the page
+  virtual void OnViewInspect(TabId id, Point point) = 0;         // in pixels of the page
   virtual void OnViewFound(TabId id, int index, int count) = 0;  // the index is from 1
   // Has to be answered, or taken back.
   virtual void OnViewAsk(TabId id, Question question, QuestionDone done) = 0;
@@ -67,7 +66,7 @@ class TabViewDelegate {
   virtual void OnViewZoom(TabId id, double factor) = 0;        // by the user
   virtual void OnViewNotice(TabId id, std::shared_ptr<PageNotice> notice, std::wstring origin) = 0;
   // True when the key is a Sill shortcut and the page must not see it.
-  virtual bool OnViewKey(UINT virtual_key, bool repeated) = 0;
+  virtual bool OnViewKey(uint32_t virtual_key, bool repeated) = 0;
   virtual void OnViewFocused() = 0;  // the page took the keyboard, as a click on it does
 
  protected:

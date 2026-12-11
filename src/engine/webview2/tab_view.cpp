@@ -14,6 +14,7 @@
 #include "engine/webview2/engine_controller.h"
 #include "engine/webview2/new_window_request.h"
 #include "engine/webview2/page_notice.h"
+#include "platform/win/geometry.h"
 
 namespace sill {
 namespace {
@@ -933,14 +934,14 @@ void TabView::SubscribeMenu() {
             std::vector<MenuItem> items = ItemsOf(collection.get(), view_.get());
             items.push_back(MenuLine());
             items.push_back({.id = kInspectItem, .text = L"Inspect", .keys = {}, .children = {}});
-            delegate_->OnViewMenu(id_, std::move(items), point,
+            delegate_->OnViewMenu(id_, std::move(items), ToPoint(point),
                                   [this, alive = std::weak_ptr<int>(alive_), deferral, point,
                                    kept = ComPtr<ICoreWebView2ContextMenuRequestedEventArgs>::Share(
                                        args)](std::optional<int> chosen) {
                                     if (chosen && *chosen > 0) kept->put_SelectedCommandId(*chosen);
                                     deferral->Complete();
                                     if (chosen == kInspectItem && !alive.expired()) {
-                                      delegate_->OnViewInspect(id_, InPage(point));
+                                      delegate_->OnViewInspect(id_, ToPoint(InPage(point)));
                                     }
                                   });
           })

@@ -10,6 +10,7 @@
 #include "core/download_list.h"
 #include "core/tab_model.h"
 #include "engine/download_start.h"
+#include "platform/native_window.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
@@ -21,7 +22,7 @@ class Downloads {
   Downloads(const Downloads&) = delete;
   Downloads& operator=(const Downloads&) = delete;
 
-  void Attach(HWND parent) { parent_ = parent; }
+  void Attach(NativeWindow parent) { parent_ = parent; }
   // An empty folder is the one of Windows.
   void Configure(std::wstring folder, bool ask_where);
   void SetChanged(std::function<void()> changed) { changed_ = std::move(changed); }
@@ -65,7 +66,7 @@ class Downloads {
   std::wstring folder_;
   bool ask_where_ = false;
   uint64_t told_at_ = 0;
-  HWND parent_ = nullptr;
+  NativeWindow parent_ = nullptr;
   std::function<void()> changed_;
   std::function<void()> started_;
   std::function<bool(TabId, EngineList)> engine_list_;
