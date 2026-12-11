@@ -342,7 +342,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   TabId held_tab_ = kNoTab;   // whose keys are kept
   uint32_t next_question_ = 1;
   uint32_t next_closing_ = 1;
-  NativeWindow parent_ = nullptr;
+  NativeWindow parent_{};
   TabHostDelegate* delegate_ = nullptr;
   Rgb background_{255, 255, 255};
   Rect bounds_{};
@@ -353,9 +353,9 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   bool engine_fill_ = true;
   TabId find_tab_ = kNoTab;
   TabId tools_tab_ = kNoTab;
-  NativeWindow tools_window_ = nullptr;  // holds them, so that they are not taken for a page
-  int tools_width_ = 0;                  // 0 for the usual part of the room
-  int side_room_ = 0;                    // of the side panel of an extension, at the right
+  NativeWindow tools_window_{};  // holds them, so that they are not taken for a page
+  int tools_width_ = 0;          // 0 for the usual part of the room
+  int side_room_ = 0;            // of the side panel of an extension, at the right
   bool tools_allowed_ = true;
   bool tools_shown_ = false;
   std::optional<Point> tools_inspect_;

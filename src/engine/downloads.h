@@ -66,7 +66,7 @@ class Downloads {
   std::wstring folder_;
   bool ask_where_ = false;
   uint64_t told_at_ = 0;
-  NativeWindow parent_ = nullptr;
+  NativeWindow parent_{};
   std::function<void()> changed_;
   std::function<void()> started_;
   std::function<bool(TabId, EngineList)> engine_list_;

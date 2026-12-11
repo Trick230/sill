@@ -1275,7 +1275,7 @@ void TabHost::OnViewFullscreen(TabId id, bool on) {
   if (delegate_ && id == model_.active_id()) delegate_->OnHostFullscreen(on);
 }
 
-bool TabHost::OnViewKey(UINT virtual_key, bool repeated) {
+bool TabHost::OnViewKey(uint32_t virtual_key, bool repeated) {
   return delegate_ && delegate_->OnHostKey(virtual_key, repeated);
 }
 
