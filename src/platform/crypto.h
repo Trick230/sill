@@ -1,4 +1,4 @@
-// Hashes, signatures and protected data, as Windows has them.
+// Hashes, signatures and protected data.
 #pragma once
 
 #include <cstddef>
@@ -16,7 +16,8 @@ bool IsSigned(std::string_view key, std::string_view signature, std::string_view
 
 std::string RandomBytes(size_t count);
 
-// So that only this user of Windows can read it.
+// So that only this user can read it: DPAPI on Windows, a key in the Secret Service on Linux
+// (without one nothing is protected).
 std::optional<std::string> Protect(std::string_view data);
 std::optional<std::string> Unprotect(std::string_view data);
 

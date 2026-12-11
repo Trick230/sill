@@ -59,13 +59,17 @@ target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 if(WIN32)
   target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 else()
-  # glib comes from the sysroot in deps/, never from the host.
+  # glib and NSS come from the sysroot in deps/, never from the host.
   set(SILL_SYSROOT "${CMAKE_SYSROOT}")
   target_include_directories(sill_platform SYSTEM PRIVATE
     "${SILL_SYSROOT}/usr/include/glib-2.0"
-    "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include")
+    "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include"
+    "${SILL_SYSROOT}/usr/include/nss"
+    "${SILL_SYSROOT}/usr/include/nspr")
   target_link_libraries(sill_platform PUBLIC sill_core sill_options
-    PRIVATE "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libglib-2.0.so")
+    PRIVATE "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libglib-2.0.so"
+            "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnss3.so"
+            "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnspr4.so" ${CMAKE_DL_LIBS})
   return()
 endif()
 
