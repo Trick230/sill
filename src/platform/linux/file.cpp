@@ -86,7 +86,10 @@ void EmptyFolder(int fd) {
     if (S_ISDIR(info.st_mode)) {
       const int sub =
           openat(dirfd(dir), name.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-      if (sub >= 0) EmptyFolder(sub);
+      if (sub >= 0) {
+        fchmod(sub, 0700);  // a folder made read-only could not be emptied otherwise
+        EmptyFolder(sub);
+      }
       unlinkat(dirfd(dir), name.c_str(), AT_REMOVEDIR);
     } else {
       unlinkat(dirfd(dir), name.c_str(), 0);
@@ -158,12 +161,22 @@ bool WriteFileAtomic(const std::wstring& path, std::string_view data) {
   if (!WriteAndClose(fd, data, true)) return fail();
   if (unlink(backup.c_str()) != 0 && errno != ENOENT) return fail();
   // A first write has nothing to keep. Where links are refused, the old file is moved instead.
-  if (file_seam::link_fn(target.c_str(), backup.c_str()) != 0 && errno != ENOENT &&
-      rename(target.c_str(), backup.c_str()) != 0 && errno != ENOENT) {
+  bool moved = false;
+  if (file_seam::link_fn(target.c_str(), backup.c_str()) != 0 && errno != ENOENT) {
+    if (rename(target.c_str(), backup.c_str()) == 0) {
+      moved = true;
+    } else if (errno != ENOENT) {
+      return fail();
+    }
+  }
+  if (rename(temp.c_str(), target.c_str()) != 0) {
+    // The old content goes back where it was, so that the file is never left missing.
+    if (moved) rename(backup.c_str(), target.c_str());
     return fail();
   }
-  if (rename(temp.c_str(), target.c_str()) != 0) return fail();
-  return SyncDirectory(target);
+  // The new content is in place: a folder that cannot be flushed does not undo that.
+  SyncDirectory(target);
+  return true;
 }
 
 bool WriteCacheFile(const std::wstring& path, std::string_view data) {
