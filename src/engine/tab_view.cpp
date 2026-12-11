@@ -233,9 +233,8 @@ TabView::TabView(TabId id, ComPtr<ICoreWebView2Controller> controller, TabViewDe
   prompts.ask = [this](Question question, QuestionDone done) {
     delegate_->OnViewAsk(id_, std::move(question), std::move(done));
   };
-  prompts.permission_given = [this](COREWEBVIEW2_PERMISSION_KIND kind, bool allowed) {
-    if (allowed && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
-                    kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA)) {
+  prompts.permission_given = [this](PermissionKind kind, bool allowed) {
+    if (allowed && (kind == PermissionKind::kMicrophone || kind == PermissionKind::kCamera)) {
       capture_granted_ = true;
     }
     delegate_->OnViewPermission(id_);

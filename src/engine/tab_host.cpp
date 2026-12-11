@@ -557,8 +557,8 @@ bool TabHost::MayCapture(const Tab& tab) const {
   return it != permissions_.end() &&
          std::ranges::any_of(it->second, [&tab](const SitePermission& one) {
            return one.allowed &&
-                  (one.kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
-                   one.kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE) &&
+                  (one.kind == PermissionKind::kCamera ||
+                   one.kind == PermissionKind::kMicrophone) &&
                   Host(one.origin) == Host(tab.url);
          });
 }

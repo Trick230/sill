@@ -129,9 +129,10 @@ void Prompts::SubscribePermissions() {
 }
 
 void Prompts::OnPermission(ICoreWebView2PermissionRequestedEventArgs* args) {
-  COREWEBVIEW2_PERMISSION_KIND kind{};
+  COREWEBVIEW2_PERMISSION_KIND engine_kind{};
   CoString uri;
-  args->get_PermissionKind(&kind);
+  args->get_PermissionKind(&engine_kind);
+  const PermissionKind kind = ToPermissionKind(engine_kind);
   args->get_Uri(uri.Out());
   const wchar_t* wish = PermissionWish(kind);
   if (!wish) return;

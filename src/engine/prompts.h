@@ -8,6 +8,7 @@
 
 #include "core/question.h"
 #include "engine/com.h"
+#include "engine/permissions.h"
 
 namespace sill {
 
@@ -15,7 +16,7 @@ class Prompts {
  public:
   struct Callbacks {
     std::function<void(Question, QuestionDone)> ask;
-    std::function<void(COREWEBVIEW2_PERMISSION_KIND kind, bool allowed)> permission_given;
+    std::function<void(PermissionKind kind, bool allowed)> permission_given;
     std::function<void(const std::wstring& uri)> open_outside;  // in the program for it
   };
 
@@ -45,7 +46,7 @@ class Prompts {
   int dialogs_ = 0;
   bool silenced_ = false;
   bool outside_refused_ = false;
-  std::set<COREWEBVIEW2_PERMISSION_KIND> refused_;
+  std::set<PermissionKind> refused_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

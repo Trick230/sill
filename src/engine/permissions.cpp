@@ -7,28 +7,25 @@ namespace sill {
 namespace {
 
 struct Kind {
-  COREWEBVIEW2_PERMISSION_KIND kind;
+  PermissionKind kind;
   const wchar_t* name;
   const wchar_t* wish;
 };
 
 constexpr Kind kKinds[] = {
-    {COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, L"Microphone", L"use your microphone"},
-    {COREWEBVIEW2_PERMISSION_KIND_CAMERA, L"Camera", L"use your camera"},
-    {COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION, L"Location", L"know where you are"},
-    {COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, L"Notifications", L"show notifications"},
-    {COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, L"Clipboard", L"see what you copied"},
-    {COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS, L"Several downloads",
-     L"download several files"},
-    {COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE, L"Files", L"change files on this PC"},
-    {COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS, L"Fonts", L"see the fonts of this PC"},
-    {COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES, L"MIDI devices",
-     L"control your MIDI devices"},
-    {COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT, L"Windows",
-     L"place windows on all your screens"},
+    {PermissionKind::kMicrophone, L"Microphone", L"use your microphone"},
+    {PermissionKind::kCamera, L"Camera", L"use your camera"},
+    {PermissionKind::kGeolocation, L"Location", L"know where you are"},
+    {PermissionKind::kNotifications, L"Notifications", L"show notifications"},
+    {PermissionKind::kClipboardRead, L"Clipboard", L"see what you copied"},
+    {PermissionKind::kMultipleAutomaticDownloads, L"Several downloads", L"download several files"},
+    {PermissionKind::kFileReadWrite, L"Files", L"change files on this PC"},
+    {PermissionKind::kLocalFonts, L"Fonts", L"see the fonts of this PC"},
+    {PermissionKind::kMidiSystemExclusiveMessages, L"MIDI devices", L"control your MIDI devices"},
+    {PermissionKind::kWindowManagement, L"Windows", L"place windows on all your screens"},
 };
 
-const Kind* Find(COREWEBVIEW2_PERMISSION_KIND kind) {
+const Kind* Find(PermissionKind kind) {
   const auto* it = std::ranges::find(kKinds, kind, &Kind::kind);
   return it == std::end(kKinds) ? nullptr : it;
 }
@@ -42,7 +39,45 @@ ComPtr<ICoreWebView2Profile4> ProfileOf(ICoreWebView2* view) {
 
 }  // namespace
 
-const wchar_t* PermissionWish(COREWEBVIEW2_PERMISSION_KIND kind) {
+static_assert(static_cast<int>(PermissionKind::kUnknown) ==
+              COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION);
+static_assert(static_cast<int>(PermissionKind::kMicrophone) ==
+              COREWEBVIEW2_PERMISSION_KIND_MICROPHONE);
+static_assert(static_cast<int>(PermissionKind::kCamera) == COREWEBVIEW2_PERMISSION_KIND_CAMERA);
+static_assert(static_cast<int>(PermissionKind::kGeolocation) ==
+              COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION);
+static_assert(static_cast<int>(PermissionKind::kNotifications) ==
+              COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS);
+static_assert(static_cast<int>(PermissionKind::kOtherSensors) ==
+              COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS);
+static_assert(static_cast<int>(PermissionKind::kClipboardRead) ==
+              COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ);
+static_assert(static_cast<int>(PermissionKind::kMultipleAutomaticDownloads) ==
+              COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS);
+static_assert(static_cast<int>(PermissionKind::kFileReadWrite) ==
+              COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE);
+static_assert(static_cast<int>(PermissionKind::kAutoplay) == COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY);
+static_assert(static_cast<int>(PermissionKind::kLocalFonts) ==
+              COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS);
+static_assert(static_cast<int>(PermissionKind::kMidiSystemExclusiveMessages) ==
+              COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES);
+static_assert(static_cast<int>(PermissionKind::kWindowManagement) ==
+              COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT);
+static_assert(static_cast<int>(PermissionKind::kPersistentStorage) ==
+              COREWEBVIEW2_PERMISSION_KIND_PERSISTENT_STORAGE);
+
+PermissionKind ToPermissionKind(COREWEBVIEW2_PERMISSION_KIND kind) {
+  const int value = static_cast<int>(kind);
+  const bool known = value >= static_cast<int>(PermissionKind::kUnknown) &&
+                     value <= static_cast<int>(PermissionKind::kPersistentStorage);
+  return known ? static_cast<PermissionKind>(value) : PermissionKind::kUnknown;
+}
+
+COREWEBVIEW2_PERMISSION_KIND ToEngineKind(PermissionKind kind) {
+  return static_cast<COREWEBVIEW2_PERMISSION_KIND>(static_cast<int>(kind));
+}
+
+const wchar_t* PermissionWish(PermissionKind kind) {
   const Kind* known = Find(kind);
   return known ? known->wish : nullptr;
 }
@@ -62,13 +97,15 @@ void ListPermissions(ICoreWebView2* view, std::function<void(std::vector<SitePer
                         ComPtr<ICoreWebView2PermissionSetting> setting;
                         CoString origin;
                         SitePermission one;
+                        COREWEBVIEW2_PERMISSION_KIND engine_kind{};
                         COREWEBVIEW2_PERMISSION_STATE state{};
                         if (FAILED(list->GetValueAtIndex(i, setting.Out())) ||
-                            FAILED(setting->get_PermissionKind(&one.kind)) ||
+                            FAILED(setting->get_PermissionKind(&engine_kind)) ||
                             FAILED(setting->get_PermissionState(&state)) ||
                             FAILED(setting->get_PermissionOrigin(origin.Out()))) {
                           continue;
                         }
+                        one.kind = ToPermissionKind(engine_kind);
                         const Kind* known = Find(one.kind);
                         if (!known || state == COREWEBVIEW2_PERMISSION_STATE_DEFAULT) continue;
                         one.origin = origin.c_str();
@@ -86,7 +123,8 @@ void ForgetPermission(ICoreWebView2* view, const SitePermission& permission,
   const auto profile = ProfileOf(view);
   if (!profile) return;
   profile->SetPermissionState(
-      permission.kind, permission.origin.c_str(), COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+      ToEngineKind(permission.kind), permission.origin.c_str(),
+      COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
       SILL_CALLBACK(SetPermissionStateCompletedHandler, [done = std::move(done)](HRESULT) {
         done();
       }).get());

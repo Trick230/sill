@@ -9,15 +9,36 @@
 
 namespace sill {
 
+// What a site can ask for. The numbers are those of the engine, so a stored one stays valid.
+enum class PermissionKind : int {
+  kUnknown = 0,
+  kMicrophone,
+  kCamera,
+  kGeolocation,
+  kNotifications,
+  kOtherSensors,
+  kClipboardRead,
+  kMultipleAutomaticDownloads,
+  kFileReadWrite,
+  kAutoplay,
+  kLocalFonts,
+  kMidiSystemExclusiveMessages,
+  kWindowManagement,
+  kPersistentStorage,
+};
+
+PermissionKind ToPermissionKind(COREWEBVIEW2_PERMISSION_KIND kind);
+COREWEBVIEW2_PERMISSION_KIND ToEngineKind(PermissionKind kind);
+
 struct SitePermission {
   std::wstring origin;
   std::wstring name;
-  COREWEBVIEW2_PERMISSION_KIND kind{};
+  PermissionKind kind{};
   bool allowed = false;
 };
 
 // What a site wants, after its name: "use your camera". Null for those that are left to the engine.
-const wchar_t* PermissionWish(COREWEBVIEW2_PERMISSION_KIND kind);
+const wchar_t* PermissionWish(PermissionKind kind);
 
 // Of the profile of the page. Not called when the engine cannot tell.
 void ListPermissions(ICoreWebView2* view, std::function<void(std::vector<SitePermission>)> done);
