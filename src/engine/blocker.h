@@ -29,7 +29,7 @@ class Blocker {
     std::vector<std::wstring> trusted;
     std::wstring user_filters;  // a file of the user's own, never trusted; empty for none
   };
-  // A live page of a store, or null when there is none.
+  // The engine profile of a store with a live page, or null when there is none.
   using StoreProvider = std::function<StoreHandle(const std::wstring& store)>;
 
   Blocker(UiThread& ui_thread, Config config, StoreProvider store_of);

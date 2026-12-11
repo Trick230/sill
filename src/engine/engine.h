@@ -22,7 +22,7 @@ namespace sill {
 // The pages of a window.
 class EngineUser {
  public:
-  // A live page of a store, or null when there is none.
+  // The engine profile of a store with a live page, or null when there is none.
   virtual StoreHandle StoreIn(const std::wstring& store) const = 0;
   virtual void OnScriptsChanged() = 0;
   virtual void OnEngineGone() = 0;  // with every page

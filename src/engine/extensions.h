@@ -27,7 +27,7 @@ class Extensions {
  public:
   struct Config {
     std::wstring dir;
-    // A live page of a store, or null when there is none.
+    // The engine profile of a store with a live page, or null when there is none.
     std::function<StoreHandle(const std::wstring& store)> store_of;
     std::function<void()> on_changed;
   };
