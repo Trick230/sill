@@ -126,4 +126,4 @@ sessions after that (7.1 to 7.2 MB against 6.9 to 7.1 MB without).
 - `tests\e2e\hidden.ps1 tests\e2e\run.ps1`, on a desktop of its own so that no window is seen (`-Shots DIR` saves
   screenshots, `-NoLimits` skips the memory limits)
 - On Linux, only `src/core` and its unit tests build for now: `tools/setup.sh`, `tools/build.sh` (`--sanitize`), `build/linux/bin/unit_tests`
-- Windows can cross-build the same Linux core and tests with `tools\setup.ps1` and `tools\build.ps1 -Linux` into `build/linux` (admin or Developer Mode needed to extract the sysroot)
+- Windows can cross-build the same Linux core and tests with `tools\setup.ps1 -Linux` and `tools\build.ps1 -Linux` into `build/linux` (admin or Developer Mode needed to extract the sysroot)

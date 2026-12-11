@@ -1,5 +1,7 @@
 # Restores every build dependency into deps/, inside the project folder.
 # Nothing is installed on the system. Versions and hashes are pinned here.
+# -Linux also fetches the Linux cross-build pieces (about 2 GB download).
+param([switch]$Linux)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -30,6 +32,8 @@ $packages = @(
      only=@('include/c++', 'include/x86_64-unknown-linux-gnu', 'lib/x86_64-unknown-linux-gnu/libc++.a',
             'lib/x86_64-unknown-linux-gnu/libc++abi.a', 'lib/x86_64-unknown-linux-gnu/libunwind.a') }
 )
+
+if (-not $Linux) { $packages = @($packages | Where-Object { $_.name -notlike '*-linux-*' }) }
 
 New-Item -ItemType Directory -Force $deps | Out-Null
 foreach ($p in $packages) {

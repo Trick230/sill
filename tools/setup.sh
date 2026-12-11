@@ -24,7 +24,21 @@ for p in "${packages[@]}"; do
   if [ "$got" != "$sha" ]; then echo "Hash mismatch for $name: $got" >&2; exit 1; fi
   mkdir "$dir"
   case "$kind" in
-    tar.zst) tar --use-compress-program="zstd -d --long=31" -xf "$archive" -C "$dir" --strip-components="$strip" ;;
+    tar.zst)
+      # Only what build.sh and CMake use of the LLVM release (the full tree is many GB):
+      # the compiler driver and its real binary, lld, the binutils-like tools, the clang resource
+      # dir (headers, builtins, sanitizer runtimes), the libc++ headers and static libs, and
+      # lib/ shared libs. Top-level lib/*.a (LLVM/clang static libs) are skipped.
+      members=()
+      if [ "$name" = llvm ]; then
+        members=(--wildcards --no-wildcards-match-slash --exclude='LLVM-*/lib/*.a'
+          'LLVM-*/bin/clang' 'LLVM-*/bin/clang++' 'LLVM-*/bin/clang-cpp' 'LLVM-*/bin/clang-[0-9]*'
+          'LLVM-*/bin/lld' 'LLVM-*/bin/ld.lld' 'LLVM-*/bin/llvm-ar' 'LLVM-*/bin/llvm-ranlib'
+          'LLVM-*/bin/llvm-nm' 'LLVM-*/bin/llvm-objcopy' 'LLVM-*/bin/llvm-strip'
+          'LLVM-*/bin/llvm-readelf' 'LLVM-*/bin/llvm-objdump' 'LLVM-*/bin/llvm-symbolizer'
+          'LLVM-*/lib' 'LLVM-*/include/c++' 'LLVM-*/include/x86_64-unknown-linux-gnu')
+      fi
+      tar --use-compress-program="zstd -d --long=31" -xf "$archive" -C "$dir" --strip-components="$strip" "${members[@]}" ;;
     tar.gz) tar -xzf "$archive" -C "$dir" --strip-components="$strip" ;;
     zip) unzip -q "$archive" -d "$dir"; chmod +x "$dir/ninja" ;;
   esac
