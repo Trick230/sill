@@ -22,7 +22,7 @@ class ExtensionView {
     std::function<void()> on_loaded;                            // navigation completed
     std::function<void(const std::wstring& json)> on_attached;  // Target.attachedToTarget params
   };
-  // Nothing on the protocol, or nothing at all: nullopt.
+  // Nothing on the protocol, or nothing at all: nullopt. May be called before the call returns.
   using Answer = std::function<void(std::optional<std::wstring> json)>;
 
   struct Impl;
