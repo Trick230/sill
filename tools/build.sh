@@ -20,7 +20,7 @@ export PATH="$llvm:$d/ninja-1.13.2:/usr/bin:/bin"
 # CMake caches absolute paths: a copied project folder must be reconfigured.
 args=(-S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=None
   "-DCMAKE_CXX_COMPILER=$llvm/clang++" "-DSILL_SANITIZE=$sanitize"
-  "-DCMAKE_SYSROOT=$d/sysroot-linux-x86_64-bullseye" "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld")
+  "-DCMAKE_SYSROOT=$d/sysroot-linux-x86_64-bullseye" "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -unwindlib=none")
 cache="$build/CMakeCache.txt"
 if [ -f "$cache" ] && ! grep -qxF "CMAKE_HOME_DIRECTORY:INTERNAL=$root" "$cache"; then
   args+=(--fresh)
