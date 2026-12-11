@@ -7,9 +7,11 @@ add_executable(unit_tests
   unit/daily_use_test.cpp
   unit/discard_policy_test.cpp
   unit/extension_package_test.cpp
+  unit/file_test.cpp
   unit/filter_lists_test.cpp
   unit/filter_rules_test.cpp
   unit/form_data_test.cpp
+  unit/free_path_test.cpp
   unit/geometry_test.cpp
   unit/json_test.cpp
   unit/json_text_test.cpp
@@ -28,7 +30,7 @@ add_executable(unit_tests
   unit/url_input_test.cpp
   unit/url_skip_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
-target_link_libraries(unit_tests PRIVATE sill_core)
+target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
 
 if(WIN32)
   # Used by the e2e checks of screen readers.

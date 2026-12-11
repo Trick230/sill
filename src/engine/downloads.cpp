@@ -4,6 +4,7 @@
 #include <cwchar>
 #include <utility>
 
+#include "core/free_path.h"
 #include "core/url_input.h"
 #include "engine/webview2/download_start.h"
 #include "platform/file.h"
@@ -99,9 +100,10 @@ void Downloads::OnStarting(TabId tab, DownloadStart& start, bool is_private) {
   std::wstring path = start.Path();
   if (!folder_.empty() && FileExists(folder_)) {
     path = FreePath(folder_ + L'\\' + FileName(path), [this](const std::wstring& other) {
-      return std::ranges::any_of(list_.items(), [&other](const Download& item) {
-        return item.IsActive() && lstrcmpiW(item.path.c_str(), other.c_str()) == 0;
-      });
+      return FileExists(other) ||
+             std::ranges::any_of(list_.items(), [&other](const Download& item) {
+               return item.IsActive() && lstrcmpiW(item.path.c_str(), other.c_str()) == 0;
+             });
     });
     start.SetPath(path);
   }

@@ -29,11 +29,6 @@ std::optional<std::wstring> PickFile(NativeWindow parent, const wchar_t* kind,
                                      const wchar_t* pattern);
 std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring& suggested);
 
-// The path, or one like "name (2).zip" when it is taken.
-// `taken` says which others are, beside the files there are.
-std::wstring FreePath(const std::wstring& path,
-                      const std::function<bool(const std::wstring&)>& taken);
-
 int64_t UnixNow();
 int64_t UtcOffsetSeconds();  // that local time is ahead, now
 

@@ -159,19 +159,6 @@ std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring
   return ResultOf(dialog.get(), parent);
 }
 
-std::wstring FreePath(const std::wstring& path,
-                      const std::function<bool(const std::wstring&)>& taken) {
-  if (!FileExists(path) && !taken(path)) return path;
-  const size_t slash = path.find_last_of(L'\\');
-  size_t dot = path.find_last_of(L'.');
-  if (dot == std::wstring::npos || (slash != std::wstring::npos && dot < slash)) dot = path.size();
-  for (int i = 2; i < 1'000; ++i) {
-    std::wstring other = path.substr(0, dot) + L" (" + std::to_wstring(i) + L")" + path.substr(dot);
-    if (!FileExists(other) && !taken(other)) return other;
-  }
-  return path;
-}
-
 int64_t UnixNow() {
   FILETIME now;
   GetSystemTimeAsFileTime(&now);

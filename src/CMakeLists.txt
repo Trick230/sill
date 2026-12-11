@@ -10,6 +10,7 @@ add_library(sill_core STATIC
   core/filter_lists.cpp
   core/filter_rules.cpp
   core/form_data.cpp
+  core/free_path.cpp
   core/history.cpp
   core/json.cpp
   core/json_text.cpp
@@ -40,6 +41,7 @@ if(WIN32)
     platform/win/crypto.cpp
     platform/win/file.cpp
     platform/win/http.cpp
+    platform/win/mapped_file.cpp
     platform/win/shell.cpp
     platform/win/ui_thread.cpp)
 else()
@@ -49,6 +51,7 @@ else()
     platform/linux/crypto.cpp
     platform/linux/file.cpp
     platform/linux/http.cpp
+    platform/linux/mapped_file.cpp
     platform/linux/shell.cpp)
 endif()
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
