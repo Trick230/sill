@@ -5,7 +5,7 @@
 #include <utility>
 
 #include "core/url_input.h"
-#include "engine/permissions.h"
+#include "engine/webview2_permissions.h"
 #include "platform/shell.h"
 
 namespace sill {

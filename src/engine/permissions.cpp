@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "engine/webview2_engine_store.h"
+#include "engine/webview2_permissions.h"
 
 namespace sill {
 namespace {

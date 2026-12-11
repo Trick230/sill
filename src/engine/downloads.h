@@ -9,7 +9,6 @@
 
 #include "core/download_list.h"
 #include "core/tab_model.h"
-#include "engine/com.h"
 #include "engine/download_start.h"
 #include "platform/ui_thread.h"
 
@@ -18,6 +17,7 @@ namespace sill {
 class Downloads {
  public:
   Downloads(UiThread& ui_thread, std::wstring list_path);
+  ~Downloads();
   Downloads(const Downloads&) = delete;
   Downloads& operator=(const Downloads&) = delete;
 
@@ -58,7 +58,7 @@ class Downloads {
   void Update(uint32_t id);
   void Ask(uint32_t id);  // when it still waits
   void Changed(bool save);
-  ICoreWebView2DownloadOperation* OperationOf(uint32_t id) const;
+  struct Backend;  // what the engine holds for each download
 
   UiThread& ui_thread_;
   std::wstring list_path_;
@@ -72,7 +72,7 @@ class Downloads {
   std::map<uint32_t, TabId> tabs_;  // of those the engine may ask about
   std::set<uint32_t> asked_;        // those that it does, or will when they are still checked
   DownloadList list_;
-  std::map<uint32_t, ComPtr<ICoreWebView2DownloadOperation>> operations_;
+  std::unique_ptr<Backend> backend_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
 };
 

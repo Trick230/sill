@@ -9,8 +9,11 @@
 #include "core/json_text.h"
 #include "core/url_input.h"
 #include "core/utf.h"
+#include "engine/dev_tools.h"
+#include "engine/tab_view.h"
 #include "engine/webview2_engine_controller.h"
 #include "engine/webview2_engine_store.h"
+#include "engine/webview2_environment.h"
 #include "engine/webview2_extension_view.h"
 #include "platform/audio_label.h"
 #include "platform/file.h"
@@ -1230,6 +1233,13 @@ void TabHost::OnEngineGone() {
   delegate_->OnHostPageChanged();
 }
 
+TabHost::Moved::Moved() = default;
+TabHost::Moved::~Moved() = default;
+TabHost::Moved::Moved(Moved&&) noexcept = default;
+TabHost::Moved& TabHost::Moved::operator=(Moved&&) noexcept = default;
+
+uint64_t TabHost::CommitMb() const { return environment_.CommitMb(); }
+
 std::optional<TabHost::Moved> TabHost::Take(TabId id) {
   if (id == tools_tab_) CloseDevTools();
   if (id == held_tab_) HoldKeys(false);
@@ -1244,9 +1254,11 @@ std::optional<TabHost::Moved> TabHost::Take(TabId id) {
     delegate_->OnHostLoading(id, false);
   }
   if (!page.view || page.problem) return std::nullopt;  // it starts again there
-  return Moved{.view = std::move(page.view),
-               .store = std::move(page.store),
-               .visited = std::move(page.visited)};
+  Moved moved;
+  moved.view = std::move(page.view);
+  moved.store = std::move(page.store);
+  moved.visited = std::move(page.visited);
+  return moved;
 }
 
 void TabHost::Put(TabId id, Moved moved) {

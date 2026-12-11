@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 
-#include "engine/com.h"
 #include "engine/engine_store.h"
 
 namespace sill {
@@ -27,9 +26,6 @@ enum class PermissionKind : int {
   kWindowManagement,
   kPersistentStorage,
 };
-
-PermissionKind ToPermissionKind(COREWEBVIEW2_PERMISSION_KIND kind);
-COREWEBVIEW2_PERMISSION_KIND ToEngineKind(PermissionKind kind);
 
 struct SitePermission {
   std::wstring origin;

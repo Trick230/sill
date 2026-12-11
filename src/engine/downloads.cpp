@@ -60,10 +60,23 @@ DownloadFailure FailureOf(COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason) {
 
 }  // namespace
 
+struct Downloads::Backend {
+  std::map<uint32_t, ComPtr<ICoreWebView2DownloadOperation>> operations;
+
+  ICoreWebView2DownloadOperation* Of(uint32_t id) const {
+    const auto it = operations.find(id);
+    return it == operations.end() ? nullptr : it->second.get();
+  }
+};
+
 Downloads::Downloads(UiThread& ui_thread, std::wstring list_path)
-    : ui_thread_(ui_thread), list_path_(std::move(list_path)) {
+    : ui_thread_(ui_thread),
+      list_path_(std::move(list_path)),
+      backend_(std::make_unique<Backend>()) {
   list_.Decode(ReadWholeFile(list_path_).value_or(""));
 }
+
+Downloads::~Downloads() = default;
 
 void Downloads::Configure(std::wstring folder, bool ask_where) {
   folder_ = std::move(folder);
@@ -117,7 +130,7 @@ void Downloads::RemovePrivate() {
   }
   for (const uint32_t id : ids) {
     Cancel(id);
-    operations_.erase(id);
+    backend_->operations.erase(id);
   }
   list_.RemoveTransient();
   if (!ids.empty()) Changed(true);
@@ -135,7 +148,7 @@ void Downloads::Follow(TabId tab, DownloadStart& start, const std::wstring& path
   download.path = path;
   download.transient = is_private;
   const uint32_t id = list_.Add(std::move(download));
-  operations_[id] = operation;
+  backend_->operations[id] = operation;
   if (!start.Handled()) {
     tabs_[id] = tab;
   }
@@ -162,7 +175,7 @@ void Downloads::Follow(TabId tab, DownloadStart& start, const std::wstring& path
 
 void Downloads::Update(uint32_t id) {
   Download* download = list_.Find(id);
-  ICoreWebView2DownloadOperation* operation = OperationOf(id);
+  ICoreWebView2DownloadOperation* operation = backend_->Of(id);
   if (!download || !operation) return;
   operation->get_BytesReceived(&download->received);
   operation->get_TotalBytesToReceive(&download->total);
@@ -213,7 +226,7 @@ void Downloads::Update(uint32_t id) {
     }
     // Not inside the operation's own event.
     ui_thread_.Post([this, alive = std::weak_ptr<int>(alive_), id] {
-      if (!alive.expired()) operations_.erase(id);
+      if (!alive.expired()) backend_->operations.erase(id);
     });
   }
   Changed(tell);
@@ -227,13 +240,8 @@ void Downloads::Changed(bool save) {
   if (changed_) changed_();
 }
 
-ICoreWebView2DownloadOperation* Downloads::OperationOf(uint32_t id) const {
-  const auto it = operations_.find(id);
-  return it == operations_.end() ? nullptr : it->second.get();
-}
-
 void Downloads::OnEngineGone() {
-  operations_.clear();
+  backend_->operations.clear();
   tabs_.clear();
   asked_.clear();
   std::vector<uint32_t> lost;
@@ -262,17 +270,17 @@ void Downloads::Answer(uint32_t id) {
 }
 
 void Downloads::Pause(uint32_t id) {
-  if (auto* operation = OperationOf(id)) operation->Pause();
+  if (auto* operation = backend_->Of(id)) operation->Pause();
   Update(id);
 }
 
 void Downloads::Resume(uint32_t id) {
-  if (auto* operation = OperationOf(id)) operation->Resume();
+  if (auto* operation = backend_->Of(id)) operation->Resume();
   Update(id);
 }
 
 void Downloads::Cancel(uint32_t id) {
-  if (auto* operation = OperationOf(id)) operation->Cancel();
+  if (auto* operation = backend_->Of(id)) operation->Cancel();
   Update(id);
 }
 

@@ -19,6 +19,8 @@
 
 namespace sill {
 
+class Environment;
+
 // The pages of a window.
 class EngineUser {
  public:
@@ -48,6 +50,7 @@ class Engine {
   };
 
   Engine(UiThread& ui_thread, Config config);
+  ~Engine();
   Engine(const Engine&) = delete;
   Engine& operator=(const Engine&) = delete;
 
@@ -56,7 +59,7 @@ class Engine {
   void Remove(EngineUser* user) { std::erase(users_, user); }
   StoreHandle StoreOf(const std::wstring& store) const;
 
-  Environment& environment() { return environment_; }
+  Environment& environment() { return *environment_; }
   Blocker& blocker() { return blocker_; }
   Extensions& extensions() { return extensions_; }
   SiteZoom& zoom() { return zoom_; }
@@ -81,7 +84,7 @@ class Engine {
   std::function<void(const SiteZoom&)> on_zoom_;
   std::function<void()> on_gone_;
   std::shared_ptr<int> alive_ = std::make_shared<int>(0);
-  Environment environment_;
+  std::unique_ptr<Environment> environment_;
   Blocker blocker_;
   Extensions extensions_;
 };

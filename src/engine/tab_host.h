@@ -14,15 +14,18 @@
 #include "core/passwords.h"
 #include "core/settings.h"
 #include "core/tab_model.h"
-#include "engine/dev_tools.h"
 #include "engine/engine.h"
 #include "engine/extension_events.h"
 #include "engine/page_notice.h"
 #include "engine/permissions.h"
-#include "engine/tab_view.h"
+#include "engine/tab_view_delegate.h"
 #include "platform/ui_thread.h"
 
 namespace sill {
+
+class DevTools;
+class EngineController;
+class TabView;
 
 class TabHostDelegate {
  public:
@@ -192,6 +195,10 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
 
   // The live page of a tab that goes to another window, or nothing.
   struct Moved {
+    Moved();
+    ~Moved();
+    Moved(Moved&&) noexcept;
+    Moved& operator=(Moved&&) noexcept;
     std::unique_ptr<TabView> view;
     std::wstring store;
     std::wstring visited;
@@ -205,7 +212,7 @@ class TabHost : public TabModelObserver, public TabViewDelegate, public EngineUs
   PageStatus ActiveStatus() const;
   size_t live_count() const;
   size_t suspended_count() const;
-  uint64_t CommitMb() const { return environment_.CommitMb(); }
+  uint64_t CommitMb() const;
 
   // TabModelObserver
   void OnTabsChanged() override {}

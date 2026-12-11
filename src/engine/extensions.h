@@ -5,11 +5,11 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/extension_package.h"
-#include "engine/com.h"
 #include "engine/engine_store.h"
 #include "platform/ui_thread.h"
 
@@ -54,13 +54,9 @@ class Extensions {
   void Forget(const std::wstring& store);
 
  private:
-  using Found = std::function<void(ICoreWebView2BrowserExtension* extension)>;
-
   void Load(const std::wstring& store);
   void Save(const std::wstring& store);
   std::wstring ListPath(const std::wstring& store) const;
-  ComPtr<ICoreWebView2Profile7> ProfileOf(const std::wstring& store) const;
-  void Find(const std::wstring& store, const std::string& id, Found found);
   void RemoveUnused();
 
   UiThread& ui_thread_;

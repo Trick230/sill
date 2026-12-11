@@ -1,9 +1,10 @@
-#include "engine/environment.h"
+#include <windows.h>
 
 #include <psapi.h>
 
 #include "engine/environment_options.h"
 #include "engine/webview2_engine_controller.h"
+#include "engine/webview2_environment.h"
 #include "platform/handle.h"
 
 namespace sill {

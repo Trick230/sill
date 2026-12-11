@@ -107,6 +107,43 @@ Fetched FetchPackage(const StoreItem& item, const std::wstring& dir) {
   return {std::move(info), {}};
 }
 
+using StoreOf = std::function<StoreHandle(const std::wstring& store)>;
+using Found = std::function<void(ICoreWebView2BrowserExtension* extension)>;
+
+ComPtr<ICoreWebView2Profile7> ProfileOf(const StoreOf& store_of, const std::wstring& store) {
+  const StoreHandle handle = store_of(store);
+  if (!handle) return {};
+  return SILL_AS(handle->profile, ICoreWebView2Profile7);
+}
+
+void FindExtension(const StoreOf& store_of, const std::weak_ptr<int>& alive,
+                   const std::wstring& store, const std::string& id, Found found) {
+  const auto profile = ProfileOf(store_of, store);
+  if (!profile) {
+    found(nullptr);
+    return;
+  }
+  const HRESULT result = profile->GetBrowserExtensions(
+      SILL_CALLBACK(ProfileGetBrowserExtensionsCompletedHandler,
+                    [alive, id, found](HRESULT status, ICoreWebView2BrowserExtensionList* list) {
+                      if (alive.expired()) return;
+                      UINT count = 0;
+                      if (SUCCEEDED(status) && list) list->get_Count(&count);
+                      for (UINT i = 0; i < count; ++i) {
+                        ComPtr<ICoreWebView2BrowserExtension> extension;
+                        CoString own;
+                        if (SUCCEEDED(list->GetValueAtIndex(i, extension.Out())) &&
+                            SUCCEEDED(extension->get_Id(own.Out())) && ToUtf8(own.c_str()) == id) {
+                          found(extension.get());
+                          return;
+                        }
+                      }
+                      found(nullptr);
+                    })
+          .get());
+  if (FAILED(result)) found(nullptr);
+}
+
 }  // namespace
 
 Extensions::Extensions(UiThread& ui_thread, Config config)
@@ -185,14 +222,8 @@ void Extensions::Fetch(const StoreItem& item,
   }).detach();
 }
 
-ComPtr<ICoreWebView2Profile7> Extensions::ProfileOf(const std::wstring& store) const {
-  const StoreHandle handle = config_.store_of(store);
-  if (!handle) return {};
-  return SILL_AS(handle->profile, ICoreWebView2Profile7);
-}
-
 void Extensions::Install(const std::wstring& store, ExtensionInfo info, Done done) {
-  const auto profile = ProfileOf(store);
+  const auto profile = ProfileOf(config_.store_of, store);
   if (!profile) {
     done(L"Open a page first.");
     return;
@@ -230,90 +261,67 @@ void Extensions::Install(const std::wstring& store, ExtensionInfo info, Done don
   if (FAILED(result)) done(L"The engine did not accept the extension.");
 }
 
-void Extensions::Find(const std::wstring& store, const std::string& id, Found found) {
-  const auto profile = ProfileOf(store);
-  if (!profile) {
-    found(nullptr);
-    return;
-  }
-  const HRESULT result = profile->GetBrowserExtensions(
-      SILL_CALLBACK(ProfileGetBrowserExtensionsCompletedHandler,
-                    [alive = std::weak_ptr<int>(alive_), id, found](
-                        HRESULT status, ICoreWebView2BrowserExtensionList* list) {
-                      if (alive.expired()) return;
-                      UINT count = 0;
-                      if (SUCCEEDED(status) && list) list->get_Count(&count);
-                      for (UINT i = 0; i < count; ++i) {
-                        ComPtr<ICoreWebView2BrowserExtension> extension;
-                        CoString own;
-                        if (SUCCEEDED(list->GetValueAtIndex(i, extension.Out())) &&
-                            SUCCEEDED(extension->get_Id(own.Out())) && ToUtf8(own.c_str()) == id) {
-                          found(extension.get());
-                          return;
-                        }
-                      }
-                      found(nullptr);
-                    })
-          .get());
-  if (FAILED(result)) found(nullptr);
-}
-
 void Extensions::Remove(const std::wstring& store, const std::string& id, Done done) {
-  if (!ProfileOf(store)) {
+  if (!ProfileOf(config_.store_of, store)) {
     done(L"Open a page first.");
     return;
   }
-  Find(store, id, [this, store, id, done](ICoreWebView2BrowserExtension* extension) {
-    const auto forget = [this, alive = std::weak_ptr<int>(alive_), store, id, done] {
-      if (alive.expired()) return;
-      Load(store);
-      std::erase_if(lists_[store], [&id](const ExtensionInfo& info) { return info.item.id == id; });
-      Save(store);
-      done({});
-      config_.on_changed();
-    };
-    if (!extension) {
-      forget();
-      return;
-    }
-    extension->Remove(
-        SILL_CALLBACK(BrowserExtensionRemoveCompletedHandler, [forget, done](HRESULT status) {
-          if (SUCCEEDED(status)) {
-            forget();
-          } else {
-            done(L"The engine did not remove the extension.");
-          }
-        }).get());
-  });
+  FindExtension(
+      config_.store_of, alive_, store, id,
+      [this, store, id, done](ICoreWebView2BrowserExtension* extension) {
+        const auto forget = [this, alive = std::weak_ptr<int>(alive_), store, id, done] {
+          if (alive.expired()) return;
+          Load(store);
+          std::erase_if(lists_[store],
+                        [&id](const ExtensionInfo& info) { return info.item.id == id; });
+          Save(store);
+          done({});
+          config_.on_changed();
+        };
+        if (!extension) {
+          forget();
+          return;
+        }
+        extension->Remove(
+            SILL_CALLBACK(BrowserExtensionRemoveCompletedHandler, [forget, done](HRESULT status) {
+              if (SUCCEEDED(status)) {
+                forget();
+              } else {
+                done(L"The engine did not remove the extension.");
+              }
+            }).get());
+      });
 }
 
 void Extensions::SetEnabled(const std::wstring& store, const std::string& id, bool enabled,
                             Done done) {
-  Find(store, id, [this, store, id, enabled, done](ICoreWebView2BrowserExtension* extension) {
-    if (!extension) {
-      done(ProfileOf(store) ? L"The engine does not have the extension." : L"Open a page first.");
-      return;
-    }
-    extension->Enable(
-        enabled,
-        SILL_CALLBACK(BrowserExtensionEnableCompletedHandler, [this,
-                                                               alive = std::weak_ptr<int>(alive_),
-                                                               store, id, enabled,
-                                                               done](HRESULT status) {
-          if (alive.expired()) return;
-          if (FAILED(status)) {
-            done(L"The engine did not change the extension.");
-            return;
-          }
-          Load(store);
-          for (ExtensionInfo& info : lists_[store]) {
-            if (info.item.id == id) info.enabled = enabled;
-          }
-          Save(store);
-          done({});
-          config_.on_changed();
-        }).get());
-  });
+  FindExtension(config_.store_of, alive_, store, id,
+                [this, store, id, enabled, done](ICoreWebView2BrowserExtension* extension) {
+                  if (!extension) {
+                    done(ProfileOf(config_.store_of, store)
+                             ? L"The engine does not have the extension."
+                             : L"Open a page first.");
+                    return;
+                  }
+                  extension->Enable(
+                      enabled, SILL_CALLBACK(BrowserExtensionEnableCompletedHandler,
+                                             [this, alive = std::weak_ptr<int>(alive_), store, id,
+                                              enabled, done](HRESULT status) {
+                                               if (alive.expired()) return;
+                                               if (FAILED(status)) {
+                                                 done(L"The engine did not change the extension.");
+                                                 return;
+                                               }
+                                               Load(store);
+                                               for (ExtensionInfo& info : lists_[store]) {
+                                                 if (info.item.id == id) info.enabled = enabled;
+                                               }
+                                               Save(store);
+                                               done({});
+                                               config_.on_changed();
+                                             })
+                                   .get());
+                });
 }
 
 void Extensions::Update(const std::wstring& store) {
