@@ -21,6 +21,8 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 | Engine flags left as they are | The two that saved memory (14 to 17 MB) made JavaScript about 30% slower |
 | Generic ad styles only on the page, not per page | Per page, the first paint of a large page went from 112 to 476 ms |
 | Developer tools in a view of their own | They talk to the page through the protocol of the two views; no port is opened |
+| Linux uses CEF | The same Chromium as WebView2: uniform pages, developer tools, extensions |
+| Sill draws its own interface on Linux too | X11 window, painter on Cairo, CPU only, CEF pages as child windows |
 
 | Counting what blocking stops is a choice | The engine only tells by reporting every request: a page of 400 requests loaded in 123 ms instead of 107 |
 | Regular expressions of the lists in a set of their own | One that the engine refuses makes it refuse every rule beside it |
@@ -30,6 +32,15 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 2. Decisions of the user: split view, translation (which service), synchronisation (where)
 3. Measurements, then a profile-guided build
 4. Updates: where releases are, and the key that signs them
+
+## Linux
+1. Core and unit tests on Linux (done)
+2. Platform layer: files, work posted to the UI thread, low-memory notice
+3. Engine interface, so that ui and app stop depending on WebView2
+4. First window: X11, CEF pinned by hash, one page and the address field, screenshot in CI under Xvfb
+5. The rest of the interface on Cairo
+
+Known: `suggestions.cpp` (`iswalnum`) and `bookmarks.cpp` (`iswspace`) depend on the locale and differ from Windows for non-ASCII; they need locale-free helpers like `core/lower_case.h`.
 
 ## Interface
 Working: window, tabs (in a column or on top, pinned, muted, in groups), field, suggestions, bookmarks and their folders, cards, the card of each site, pages of Sill, menus, find bar,

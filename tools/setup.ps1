@@ -19,6 +19,16 @@ $packages = @(
   @{ name='webview2'; ver='1.0.4370.26'; strip=0
      url='https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4370.26'
      sha='1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4' }
+  # Linux cross build: sysroot (glibc 2.31) and LLVM libc++, only the pieces needed from the 1 GB release.
+  @{ name='sysroot-linux-x86_64'; ver='bullseye'; strip=0
+     url='https://commondatastorage.googleapis.com/chrome-linux-sysroot/f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e'
+     sha='f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e' }
+  # The .tar.zst of tools/setup.sh needs zstd --long=31, which tar.exe cannot pass.
+  @{ name='libcxx-linux-x86_64'; ver='23.1.6'; strip=1
+     url='https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/LLVM-23.1.6-Linux-X64.tar.xz'
+     sha='bd4d1c434ff69ef06d19e7934c04708da677e5f2eb51f5bcf052ab91818f0094'
+     only=@('include/c++', 'include/x86_64-unknown-linux-gnu', 'lib/x86_64-unknown-linux-gnu/libc++.a',
+            'lib/x86_64-unknown-linux-gnu/libc++abi.a', 'lib/x86_64-unknown-linux-gnu/libunwind.a') }
 )
 
 New-Item -ItemType Directory -Force $deps | Out-Null
@@ -33,8 +43,13 @@ foreach ($p in $packages) {
   $got = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
   if ($got -ne $p.sha) { throw "Hash mismatch for $($p.name): $got" }
   New-Item -ItemType Directory $dir | Out-Null
-  & $tar -xf $zip -C $dir "--strip-components=$($p.strip)"
-  if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $($p.name)" }
+  # 'only' paths sit under the LLVM release's top folder.
+  $only = if ($p.only) { @($p.only | ForEach-Object { "LLVM-$($p.ver)-Linux-X64/$_" }) } else { @() }
+  & $tar -xf $zip -C $dir "--strip-components=$($p.strip)" @only
+  if ($LASTEXITCODE -ne 0) {
+    $hint = if ($p.name -like 'sysroot-*') { ' (it has symlinks: run as admin or turn on Developer Mode)' } else { '' }
+    throw "Extraction failed: $($p.name)$hint"
+  }
   New-Item -ItemType File $done | Out-Null
   Remove-Item $zip
 }

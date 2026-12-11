@@ -28,6 +28,8 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File tools\build.ps1
       - name: Unit tests
         run: build\bin\unit_tests.exe
+      - name: Build for Linux
+        run: powershell -ExecutionPolicy Bypass -File tools\build.ps1 -Linux
       - name: Format
         shell: bash
         run: deps/llvm-*/bin/clang-format.exe --dry-run -Werror $(git ls-files "*.cpp" "*.h")
