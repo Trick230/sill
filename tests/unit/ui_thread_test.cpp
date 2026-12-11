@@ -185,3 +185,53 @@ TEST(UiThreadDestroyedByADelayedTaskDropsTheRest) {
   CHECK(!second_ran);
 }
 #endif
+
+#ifndef _WIN32
+#include "platform/linux/pressure_seam.h"
+
+TEST(PressurePathPicksTheSource) {
+  CHECK(PressurePath("/run/x/memory.pressure", "0::/a.slice\n") == "/run/x/memory.pressure");
+  CHECK(PressurePath(nullptr, "0::/user.slice/x.scope\n") ==
+        "/sys/fs/cgroup/user.slice/x.scope/memory.pressure");
+  CHECK(PressurePath("", "12:memory:/a\n0::/b.scope\n") ==
+        "/sys/fs/cgroup/b.scope/memory.pressure");
+  CHECK(PressurePath(nullptr, "0::/\n") == "/proc/pressure/memory");
+  CHECK(PressurePath(nullptr, "4:memory:/a\n1:name=x:/b\n") == "/proc/pressure/memory");
+  CHECK(PressurePath(nullptr, "0::/../x\n") == "/proc/pressure/memory");
+  CHECK(PressurePath(nullptr, "") == "/proc/pressure/memory");
+}
+
+namespace {
+int pressure_pipe[2] = {-1, -1};
+int OpenPipe() { return pressure_pipe[0]; }
+}  // namespace
+
+// A pipe cannot raise POLLPRI, so the seam watches POLLIN: this proves the disarm and re-arm
+// contract, not the kernel trigger.
+TEST(UiThreadLowMemoryFiresOncePerArm) {
+  CHECK(pipe(pressure_pipe) == 0);
+  CHECK(write(pressure_pipe[1], "x", 1) == 1);
+  const auto saved_open = pressure_seam::open_fn;
+  const short saved_events = pressure_seam::events;
+  pressure_seam::open_fn = OpenPipe;
+  pressure_seam::events = POLLIN;
+  {
+    UiThread ui;
+    CHECK(ui.Create());
+    int fired = 0;
+    ui.SetLowMemoryCallback([&] { ++fired; });
+    ui.ArmLowMemory();
+    Pump(ui, [&] { return fired > 0; });
+    CHECK(fired == 1);
+    // Still readable, but disarmed.
+    Pump(ui, [] { return false; });
+    CHECK(fired == 1);
+    ui.ArmLowMemory();
+    Pump(ui, [&] { return fired > 1; });
+    CHECK(fired == 2);
+  }
+  pressure_seam::open_fn = saved_open;
+  pressure_seam::events = saved_events;
+  close(pressure_pipe[1]);
+}
+#endif

@@ -2,19 +2,26 @@
 // delayed tasks and watched fds are all sources of that context, as in Chromium's MessagePumpGlib.
 #include "platform/ui_thread.h"
 
+#include <fcntl.h>
 #include <glib-unix.h>
 #include <glib.h>
+#include <poll.h>
 #include <sys/eventfd.h>
 #include <sys/timerfd.h>
 #include <unistd.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <ctime>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <utility>
 #include <vector>
+
+#include "core/base64.h"
+#include "platform/linux/pressure_seam.h"
 
 namespace sill {
 namespace {
@@ -55,7 +62,66 @@ void PostTo(const std::shared_ptr<Queue>& queue, Task task) {
   // Closed: `task` is destroyed here, outside the lock.
 }
 
+// Memory pressure: a "some" stall of 150 ms in any 2 s window.
+constexpr char kTrigger[] = "some 150000 2000000";
+
+std::string ReadSmallFile(const char* path) {
+  const int fd = open(path, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return {};
+  char buffer[4096];
+  const ssize_t count = read(fd, buffer, sizeof buffer);
+  close(fd);
+  return count > 0 ? std::string(buffer, static_cast<size_t>(count)) : std::string();
+}
+
+// Needs Linux 6.4 for an unprivileged trigger; on any failure there is no notice, and no polling.
+int OpenPressure() {
+  const char* watch = std::getenv("MEMORY_PRESSURE_WATCH");
+  const char* write_env = std::getenv("MEMORY_PRESSURE_WRITE");
+  const std::string path = PressurePath(watch, ReadSmallFile("/proc/self/cgroup"));
+  const int fd = open(path.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);
+  if (fd < 0) return -1;
+  std::string trigger(kTrigger, sizeof kTrigger);  // With the NUL, as the kernel docs show.
+  if (watch && *watch && write_env && *write_env) {
+    const std::string text(write_env);
+    const auto decoded = DecodeBase64(std::wstring(text.begin(), text.end()));
+    if (!decoded) {
+      close(fd);
+      return -1;
+    }
+    trigger = *decoded;
+  }
+  if (write(fd, trigger.data(), trigger.size()) != static_cast<ssize_t>(trigger.size())) {
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
 }  // namespace
+
+std::string PressurePath(const char* watch_env, std::string_view proc_self_cgroup) {
+  if (watch_env && *watch_env) return watch_env;
+  while (!proc_self_cgroup.empty()) {
+    const size_t end = proc_self_cgroup.find('\n');
+    std::string_view line = proc_self_cgroup.substr(0, end);
+    proc_self_cgroup.remove_prefix(end == std::string_view::npos ? proc_self_cgroup.size()
+                                                                 : end + 1);
+    if (!line.starts_with("0::")) continue;
+    line.remove_prefix(3);
+    // The root cgroup has no memory.pressure; a cgroup v1 system has no "0::" line at all.
+    if (line.size() > 1 && line.front() == '/' && line.find("..") == std::string_view::npos) {
+      return "/sys/fs/cgroup" + std::string(line) + "/memory.pressure";
+    }
+    break;
+  }
+  return "/proc/pressure/memory";
+}
+
+namespace pressure_seam {
+int (*open_fn)() = OpenPressure;
+short events = POLLPRI;
+}  // namespace pressure_seam
 
 struct UiThread::Impl {
   struct WatchEntry {
@@ -79,6 +145,7 @@ struct UiThread::Impl {
     auto watches_dropped = std::move(watches);
     auto timers_dropped = std::move(timers);
     if (timer_fd >= 0) close(timer_fd);
+    if (pressure_fd >= 0) close(pressure_fd);
   }
 
   void ArmTimer() {
@@ -152,6 +219,9 @@ struct UiThread::Impl {
 
   std::shared_ptr<Queue> queue = std::make_shared<Queue>();
   int timer_fd = -1;
+  // Stays open across re-arms: the trigger lives as long as the fd.
+  int pressure_fd = -1;
+  uint64_t pressure_watch = 0;
   guint event_source = 0;
   guint timer_source = 0;
   std::multimap<int64_t, Task> timers;
@@ -200,12 +270,31 @@ std::function<void(std::function<void()>)> UiThread::Poster() const {
   };
 }
 
-// Memory pressure (PSI) is wired in a later step; for now the callback is only kept.
 void UiThread::SetLowMemoryCallback(std::function<void()> callback) {
   low_memory_callback_ = std::move(callback);
 }
 
-void UiThread::ArmLowMemory() {}
+void UiThread::ArmLowMemory() {
+  if (!impl_ || impl_->pressure_watch) return;
+  if (impl_->pressure_fd < 0) impl_->pressure_fd = pressure_seam::open_fn();
+  if (impl_->pressure_fd < 0) return;
+  impl_->pressure_watch =
+      Watch(impl_->pressure_fd, pressure_seam::events | POLLERR, [this](short happened) {
+        Impl* impl = impl_.get();
+        if (happened & (POLLERR | POLLHUP | POLLNVAL)) {
+          // The loop drops the source on return; with the fd gone there is no more notice.
+          close(impl->pressure_fd);
+          impl->pressure_fd = -1;
+          impl->pressure_watch = 0;
+          return;
+        }
+        // Disarm first: the callback may arm again.
+        Unwatch(impl->pressure_watch);
+        impl->pressure_watch = 0;
+        const std::function<void()> callback = low_memory_callback_;
+        if (callback) callback();
+      });
+}
 
 void UiThread::Run() {
   if (!impl_) return;
