@@ -37,6 +37,9 @@ struct SitePermission {
 // What a site wants, after its name: "use your camera". Null for those that are left to the engine.
 const wchar_t* PermissionWish(PermissionKind kind);
 
+// What a site can be asked about, after its name: "Camera". Null for those that are not shown.
+const wchar_t* PermissionName(PermissionKind kind);
+
 // Of the profile of the page. Not called when the engine cannot tell.
 void ListPermissions(const StoreHandle& store,
                      std::function<void(std::vector<SitePermission>)> done);
