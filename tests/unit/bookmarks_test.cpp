@@ -101,6 +101,29 @@ TEST(BookmarksAreEditedAndRefiled) {
   CHECK(marks.loose() == std::vector<size_t>{0});
 }
 
+TEST(BookmarksMoveInsideTheirFolder) {
+  Bookmarks marks;
+  marks.Add({1, L"https://a.test/", L"A"}, L"Work");
+  marks.Add({2, L"https://b.test/", L"B"}, L"News");
+  marks.Add({3, L"https://c.test/", L"C"}, L"Work");
+  marks.Add({4, L"https://d.test/", L"D"});
+  marks.Add({5, L"https://e.test/", L"E"}, L"Work");
+  const auto titles = [&marks] {
+    std::wstring out;
+    for (const Visit& mark : marks.items()) out += mark.title;
+    return out;
+  };
+  CHECK(marks.MoveIn(L"Work", 0, 2));
+  CHECK(titles() == L"CBEDA");
+  CHECK((marks.folders() == std::vector<std::wstring>{L"Work", L"News"}));  // in the same order
+  CHECK((marks.In(L"Work") == std::vector<size_t>{0, 2, 4}));
+  CHECK(marks.MoveIn(L"Work", 2, 0));
+  CHECK(titles() == L"ABCDE");
+  CHECK(!marks.MoveIn(L"Work", 1, 1));
+  CHECK(!marks.MoveIn(L"Work", 0, 3));
+  CHECK(!marks.MoveIn(L"Other", 0, 1));
+}
+
 TEST(BookmarksChangeAddress) {
   Bookmarks marks;
   marks.Add({1, L"https://a.test/", L"A"}, L"Work");

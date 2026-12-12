@@ -124,6 +124,7 @@ class BrowserWindow final : public TabModelObserver {
   void OpenInternal(const wchar_t* url);
   void ShowPopover(InternalPage page);
   void OnPopover(Popover::Part part, size_t index);
+  void OnPopoverMoved(size_t from, size_t to);
   void OpenBookmark(std::wstring url, bool background);
   void ShowFolder(const std::wstring& folder);  // its card
   // The card of what the site in front may do, and what a click on it does.

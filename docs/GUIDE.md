@@ -76,7 +76,7 @@ the profile and stay when the history is cleared.
 Edit, in the menu of a bookmark or on the bookmarks page, changes its name and address and puts it in a folder: type
 the name of one, or a new one, or nothing to take it out. Folders stand after the bookmarks over the tabs; a click shows
 what they hold right under them, the middle button opens all of it, and their menu renames or removes them (their
-bookmarks stay).
+bookmarks stay). In what a folder shows, dragging puts the bookmarks in order and the right button has the menu of each.
 
 ## Settings
 | Category | What it has |

@@ -165,6 +165,14 @@ void Bookmarks::Move(size_t from, size_t to) {
   Index();
 }
 
+bool Bookmarks::MoveIn(std::wstring_view folder, size_t from, size_t to) {
+  const std::vector<size_t> in = In(folder);
+  if (from >= in.size() || to >= in.size() || from == to) return false;
+  for (; from < to; ++from) std::swap(items_[in[from]], items_[in[from + 1]]);
+  for (; from > to; --from) std::swap(items_[in[from]], items_[in[from - 1]]);
+  return true;
+}
+
 bool Bookmarks::Remove(std::wstring_view url) {
   const auto it = std::ranges::find(items_, url, &Visit::url);
   if (it == items_.end()) return false;

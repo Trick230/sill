@@ -762,16 +762,18 @@ PopoverPage Pages::MakePopover(InternalPage which) {
     } else {  // a folder, in its own order: as many as there is room for
       page.title = popover_folder_;
       page.empty = L"Nothing is in this folder.";
+      page.movable = true;
       for (const size_t i : bookmarks_.In(popover_folder_)) items.push_back(bookmarks_.items()[i]);
     }
     for (const Visit& mark : items) {
       const std::wstring host = DisplayHost(mark.url);
-      add({.text = mark.title.empty() ? host : mark.title,
-           .detail = host,
-           .icon_url = mark.url,
-           .side = kGlyphCross,
-           .side_name = L"Remove bookmark"},
-          {.url = mark.url, .action = kOpen, .side = kRemove});
+      PopoverItem item{
+          .text = mark.title.empty() ? host : mark.title, .detail = host, .icon_url = mark.url};
+      if (!page.movable) {  // in a folder the menu removes it
+        item.side = kGlyphCross;
+        item.side_name = L"Remove bookmark";
+      }
+      add(std::move(item), {.url = mark.url, .action = kOpen, .side = kRemove});
     }
   } else if (which == InternalPage::kDownloads) {
     page.all = L"All downloads";
@@ -807,6 +809,17 @@ PopoverPage Pages::MakePopover(InternalPage which) {
     }
   }
   return page;
+}
+
+void Pages::MoveInPopover(size_t from, size_t to) {
+  Bookmarks changed = bookmarks_;
+  if (changed.MoveIn(popover_folder_, from, to) && !SaveBookmarks(std::move(changed))) {
+    MessageBeep(MB_ICONWARNING);
+  }
+}
+
+std::wstring Pages::PopoverUrl(size_t index) const {
+  return index < popover_targets_.size() ? popover_targets_[index].url : std::wstring();
 }
 
 void Pages::OnPopover(bool side, size_t index) {

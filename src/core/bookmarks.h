@@ -45,7 +45,10 @@ class Bookmarks {
   bool RenameFolder(std::wstring_view from, std::wstring_view to);
   // Its bookmarks stay, outside folders. False when there is no such folder.
   bool RemoveFolder(std::wstring_view folder);
-  void Move(size_t from, size_t to);   // indexes into items(); it keeps its folder
+  void Move(size_t from, size_t to);  // indexes into items(); it keeps its folder
+  // Indexes into In(folder). Nothing outside it moves, and the folders keep their order. False when
+  // nothing changes.
+  bool MoveIn(std::wstring_view folder, size_t from, size_t to);
   bool Remove(std::wstring_view url);  // false when it is not there
 
  private:

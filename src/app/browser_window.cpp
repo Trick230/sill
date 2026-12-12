@@ -437,6 +437,12 @@ bool BrowserWindow::Create(HINSTANCE instance) {
     pages_.RemoveBookmark(address);
   };
   callbacks.on_popover = [this](Popover::Part part, size_t index) { OnPopover(part, index); };
+  callbacks.on_popover_moved = [this](size_t from, size_t to) { OnPopoverMoved(from, to); };
+  callbacks.on_popover_menu = [this](size_t index, POINT point) {
+    if (const std::wstring url = pages_.PopoverUrl(index); !url.empty()) {
+      window_.ShowBookmarkMenu(url, point);
+    }
+  };
   callbacks.on_outside = [this](const std::wstring& uri) { OpenOutside(window_.hwnd(), uri); };
   callbacks.on_permissions = [this] { pages_.OnPermissionsChanged(); };
   callbacks.on_field_closed = [this] { pages_.ForgetSuggestions(); };
@@ -1560,6 +1566,12 @@ void BrowserWindow::OnPopover(Popover::Part part, size_t index) {
   }
   pages_.OnPopover(part == Popover::Part::kSide, index);
   if (window_.popover_visible()) window_.UpdatePopover(pages_.MakePopover(page));
+}
+
+void BrowserWindow::OnPopoverMoved(size_t from, size_t to) {
+  pages_.MoveInPopover(from, to);
+  // Also when it could not be saved: then they go back.
+  window_.UpdatePopover(pages_.MakePopover(InternalPage::kBookmarks));
 }
 
 void BrowserWindow::OpenBookmark(std::wstring url, bool background) {

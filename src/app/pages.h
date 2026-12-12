@@ -105,6 +105,8 @@ class Pages {
   // The card with the latest of a page, and what was clicked in it.
   PopoverPage MakePopover(InternalPage page);
   void OnPopover(bool side, size_t index);
+  void MoveInPopover(size_t from, size_t to);   // in the card of a folder
+  std::wstring PopoverUrl(size_t index) const;  // of an item, or nothing
   InternalPage popover_page() const { return popover_page_; }
   // The card of bookmarks shows that folder, or the latest of all for "".
   void SetPopoverFolder(std::wstring folder) { popover_folder_ = std::move(folder); }

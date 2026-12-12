@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cwctype>
 #include <utility>
 
@@ -26,6 +27,13 @@ constexpr int kHeader = 34;
 constexpr int kItem = 46;
 constexpr int kFooter = 34;
 constexpr int kSide = 34;
+constexpr int kDragThreshold = 6;
+
+void MoveItem(std::vector<PopoverItem>& items, size_t from, size_t to) {
+  const auto at = [&](size_t i) { return items.begin() + static_cast<std::ptrdiff_t>(i); };
+  if (from < to) std::rotate(at(from), at(from + 1), at(to + 1));
+  if (to < from) std::rotate(at(to), at(from), at(from + 1));
+}
 
 enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer, kHoverTimer };
 constexpr float kFadeSeconds = 0.1f;
@@ -104,7 +112,7 @@ std::vector<AccessibleItem> Popover::AccessibleItems() const {
                      .rect = SideRect(i)});
     }
   }
-  if (!page_.all.empty()) {
+  if (HasAll()) {
     out.push_back({.kind = static_cast<int>(Part::kAll),
                    .which = 0,
                    .role = Role::kButton,
@@ -124,6 +132,7 @@ void Popover::InvokeAccessible(const AccessibleItem& item) {
 void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, bool brief,
                    bool motion) {
   if (!hwnd_) return;
+  EndDrag(false);
   page_ = std::move(page);
   place_ = place;
   theme_ = theme;
@@ -152,6 +161,7 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
 
 void Popover::Update(PopoverPage page) {
   if (!visible_) return;
+  EndDrag(false);
   page_ = std::move(page);
   if (hover_.index >= ItemCount()) SetHover({});
   if (accessible_) accessible_->Changed();
@@ -176,6 +186,7 @@ void Popover::Arrange(UINT flags) {
 
 void Popover::Hide(bool focus_owner) {
   if (!visible_) return;
+  EndDrag(false);
   visible_ = false;
   hidden_at_ = GetTickCount64();
   FrameClock::Stop(hwnd_, kFadeTimer);
@@ -191,15 +202,21 @@ void Popover::Hide(bool focus_owner) {
 
 bool Popover::JustHidden() const { return !brief_ && GetTickCount64() - hidden_at_ < kJustMs; }
 
+bool Popover::HasAll() const {
+  if (page_.all.empty() || !page_.movable) return !page_.all.empty();
+  const int room = place_.room - S(2 * kPad + kHeader);
+  return static_cast<int>(page_.items.size()) * S(kItem) > room;
+}
+
 size_t Popover::ItemCount() const {
-  const int room = place_.room - S(2 * kPad + kHeader + kFooter);
+  const int room = place_.room - S(2 * kPad + kHeader + (HasAll() ? kFooter : 0));
   return std::min(page_.items.size(), static_cast<size_t>(std::max(room / S(kItem), 1)));
 }
 
 int Popover::Height() const {
   // With nothing in it there is a row for saying so.
   const int rows = std::max(static_cast<int>(ItemCount()), 1);
-  return S(2 * kPad + kHeader + kFooter) + rows * S(kItem);
+  return S(2 * kPad + kHeader + (HasAll() ? kFooter : 0)) + rows * S(kItem);
 }
 
 RECT Popover::ItemRect(size_t index) const {
@@ -219,7 +236,7 @@ RECT Popover::AllRect() const {
 
 Popover::Hit Popover::HitTest(POINT point) const {
   const RECT all = AllRect();
-  if (PtInRect(&all, point)) return {Part::kAll, 0};
+  if (HasAll() && PtInRect(&all, point)) return {Part::kAll, 0};
   for (size_t i = 0; i < ItemCount(); ++i) {
     const RECT item = ItemRect(i);
     if (!PtInRect(&item, point)) continue;
@@ -263,7 +280,59 @@ void Popover::Click(Hit hit) {
   clicked_(hit.part, hit.index);
 }
 
+bool Popover::DragTo(POINT point) {
+  if (!page_.movable || pressed_.part != Part::kItem) return false;
+  if (!dragging_) {
+    if (std::abs(static_cast<int>(point.y - pressed_at_.y)) < S(kDragThreshold)) return true;
+    dragging_ = true;
+    drag_to_ = pressed_.index;
+  }
+  const int row = (static_cast<int>(point.y) - static_cast<int>(ItemRect(0).top)) / S(kItem);
+  const auto to = static_cast<size_t>(std::clamp(row, 0, static_cast<int>(ItemCount()) - 1));
+  if (to != drag_to_) {
+    MoveItem(page_.items, drag_to_, to);
+    drag_to_ = to;
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }
+  SetHover({Part::kItem, to});
+  return true;
+}
+
+void Popover::EndDrag(bool keep) {
+  if (!page_.movable) return;
+  const size_t from = std::exchange(pressed_, {}).index;
+  const bool moved = std::exchange(dragging_, false) && from != drag_to_;
+  if (GetCapture() == hwnd_) ReleaseCapture();
+  if (!moved) return;
+  if (keep && moved_) {
+    moved_(from, drag_to_);
+  } else {
+    MoveItem(page_.items, drag_to_, from);
+    InvalidateRect(hwnd_, nullptr, FALSE);
+  }
+}
+
+void Popover::OnContextMenu(POINT point) {
+  if (!page_.movable || !menu_ || dragging_) return;
+  Hit hit = hover_;
+  if (point.x == -1 && point.y == -1) {  // from the keyboard
+    if (hit.part != Part::kItem) return;
+    const RECT item = ItemRect(hit.index);
+    point = {(item.left + item.right) / 2, (item.top + item.bottom) / 2};
+    ClientToScreen(hwnd_, &point);
+  } else {
+    POINT inside = point;
+    ScreenToClient(hwnd_, &inside);
+    hit = HitTest(inside);
+  }
+  if (hit.part == Part::kItem) menu_(hit.index, point);
+}
+
 bool Popover::OnKey(UINT key) {
+  if (dragging_) {
+    if (key == VK_ESCAPE) EndDrag(false);
+    return true;
+  }
   if (key == VK_ESCAPE) {
     Hide();
     return true;
@@ -273,8 +342,10 @@ bool Popover::OnKey(UINT key) {
     return true;
   }
   if (key != VK_DOWN && key != VK_UP) return false;
-  // The items, and the row at the end.
-  const int places = static_cast<int>(ItemCount()) + 1;
+  // The items, and the row at the end when there is one.
+  const int count = static_cast<int>(ItemCount());
+  const int places = count + (HasAll() ? 1 : 0);
+  if (places == 0) return true;
   int now = key == VK_DOWN ? -1 : 0;
   if (hover_.part == Part::kAll) {
     now = places - 1;
@@ -282,7 +353,7 @@ bool Popover::OnKey(UINT key) {
     now = static_cast<int>(hover_.index);
   }
   const int next = (now + (key == VK_DOWN ? 1 : places - 1)) % places;
-  if (next == places - 1) {
+  if (next == count) {
     SetHover({Part::kAll, 0});
   } else {
     SetHover({Part::kItem, static_cast<size_t>(next)});
@@ -395,14 +466,16 @@ void Popover::Paint() {
         painter_.Text(page_.empty, row, TextStyle::kBody, theme_.text_muted, TextAlign::kLeft);
       }
       for (size_t i = 0; i < ItemCount(); ++i) PaintItem(i);
-      RECT all = AllRect();
-      const bool lit = hover_.part == Part::kAll;
-      if (const float shown = fades_.Of(uint64_t{2} << 32 | 1); shown > 0) {
-        painter_.FillRound(all, static_cast<float>(S(metrics::kButtonRadius)),
-                           Faded(theme_.hover, shown));
+      if (HasAll()) {
+        const RECT all = AllRect();
+        const bool lit = hover_.part == Part::kAll;
+        if (const float shown = fades_.Of(uint64_t{2} << 32 | 1); shown > 0) {
+          painter_.FillRound(all, static_cast<float>(S(metrics::kButtonRadius)),
+                             Faded(theme_.hover, shown));
+        }
+        painter_.Text(page_.all, all, TextStyle::kBody, lit ? theme_.text : theme_.text_muted,
+                      TextAlign::kCenter);
       }
-      painter_.Text(page_.all, all, TextStyle::kBody, lit ? theme_.text : theme_.text_muted,
-                    TextAlign::kCenter);
       painter_.End();
       GdiFlush();
       buffer.Present();
@@ -438,18 +511,34 @@ LRESULT Popover::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
         TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, hwnd_, 0};
         pointer_inside_ = TrackMouseEvent(&track) != FALSE;
       }
-      SetHover(HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}));
+      if (const POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)}; !DragTo(point)) {
+        SetHover(HitTest(point));
+      }
       return 0;
     case WM_MOUSELEAVE:
       pointer_inside_ = false;
       SetHover({});
       return 0;
     case WM_LBUTTONDOWN:
-      pressed_ = HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
+      pressed_at_ = {GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+      pressed_ = HitTest(pressed_at_);
+      if (page_.movable && pressed_.part == Part::kItem) SetCapture(hwnd_);
+      return 0;
+    case WM_CAPTURECHANGED:
+      EndDrag(false);
+      return 0;
+    case WM_CONTEXTMENU:
+      OnContextMenu({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
       return 0;
     case WM_LBUTTONUP: {
       const Hit hit = HitTest({GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)});
-      if (std::exchange(pressed_, {}) == hit) Click(hit);
+      if (dragging_) {
+        EndDrag(true);
+        return 0;
+      }
+      const Hit pressed = std::exchange(pressed_, {});
+      if (GetCapture() == hwnd_) ReleaseCapture();
+      if (pressed == hit) Click(hit);
       return 0;
     }
     case WM_CLOSE:  // Alt+F4 is about the program

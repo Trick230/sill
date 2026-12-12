@@ -34,6 +34,9 @@ struct PopoverPage {
   std::wstring empty;  // said when there are no items
   std::wstring all;    // the row at the end, which leads to the whole list
   std::vector<PopoverItem> items;
+  // The items can be dragged into another order and have a menu. The row at the end is then only
+  // there when they do not all fit.
+  bool movable = false;
 };
 
 class Popover {
@@ -56,6 +59,10 @@ class Popover {
   void SetClicked(std::function<void(Part part, size_t index)> clicked) {
     clicked_ = std::move(clicked);
   }
+  // Of the items of a page where they are movable: one dragged to the place of another, and the
+  // menu of one, at a point of the screen.
+  void SetMoved(std::function<void(size_t from, size_t to)> moved) { moved_ = std::move(moved); }
+  void SetMenu(std::function<void(size_t index, POINT point)> menu) { menu_ = std::move(menu); }
 
   // A brief one takes no focus and goes away by itself.
   void Show(PopoverPage page, const Place& place, const Theme& theme, bool brief, bool motion);
@@ -81,6 +88,10 @@ class Popover {
   void Arrange(UINT flags);
   void Paint();
   void PaintItem(size_t index);
+  bool DragTo(POINT point);  // false when no item is held
+  void EndDrag(bool keep);
+  void OnContextMenu(POINT point);
+  bool HasAll() const;       // the row at the end
   size_t ItemCount() const;  // that there is room for
   int Height() const;
   RECT ItemRect(size_t index) const;
@@ -96,6 +107,8 @@ class Popover {
   Painter& painter_;
   IconCache& icons_;
   std::function<void(Part part, size_t index)> clicked_;
+  std::function<void(size_t from, size_t to)> moved_;
+  std::function<void(size_t index, POINT point)> menu_;
   HWND hwnd_ = nullptr;
   HWND owner_ = nullptr;
   PopoverPage page_;
@@ -103,6 +116,9 @@ class Popover {
   Theme theme_;
   Hit hover_;
   Hit pressed_;
+  POINT pressed_at_{};
+  bool dragging_ = false;  // the pressed item, which stands at drag_to_ meanwhile
+  size_t drag_to_ = 0;
   bool visible_ = false;
   bool brief_ = false;
   bool pointer_inside_ = false;

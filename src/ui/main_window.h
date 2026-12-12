@@ -103,6 +103,8 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<void(size_t from, size_t to)> on_bookmark_moved;  // indexes into items()
     std::function<void(const std::wstring& url)> on_bookmark_removed;
     std::function<void(Popover::Part part, size_t index)> on_popover;
+    std::function<void(size_t from, size_t to)> on_popover_moved;
+    std::function<void(size_t index, POINT point)> on_popover_menu;  // a point of the screen
     // The names of the sign-ins that are kept for a page, and which was chosen: the last is a new
     // password, when one may be made.
     std::function<std::vector<std::wstring>(const std::wstring& origin, bool fresh)> logins;
@@ -176,6 +178,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void HideMenu() { menu_.Hide(); }
   void HideDialog() { dialog_.Hide(); }
   void HidePopover() { popover_.Hide(); }
+  void ShowBookmarkMenu(const std::wstring& url, POINT point);  // at a point of the screen
   bool dark() const { return theme_.dark; }
   bool menu_visible() const { return menu_.visible(); }
   bool popover_visible() const { return popover_.visible(); }

@@ -54,6 +54,22 @@ $tile = New-Object Native+Point; $tile.X = [int](29 * $dpi / 96); $tile.Y = [int
 [void][Native]::ClientToScreen($hwnd, [ref]$tile)
 $card = New-Object Native+Rect; [void][Native]::GetWindowRect((Get-Window 'SillPopover'), [ref]$card)
 Test-That 'right under the folder' ($card.T -gt $tile.Y -and $card.T -lt $tile.Y + 40 * $dpi / 96 -and $card.L -le $tile.X -and $card.R -gt $tile.X) "card $($card.L),$($card.T) tile $($tile.X),$($tile.Y)"
+# Messages to the card: its rows are 46 high under a title of 40.
+function Send-Card([int]$message, [int]$y, [int]$keys = 0) {
+  $at = ([int]($y * $dpi / 96) -shl 16) -bor [int](60 * $dpi / 96)
+  [void][Native]::PostMessageW((Get-Window 'SillPopover'), $message, [IntPtr]$keys, [IntPtr]$at)
+}
+Test-That 'with only its bookmarks' ([Math]::Abs(($card.B - $card.T) - 138 * $dpi / 96) -le 4) "height $($card.B - $card.T)"
+Send-Card 0x201 63 1; Send-Card 0x200 80 1; Send-Card 0x200 109 1; Send-Card 0x202 109
+Test-That 'dragging in the card changes the order' (Wait-For { (& $marks) -eq "2`t$site/b`tb`tNews`n1`t$site/a`ta`tNews`n" } 3) (& $marks)
+Test-That 'and the card stays' ((Get-State Popover) -eq 1)
+Send-Card 0x201 109 1; Send-Card 0x200 63 1; Send-Card 0x202 63
+[void](Wait-For { (& $marks) -eq "1`t$site/a`ta`tNews`n2`t$site/b`tb`tNews`n" } 3)
+Send-Card 0x204 63 2; Send-Card 0x205 63
+Test-That 'a bookmark in the card has a menu' (Wait-For { (Get-State Menu) -eq 1 } 3)
+Start-Sleep -Milliseconds 300; Save-Shot 'card-menu' (Get-Window 'SillMenu')
+[void][Native]::PostMessageW((Get-Window 'SillMenu'), 0x100, [IntPtr]27, [IntPtr]::Zero)
+[void](Wait-For { (Get-State Menu) -eq 0 } 3)
 Send-Command ($cmd.SelectTab + 1)
 [void](Wait-For { (Get-State Popover) -eq 0 } 3)
 

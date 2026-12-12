@@ -239,6 +239,8 @@ bool MainWindow::Create(HINSTANCE instance, Callbacks callbacks) {
     return false;
   }
   popover_.SetClicked(callbacks_.on_popover);
+  popover_.SetMoved(callbacks_.on_popover_moved);
+  popover_.SetMenu(callbacks_.on_popover_menu);
   sidebar_.SetBookmarks(callbacks_.bookmarks);
   sidebar_.SetNavigation([this] {
     return Sidebar::Navigation{.back = host_.CanGoBack(),
@@ -1205,7 +1207,7 @@ void MainWindow::OnHostMenu(std::vector<MenuItem> items, Point point, Menu::Done
 }
 
 void MainWindow::OnTileMenu(size_t tile, POINT point) {
-  enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove, kOpenAll, kRename };
+  enum { kOpen = 1, kRemove, kOpenAll, kRename };
   if (const std::wstring* folder = sidebar_.TileFolder(tile)) {
     ShowMenu(
         {{.id = kOpen, .text = L"Show", .keys = {}, .children = {}},
@@ -1223,14 +1225,20 @@ void MainWindow::OnTileMenu(size_t tile, POINT point) {
   }
   const size_t index = sidebar_.TileBookmark(tile);
   if (index == Sidebar::kNoBookmark) return;
+  ClientToScreen(hwnd_, &point);
+  ShowBookmarkMenu(callbacks_.bookmarks().items()[index].url, point);
+}
+
+void MainWindow::ShowBookmarkMenu(const std::wstring& url, POINT point) {
+  enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove };
+  ScreenToClient(hwnd_, &point);
   ShowMenu({{.id = kOpen, .text = L"Open", .keys = {}, .children = {}},
             {.id = kOpenBehind, .text = L"Open in a new tab", .keys = {}, .children = {}},
             {.id = kCopy, .text = L"Copy address", .keys = {}, .children = {}},
             {.id = kEdit, .text = L"Edit\u2026", .keys = {}, .children = {}},
             MenuLine(),
             {.id = kRemove, .text = L"Remove bookmark", .keys = {}, .children = {}}},
-           point,
-           [this, url = callbacks_.bookmarks().items()[index].url](std::optional<int> chosen) {
+           point, [this, url](std::optional<int> chosen) {
              if (chosen == kOpen) callbacks_.on_bookmark(url, false);
              if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
              if (chosen == kCopy) CopyText(hwnd_, url);
