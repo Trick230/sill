@@ -112,6 +112,7 @@ add_library(sill_engine STATIC
   engine/webview2/new_window_request.cpp
   engine/webview2/page_notice.cpp
   engine/webview2/page_pickers.cpp
+  engine/webview2/store_extensions.cpp
   engine/permissions.cpp
   engine/webview2/prompts.cpp
   engine/tab_host.cpp

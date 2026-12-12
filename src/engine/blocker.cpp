@@ -17,6 +17,7 @@
 #include "core/utf.h"
 #include "engine/environment.h"
 #include "engine/stand_ins.h"
+#include "engine/store_extensions.h"
 #include "engine/webview2/engine_store.h"
 #include "platform/file.h"
 #include "platform/http.h"
@@ -466,11 +467,7 @@ void Blocker::Protect(const std::wstring& store) {
   const StoreHandle handle = store_of_(store);
   Store& state = Of(store);
   if (state.is_protected || !handle) return;
-  if (const auto profile3 = SILL_AS(handle->profile, ICoreWebView2Profile3)) {
-    state.is_protected = SUCCEEDED(profile3->put_PreferredTrackingPreventionLevel(
-        enabled() && strict_ ? COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT
-                             : COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED));
-  }
+  state.is_protected = SetTracking(handle, enabled() && strict_);
 }
 
 void Blocker::OnViewCreated(const std::wstring& store) {
@@ -507,9 +504,8 @@ void Blocker::Install(const std::wstring& store) {
   const StoreHandle handle = store_of_(store);
   Store& state = Of(store);
   if (state.installing || !handle) return;
-  const auto profile7 = SILL_AS(handle->profile, ICoreWebView2Profile7);
   const std::string generation = Generation();
-  if (!profile7 || generation.empty() ||
+  if (!HasExtensions(handle) || generation.empty() ||
       !WriteFileAtomic(JoinPath(extension_dir_, L"manifest.json"), Manifest()) ||
       !WriteStandIns(JoinPath(extension_dir_, L"stand-ins")) ||
       !WriteFileAtomic(JoinPath(extension_dir_, L"privacy.json"), kPrivacyRules) ||
@@ -518,15 +514,12 @@ void Blocker::Install(const std::wstring& store) {
     return;
   }
   state.installing = true;
-  const HRESULT result = profile7->AddBrowserExtension(
-      extension_dir_.c_str(),
-      SILL_CALLBACK(ProfileAddBrowserExtensionCompletedHandler,
-                    [this, alive = std::weak_ptr<int>(alive_), store, generation](
-                        HRESULT status, ICoreWebView2BrowserExtension*) {
-                      if (!alive.expired()) FinishInstall(store, generation, SUCCEEDED(status));
-                    })
-          .get());
-  if (FAILED(result)) state.installing = false;
+  const bool started = AddExtension(
+      handle, extension_dir_,
+      [this, alive = std::weak_ptr<int>(alive_), store, generation](std::optional<std::string> id) {
+        if (!alive.expired()) FinishInstall(store, generation, id.has_value());
+      });
+  if (!started) state.installing = false;
 }
 
 void Blocker::FinishInstall(const std::wstring& store, const std::string& generation, bool ok) {
