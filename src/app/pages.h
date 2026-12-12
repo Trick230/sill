@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -160,6 +161,7 @@ class Pages {
   bool SaveBookmarks(Bookmarks bookmarks);
   bool Confirm(int action);  // true the second time in a row
 
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);  // what a late answer asks first
   Settings& settings_;
   Downloads& downloads_;
   std::wstring history_path_;

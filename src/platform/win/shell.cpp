@@ -122,41 +122,43 @@ std::string UserLanguage() {
   return out;
 }
 
-std::optional<std::wstring> PickFolder(NativeWindow parent, const std::wstring& current) {
+void PickFolder(NativeWindow parent, const std::wstring& current, PickDone done) {
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {
-    return std::nullopt;
+    done(std::nullopt);
+    return;
   }
   FILEOPENDIALOGOPTIONS options = 0;
   dialog->GetOptions(&options);
   dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
   StartIn(dialog.get(), current);
-  return ResultOf(dialog.get(), parent);
+  done(ResultOf(dialog.get(), parent));
 }
 
-std::optional<std::wstring> PickFile(NativeWindow parent, const wchar_t* kind,
-                                     const wchar_t* pattern) {
+void PickFile(NativeWindow parent, const wchar_t* kind, const wchar_t* pattern, PickDone done) {
   ComPtr<IFileOpenDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {
-    return std::nullopt;
+    done(std::nullopt);
+    return;
   }
   const COMDLG_FILTERSPEC filter{kind, pattern};
   dialog->SetFileTypes(1, &filter);
-  return ResultOf(dialog.get(), parent);
+  done(ResultOf(dialog.get(), parent));
 }
 
-std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring& suggested) {
+void PickSaveName(NativeWindow parent, const std::wstring& suggested, PickDone done) {
   ComPtr<IFileSaveDialog> dialog;
   if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
                               IID_PPV_ARGS(dialog.Out())))) {
-    return std::nullopt;
+    done(std::nullopt);
+    return;
   }
   const size_t slash = suggested.find_last_of(L'\\');
   if (slash != std::wstring::npos) StartIn(dialog.get(), suggested.substr(0, slash));
   dialog->SetFileName(suggested.substr(slash == std::wstring::npos ? 0 : slash + 1).c_str());
-  return ResultOf(dialog.get(), parent);
+  done(ResultOf(dialog.get(), parent));
 }
 
 int64_t UnixNow() {

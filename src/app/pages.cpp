@@ -1362,11 +1362,17 @@ void Pages::OnSettingsAction(const Target& target, int action) {
       s.restore_session = !s.restore_session;
       break;
     case kFolder:
-      if (const auto folder = PickFolder(
-              callbacks_.window(), s.download_dir.empty() ? DownloadsFolder() : s.download_dir)) {
-        s.download_dir = *folder;
-      }
-      break;
+      // The picker may answer later: what follows the switch is done there.
+      PickFolder(callbacks_.window(), s.download_dir.empty() ? DownloadsFolder() : s.download_dir,
+                 [this, alive = std::weak_ptr<int>(alive_)](std::optional<std::wstring> folder) {
+                   if (alive.expired()) return;
+                   if (folder && *folder != settings_.download_dir) {
+                     settings_.download_dir = *folder;
+                     callbacks_.settings_changed();
+                   }
+                   Refresh(false);
+                 });
+      return;
     case kFolderDefault:
       s.download_dir.clear();
       break;

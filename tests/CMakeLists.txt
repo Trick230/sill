@@ -27,13 +27,16 @@ add_executable(unit_tests
   unit/spaces_test.cpp
   unit/suggestions_test.cpp
   unit/tab_model_test.cpp
+  unit/time_format_test.cpp
   unit/ui_thread_test.cpp
   unit/update_test.cpp
   unit/url_input_test.cpp
-  unit/url_skip_test.cpp)
+  unit/url_skip_test.cpp
+  unit/user_language_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
 if(NOT WIN32)
+  target_sources(unit_tests PRIVATE unit/shell_test.cpp)
   # The crypto test emulates Chromium's NSS init after ours.
   target_include_directories(unit_tests SYSTEM PRIVATE
     "${CMAKE_SYSROOT}/usr/include/nss"

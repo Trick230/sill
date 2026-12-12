@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -189,6 +190,7 @@ class BrowserWindow final : public TabModelObserver {
   bool running_ = false;  // the session is restored and the window is not closing
   bool save_pending_ = false;
   bool maintaining_ = false;
+  std::shared_ptr<int> alive_ = std::make_shared<int>(0);  // what a late answer asks first
 };
 
 // Of the filter lists that are chosen.

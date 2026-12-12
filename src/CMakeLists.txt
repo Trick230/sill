@@ -26,9 +26,11 @@ add_library(sill_core STATIC
   core/spaces.cpp
   core/suggestions.cpp
   core/tab_model.cpp
+  core/time_format.cpp
   core/update.cpp
   core/url_input.cpp
   core/url_skip.cpp
+  core/user_language.cpp
   core/utf.cpp)
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(sill_core PUBLIC sill_options)
@@ -68,6 +70,8 @@ else()
     "${SILL_SYSROOT}/usr/include/nspr")
   target_link_libraries(sill_platform PUBLIC sill_core sill_options
     PRIVATE "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libglib-2.0.so"
+            "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libgio-2.0.so"
+            "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libgobject-2.0.so"
             "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnss3.so"
             "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnspr4.so" ${CMAKE_DL_LIBS})
   return()

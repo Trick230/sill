@@ -882,39 +882,41 @@ void BrowserWindow::AskLogin(TabId id, Login login) {
 }
 
 void BrowserWindow::ImportPasswords() {
-  const auto path = PickFile(window_.hwnd(), L"CSV", L"*.csv");
-  if (!path) return;
-  const auto text = ReadWholeFile(*path);
-  auto read = text ? LoginsFromCsv(*text) : std::nullopt;
-  if (!read) {
-    pages_.Say(L"The file could not be read, or its columns are not known.");
-    return;
-  }
-  size_t count = 0;
-  for (Login& login : read->logins) {
-    // What is kept here may be newer.
-    const std::vector<Login> kept = passwords_.Of(login.origin);
-    if (std::ranges::find(kept, login.user, &Login::user) != kept.end()) {
-      read->skipped += passwords_.Has(login) ? 0 : 1;
-      continue;
-    }
-    login.time = UnixNow();
-    passwords_.Put(std::move(login));
-    ++count;
-  }
-  if (count > 0 && !SavePasswords()) {
-    pages_.Say(L"They could not be kept.");
-    return;
-  }
-  std::wstring note = std::to_wstring(count) + L" passwords were added.";
-  if (read->skipped > 0) {
-    note += L" " + std::to_wstring(read->skipped) +
-            L" were left out, as others are kept or they "
-            L"could not be understood.";
-  } else {
-    note += L" The file still has them: it can be deleted.";
-  }
-  pages_.Say(std::move(note));
+  PickFile(window_.hwnd(), L"CSV", L"*.csv",
+           [this, alive = std::weak_ptr<int>(alive_)](std::optional<std::wstring> path) {
+             if (alive.expired() || !path) return;
+             const auto text = ReadWholeFile(*path);
+             auto read = text ? LoginsFromCsv(*text) : std::nullopt;
+             if (!read) {
+               pages_.Say(L"The file could not be read, or its columns are not known.");
+               return;
+             }
+             size_t count = 0;
+             for (Login& login : read->logins) {
+               // What is kept here may be newer.
+               const std::vector<Login> kept = passwords_.Of(login.origin);
+               if (std::ranges::find(kept, login.user, &Login::user) != kept.end()) {
+                 read->skipped += passwords_.Has(login) ? 0 : 1;
+                 continue;
+               }
+               login.time = UnixNow();
+               passwords_.Put(std::move(login));
+               ++count;
+             }
+             if (count > 0 && !SavePasswords()) {
+               pages_.Say(L"They could not be kept.");
+               return;
+             }
+             std::wstring note = std::to_wstring(count) + L" passwords were added.";
+             if (read->skipped > 0) {
+               note += L" " + std::to_wstring(read->skipped) +
+                       L" were left out, as others are kept or they "
+                       L"could not be understood.";
+             } else {
+               note += L" The file still has them: it can be deleted.";
+             }
+             pages_.Say(std::move(note));
+           });
 }
 
 void BrowserWindow::ImportBrowser(size_t index) {

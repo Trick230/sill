@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 
@@ -22,11 +23,12 @@ std::wstring DownloadsFolder();
 // The language of the user, as two or three lower-case letters ("pt"), or nothing.
 std::string UserLanguage();
 
-// Empty when the user changes their mind.
-std::optional<std::wstring> PickFolder(NativeWindow parent, const std::wstring& current);
-std::optional<std::wstring> PickFile(NativeWindow parent, const wchar_t* kind,
-                                     const wchar_t* pattern);
-std::optional<std::wstring> PickSaveName(NativeWindow parent, const std::wstring& suggested);
+// Runs once, on the UI thread, with nothing when the user changes their mind or no picker exists.
+// May run before the call returns (Windows: modal dialog) or later (Linux: portal).
+using PickDone = std::function<void(std::optional<std::wstring>)>;
+void PickFolder(NativeWindow parent, const std::wstring& current, PickDone done);
+void PickFile(NativeWindow parent, const wchar_t* kind, const wchar_t* pattern, PickDone done);
+void PickSaveName(NativeWindow parent, const std::wstring& suggested, PickDone done);
 
 int64_t UnixNow();
 int64_t UtcOffsetSeconds();  // that local time is ahead, now

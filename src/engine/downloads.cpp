@@ -114,15 +114,17 @@ void Downloads::Choose(TabId tab, std::shared_ptr<DownloadStart> start, bool is_
   std::wstring first = start->Path();
   if (!folder_.empty() && FileExists(folder_)) first = folder_ + L'\\' + FileName(first);
   const std::weak_ptr<int> alive = alive_;
-  const auto path = PickSaveName(parent_, first);
-  if (path) {
-    start->SetPath(*path);
-    if (MayBeAskedAbout(*path)) start->SetHandled(false);  // under another name
-    if (!alive.expired()) Follow(tab, *start, *path, is_private);
-  } else {
-    start->Cancel();
-  }
-  start->Complete();
+  PickSaveName(parent_, first,
+               [this, alive, tab, start, is_private](std::optional<std::wstring> path) {
+                 if (path) {
+                   start->SetPath(*path);
+                   if (MayBeAskedAbout(*path)) start->SetHandled(false);  // under another name
+                   if (!alive.expired()) Follow(tab, *start, *path, is_private);
+                 } else {
+                   start->Cancel();
+                 }
+                 start->Complete();
+               });
 }
 
 void Downloads::RemovePrivate() {
