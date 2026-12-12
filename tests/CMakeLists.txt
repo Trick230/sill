@@ -72,7 +72,7 @@ if(NOT WIN32)
 
   # Asks whether a declarativeNetRequest extension blocks in the engine and in other contexts.
   add_executable(cef_extension engine/cef_extension.cpp)
-  target_link_libraries(cef_extension PRIVATE sill_engine
+  target_link_libraries(cef_extension PRIVATE sill_engine sill_cef
     "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/libX11.so")
   sill_uses_engine(cef_extension)
 endif()
