@@ -51,6 +51,7 @@ struct Chooser {
   PickDone done;
   GDBusConnection* bus = nullptr;
   guint subscription = 0;
+  std::string request;  // the path the answer is signalled on
   ~Chooser() {
     if (bus) g_object_unref(bus);
   }
@@ -70,6 +71,10 @@ void Finish(Chooser& chooser, std::optional<std::wstring> result) {
 void OnResponse(GDBusConnection*, const gchar*, const gchar*, const gchar*, const gchar*,
                 GVariant* parameters, gpointer data) {
   Chooser& chooser = **static_cast<ChooserRef*>(data);
+  if (!g_variant_is_of_type(parameters, G_VARIANT_TYPE("(ua{sv})"))) {
+    Finish(chooser, std::nullopt);
+    return;
+  }
   guint32 code = 1;
   GVariant* results = nullptr;
   g_variant_get(parameters, "(u@a{sv})", &code, &results);
@@ -89,14 +94,29 @@ void OnResponse(GDBusConnection*, const gchar*, const gchar*, const gchar*, cons
   Finish(chooser, std::move(out));
 }
 
+void Subscribe(const ChooserRef& chooser, const std::string& path) {
+  chooser->request = path;
+  chooser->subscription = g_dbus_connection_signal_subscribe(
+      chooser->bus, "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
+      path.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE, OnResponse, new ChooserRef(chooser),
+      [](gpointer data) { delete static_cast<ChooserRef*>(data); });
+}
+
 void OnAsked(GObject* source, GAsyncResult* result, gpointer data) {
   const std::unique_ptr<ChooserRef> chooser(static_cast<ChooserRef*>(data));
   GVariant* reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, nullptr);
-  if (reply) {
-    g_variant_unref(reply);
+  if (!reply) {
+    Finish(**chooser, std::nullopt);
     return;
   }
-  Finish(**chooser, std::nullopt);
+  // An older portal may signal on another path than the one worked out.
+  const gchar* handle = nullptr;
+  if (g_variant_is_of_type(reply, G_VARIANT_TYPE("(o)"))) g_variant_get(reply, "(&o)", &handle);
+  if (handle && (*chooser)->done && (*chooser)->request != handle) {
+    g_dbus_connection_signal_unsubscribe((*chooser)->bus, (*chooser)->subscription);
+    Subscribe(*chooser, handle);
+  }
+  g_variant_unref(reply);
 }
 
 GVariant* OptionsOf(const Chooser& chooser, const std::string& token) {
@@ -143,16 +163,14 @@ void OnBus(GObject*, GAsyncResult* result, gpointer data) {
   }
   const std::string path = "/org/freedesktop/portal/desktop/request/" + clean + "/" + token;
   // Before the call, as the portal asks: the answer may come at once.
-  chooser->subscription = g_dbus_connection_signal_subscribe(
-      chooser->bus, "org.freedesktop.portal.Desktop", "org.freedesktop.portal.Request", "Response",
-      path.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE, OnResponse, new ChooserRef(chooser),
-      [](gpointer data) { delete static_cast<ChooserRef*>(data); });
-  g_dbus_connection_call(
-      chooser->bus, "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-      "org.freedesktop.portal.FileChooser", chooser->method.c_str(),
-      g_variant_new("(ss@a{sv})", chooser->parent.c_str(), chooser->title.c_str(),
-                    OptionsOf(*chooser, token)),
-      G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, -1, nullptr, OnAsked, new ChooserRef(chooser));
+  Subscribe(chooser, path);
+  g_dbus_connection_call(chooser->bus, "org.freedesktop.portal.Desktop",
+                         "/org/freedesktop/portal/desktop", "org.freedesktop.portal.FileChooser",
+                         chooser->method.c_str(),
+                         g_variant_new("(ss@a{sv})", chooser->parent.c_str(),
+                                       chooser->title.c_str(), OptionsOf(*chooser, token)),
+                         G_VARIANT_TYPE("(o)"), G_DBUS_CALL_FLAGS_NONE, G_MAXINT, nullptr, OnAsked,
+                         new ChooserRef(chooser));
 }
 
 void Pick(NativeWindow parent, ChooserRef chooser, PickDone done) {
@@ -226,16 +244,22 @@ void OpenOutside(NativeWindow, const std::wstring& uri) {
   LaunchUri(ToUtf8(uri));
 }
 
-std::wstring ProgramFor(const std::wstring& scheme) {
-  constexpr const wchar_t* kNever[] = {L"file", L"javascript", L"vbscript", L"data"};
-  if (scheme.size() < 2) return {};
+std::wstring ProgramFor(const std::wstring& name) {
+  constexpr const wchar_t* kNever[] = {L"file", L"javascript", L"vbscript",
+                                       L"data", L"ghelp",      L"help"};
+  if (name.size() < 2) return {};
+  // Schemes are not case sensitive.
+  std::wstring scheme = name;
+  for (wchar_t& c : scheme) {
+    if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+  }
   for (const wchar_t* never : kNever) {
     if (scheme == never) return {};
   }
   GAppInfo* info = g_app_info_get_default_for_uri_scheme(ToUtf8(scheme).c_str());
   if (!info) return {};
-  const char* name = g_app_info_get_display_name(info);
-  std::wstring out = name ? FromUtf8(name) : L"";
+  const char* label = g_app_info_get_display_name(info);
+  std::wstring out = label ? FromUtf8(label) : L"";
   g_object_unref(info);
   return out;
 }

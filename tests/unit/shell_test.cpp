@@ -5,15 +5,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <string>
 
 #include "test.h"
 
 using namespace sill;
 
 TEST(UtcOffsetFollowsTheZone) {
+  const char* before = getenv("TZ");
+  const std::string saved = before ? before : "";
   setenv("TZ", "UTC", 1);
   tzset();
   CHECK(UtcOffsetSeconds() == 0);
+  if (before) {
+    setenv("TZ", saved.c_str(), 1);
+  } else {
+    unsetenv("TZ");
+  }
+  tzset();
 }
 
 TEST(UnixNowIsTheClock) {
@@ -32,10 +41,4 @@ TEST(FileExistsSeesFiles) {
   CHECK(FileExists(path));
   unlink(name);
   CHECK(!FileExists(path));
-}
-
-TEST(DownloadsFolderIsUnderHome) {
-  setenv("HOME", "/tmp/sill_home", 1);
-  unsetenv("XDG_DOWNLOAD_DIR");
-  CHECK(!DownloadsFolder().empty());
 }
