@@ -61,3 +61,19 @@ jobs:
         run: |
           smoke="xvfb-run -a timeout 120 build/linux/bin/cef_smoke --style=alloy"
           $smoke || { $smoke --log; exit 1; }
+      - name: Install the window test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xdotool openbox imagemagick
+      # The test says what it saw, and takes screenshots.
+      - name: Window, no window manager
+        run: xvfb-run -a -s "-screen 0 1280x800x24" timeout 120 python3 tests/linux/window.py --shots=build/linux/shots/bare build/linux/bin/sill
+      - name: Window, openbox
+        if: ${{ !cancelled() }}
+        run: xvfb-run -a -s "-screen 0 1280x800x24" timeout 120 python3 tests/linux/window.py --wm --shots=build/linux/shots/wm build/linux/bin/sill
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: window-shots
+          path: build/linux/shots
+          retention-days: 7
