@@ -95,6 +95,19 @@ else()
             "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libgobject-2.0.so"
             "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnss3.so"
             "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libnspr4.so" ${CMAKE_DL_LIBS})
+
+  # CEF's C++ wrapper over its C API, from the pinned release in deps/. Its own flags, as sill_zlib.
+  set(SILL_CEF_VERSION "158.0.7")
+  set(SILL_CEF_DIR "${CMAKE_SOURCE_DIR}/deps/cef-linux-x86_64-${SILL_CEF_VERSION}")
+  file(GLOB_RECURSE SILL_CEF_WRAPPER_SOURCES CONFIGURE_DEPENDS "${SILL_CEF_DIR}/libcef_dll/*.cc")
+  list(FILTER SILL_CEF_WRAPPER_SOURCES EXCLUDE REGEX "(_dylib|_mac|_win)\\.cc$")
+  add_library(sill_cef STATIC ${SILL_CEF_WRAPPER_SOURCES})
+  target_include_directories(sill_cef SYSTEM PUBLIC "${SILL_CEF_DIR}")
+  # NDEBUG is PUBLIC: CEF's headers change class layout with DCHECK_IS_ON, so users must match the wrapper.
+  target_compile_definitions(sill_cef PUBLIC NDEBUG PRIVATE WRAPPING_CEF_SHARED)
+  target_compile_options(sill_cef PRIVATE -w -Wno-unused-command-line-argument -O2 -std=c++20 -stdlib=libc++ -march=x86-64-v2
+    -fno-exceptions -fno-rtti -fno-strict-aliasing -ffunction-sections -fdata-sections)
+  target_link_libraries(sill_cef PUBLIC "${SILL_CEF_DIR}/Release/libcef.so")
   return()
 endif()
 

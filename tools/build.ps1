@@ -14,7 +14,7 @@ $cmakeArgs = @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Non
   "-DCMAKE_C_COMPILER=$llvm/x86_64-w64-mingw32-clang.exe", "-DCMAKE_CXX_COMPILER=$llvm/x86_64-w64-mingw32-clang++.exe",
   "-DCMAKE_RC_COMPILER=$llvm/x86_64-w64-mingw32-windres.exe")
 if ($Linux) {
-  foreach ($need in 'sysroot-linux-x86_64-bullseye', 'libcxx-linux-x86_64-23.1.6') {
+  foreach ($need in 'sysroot-linux-x86_64-bullseye', 'libcxx-linux-x86_64-23.1.6', 'cef-linux-x86_64-158.0.7') {
     if (-not (Test-Path "$d\$need\.done")) { throw "Missing deps\${need}: run tools\setup.ps1 -Linux" }
   }
   $cmakeArgs = @('-S', $root, '-B', $build, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=None',

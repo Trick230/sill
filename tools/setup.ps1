@@ -1,6 +1,6 @@
 # Restores every build dependency into deps/, inside the project folder.
 # Nothing is installed on the system. Versions and hashes are pinned here.
-# -Linux also fetches the Linux cross-build pieces (about 2 GB download).
+# -Linux also fetches the Linux cross-build pieces (about 2.3 GB download).
 param([switch]$Linux)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -35,6 +35,11 @@ $packages = @(
      sha='bd4d1c434ff69ef06d19e7934c04708da677e5f2eb51f5bcf052ab91818f0094'
      only=@('include/c++', 'include/x86_64-unknown-linux-gnu', 'lib/x86_64-unknown-linux-gnu/libc++.a',
             'lib/x86_64-unknown-linux-gnu/libc++abi.a', 'lib/x86_64-unknown-linux-gnu/libunwind.a') }
+  # Chromium Embedded Framework, minimal distribution; libcef.so is stripped after extraction.
+  @{ name='cef-linux-x86_64'; ver='158.0.7'; strip=1
+     url='https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_linux64_minimal.tar.bz2'
+     sha='c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085'
+     stripSo='Release/libcef.so' }
 )
 
 if (-not $Linux) { $packages = @($packages | Where-Object { $_.name -notlike '*-linux-*' }) }
@@ -57,6 +62,10 @@ foreach ($p in $packages) {
   if ($LASTEXITCODE -ne 0) {
     $hint = if ($p.name -like 'sysroot-*') { ' (it has symlinks: run as admin or turn on Developer Mode)' } else { '' }
     throw "Extraction failed: $($p.name)$hint"
+  }
+  if ($p.stripSo) {
+    & (Join-Path $deps 'llvm-20261117\bin\llvm-strip.exe') (Join-Path $dir $p.stripSo)
+    if ($LASTEXITCODE -ne 0) { throw "llvm-strip failed: $($p.name)" }
   }
   New-Item -ItemType File $done | Out-Null
   Remove-Item $zip

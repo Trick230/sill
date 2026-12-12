@@ -11,6 +11,7 @@ packages=(
   'ninja|1.13.2|0|zip|https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip|5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6'
   'zlib|1.3.1|1|tar.gz|https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz|9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
   'sysroot-linux-x86_64|bullseye|0|tar.xz|https://commondatastorage.googleapis.com/chrome-linux-sysroot/f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e|f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e'
+  'cef-linux-x86_64|158.0.7|1|tar.bz2|https://cef-builds.spotifycdn.com/cef_binary_158.0.7%2Bg8900448%2Bchromium-158.0.8127.108_linux64_minimal.tar.bz2|c3000d1c405d083ecc8607908a1c211a1ea069c208a129de32d1fdf462381085'
 )
 
 mkdir -p "$deps"
@@ -43,8 +44,11 @@ for p in "${packages[@]}"; do
       tar --use-compress-program="zstd -d --long=31" -xf "$archive" -C "$dir" --strip-components="$strip" "${members[@]}" ;;
     tar.xz) tar -xJf "$archive" -C "$dir" --strip-components="$strip" ;;
     tar.gz) tar -xzf "$archive" -C "$dir" --strip-components="$strip" ;;
+    tar.bz2) tar -xjf "$archive" -C "$dir" --strip-components="$strip" ;;
     zip) unzip -q "$archive" -d "$dir"; chmod +x "$dir/ninja" ;;
   esac
+  # libcef.so is 1.49 GB with debug info, about 285 MB stripped.
+  if [ "$name" = cef-linux-x86_64 ]; then "$deps/llvm-23.1.6/bin/llvm-strip" "$dir/Release/libcef.so"; fi
   touch "$dir/.done"
   rm "$archive"
 done
