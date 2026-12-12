@@ -1,8 +1,6 @@
-// Gives the engine's sound its own entry in the Windows volume mixer. Every app that uses the
+// Gives the engine's sound its own entry in the volume mixer. Every app that uses the
 // engine plays through the same executable, so by default they all look alike.
 #pragma once
-
-#include <windows.h>
 
 #include <cstdint>
 #include <span>

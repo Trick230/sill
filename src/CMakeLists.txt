@@ -63,8 +63,9 @@ if(WIN32)
     platform/unzip.cpp
     platform/win/ui_thread.cpp)
 else()
-  # consent and audio_label are left out: their headers still include windows.h.
+  # consent is left out until its Linux version.
   add_library(sill_platform STATIC
+    platform/linux/audio_label.cpp
     platform/linux/browser_import.cpp
     platform/linux/crypto.cpp
     platform/linux/file.cpp
