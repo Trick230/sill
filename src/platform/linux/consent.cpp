@@ -32,13 +32,11 @@ struct Asking {
   std::function<void(Consent)> done;
 };
 
-// Once, on the UI thread, and never inside AskConsent: always posted.
+// Once, on the UI thread, and never inside AskConsent: always posted. A task that never runs, as
+// the thread is gone, still frees what `done` holds.
 void Finish(std::unique_ptr<Asking> asking, Consent answer) {
-  Asking* raw = asking.release();
-  raw->post([raw, answer] {
-    const std::unique_ptr<Asking> owned(raw);
-    owned->done(answer);
-  });
+  const std::shared_ptr<Asking> owned = std::move(asking);
+  owned->post([owned, answer] { owned->done(answer); });
 }
 
 void OnAsked(GObject* source, GAsyncResult* result, gpointer data) {

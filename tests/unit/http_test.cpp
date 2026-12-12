@@ -154,6 +154,15 @@ TEST(HttpOneByteOverFails) {
   CHECK(!Get(server.Url("localhost"), 5).has_value());
 }
 
+// Large enough to come in several pieces: the limit counts all of them.
+TEST(HttpLimitCountsTheWholeBody) {
+  const std::string body(300'000, 'x');
+  Server server({{Ok(body)}});
+  const auto got = Get(server.Url("localhost"), body.size());
+  CHECK(got && *got == body);
+  CHECK(!Get(server.Url("localhost"), body.size() - 1).has_value());
+}
+
 TEST(HttpNotFoundFails) {
   Server server({{"HTTP/1.1 404 Not Found\r\nContent-Length: 2\r\nConnection: close\r\n\r\nno"}});
   CHECK(!Get(server.Url("localhost")).has_value());
@@ -174,6 +183,17 @@ TEST(HttpRedirectToPlainHttpFails) {
   Server target({{Ok("there")}});
   Server server({{Redirect(target.Url("localhost", "/b"))}});
   CHECK(!Get(server.Url("localhost")).has_value());
+  CHECK(server.Stop() == 1);
+  CHECK(target.Stop() == 0);
+}
+
+// The target does not speak TLS, so the download fails, but only after curl went there.
+TEST(HttpRedirectToHttpsIsFollowed) {
+  Server target({{Ok("there")}});
+  Server server({{Redirect("https://localhost:" + std::to_string(target.port()) + "/")}});
+  CHECK(!Get(server.Url("localhost")).has_value());
+  CHECK(server.Stop() == 1);
+  CHECK(target.Stop() == 1);
 }
 
 TEST(HttpRedirectToFileFails) {
@@ -185,6 +205,7 @@ TEST(HttpRefusesWithoutConnecting) {
   Server server({{Ok("hello")}});
   CHECK(!Get(server.Url("127.0.0.1")).has_value());
   CHECK(!Get(server.Url("localhost@127.0.0.1")).has_value());
+  CHECK(!Get(server.Url("user@localhost")).has_value());
   CHECK(!Get("ftp://localhost:" + std::to_string(server.port()) + "/").has_value());
   CHECK(!Get("file:///etc/hostname").has_value());
   CHECK(!Get("").has_value());
