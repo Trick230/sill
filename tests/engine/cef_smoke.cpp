@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -573,10 +574,6 @@ int Smoke::Run() {
     std::printf("FAIL setup: UiThread::Create failed\n");
     return 1;
   }
-  // Processes whose parent ends come to this one, so the check at the end sees them.
-  if (prctl(PR_SET_CHILD_SUBREAPER, 1) != 0) {
-    std::printf("note: PR_SET_CHILD_SUBREAPER failed: %s\n", std::strerror(errno));
-  }
   if (!OpenDisplay() || !WritePages()) return 1;
   std::printf("engine style: %s, folder %s\n", style_ == EngineStyle::kAlloy ? "alloy" : "chrome",
               root_.c_str());
@@ -604,9 +601,24 @@ int Smoke::Run() {
   ui_.Run();
 
   // Step 7: the engine ends and leaves nothing.
-  std::printf("step 7: Run returned, Shutdown, no process left\n");
+  std::printf("step 7: Run returned, Shutdown\n");
   view_.reset();
   environment_.reset();
+  std::printf("ok   7 Shutdown returned\n");
+  if (display_) XCloseDisplay(display_);
+  std::error_code error;
+  if (!root_.empty()) std::filesystem::remove_all(root_, error);
+  return all_ok_ ? 0 : 1;
+}
+
+// Waits for the process that runs the steps, then checks that it left none behind. From outside, as
+// the engine's zygotes only end with the process that started them.
+int Supervise(pid_t child) {
+  int status = 0;
+  while (waitpid(child, &status, 0) < 0 && errno == EINTR) {
+  }
+  bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+  if (WIFSIGNALED(status)) std::printf("FAIL killed by signal %d\n", WTERMSIG(status));
   const auto deadline = Clock::now() + std::chrono::seconds(5);
   std::vector<Process> left;
   for (;;) {
@@ -617,26 +629,42 @@ int Smoke::Run() {
     usleep(50 * 1000);
   }
   if (left.empty()) {
-    std::printf("ok   7 end: no process left\n");
+    std::printf("ok   8 no process left\n");
   } else {
-    std::printf("FAIL 7 end: processes still there 5 s after Shutdown: %s\n",
-                Describe(left).c_str());
-    all_ok_ = false;
+    std::printf("FAIL 8 processes still there 5 s after the end: %s\n", Describe(left).c_str());
+    ok = false;
   }
-  if (display_) XCloseDisplay(display_);
-  std::error_code error;
-  if (!root_.empty()) std::filesystem::remove_all(root_, error);
-  std::printf(all_ok_ ? "cef_smoke: all ok\n" : "cef_smoke: FAILED\n");
-  return all_ok_ ? 0 : 1;
+  std::printf(ok ? "cef_smoke: all ok\n" : "cef_smoke: FAILED\n");
+  return ok ? 0 : 1;
+}
+
+bool IsEngineChild(int argc, char** argv) {
+  for (int i = 1; i < argc; ++i) {
+    if (std::strncmp(argv[i], "--type=", 7) == 0) return true;
+  }
+  return false;
 }
 
 }  // namespace
 }  // namespace sill
 
 int main(int argc, char** argv) {
+  if (!sill::IsEngineChild(argc, argv)) {
+    setvbuf(stdout, nullptr, _IONBF, 0);  // a crash must not take the lines before it
+    // Processes whose parent ends come to this one, so the check at the end sees them.
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) != 0) {
+      std::printf("note: PR_SET_CHILD_SUBREAPER failed: %s\n", std::strerror(errno));
+    }
+    const pid_t child = fork();
+    if (child < 0) {
+      std::printf("FAIL setup: fork: %s\n", std::strerror(errno));
+      return 1;
+    }
+    if (child > 0) return sill::Supervise(child);
+    prctl(PR_SET_PDEATHSIG, SIGKILL);  // nothing stays if the caller gives up on the supervisor
+  }
   const int code = sill::RunEngineProcess(argc, argv);
   if (code >= 0) return code;
-  setvbuf(stdout, nullptr, _IONBF, 0);  // a crash must not take the lines before it
   sill::EngineStyle style = sill::EngineStyle::kChrome;
   bool log = false;
   for (int i = 1; i < argc; ++i) {

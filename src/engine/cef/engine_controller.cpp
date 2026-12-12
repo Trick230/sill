@@ -59,8 +59,7 @@ void Client::OnBeforeClose(CefRefPtr<CefBrowser> browser) {
 bool Client::OnBeforeBrowse(CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame,
                             CefRefPtr<CefRequest>, bool, bool is_redirect) {
   if (!frame->IsMain() || is_redirect) return false;
-  if (EngineEvents* const target = events(browser))
-    target->OnNavigating();
+  if (EngineEvents* const target = events(browser)) target->OnNavigating();
   return false;
 }
 
