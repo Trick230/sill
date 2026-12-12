@@ -38,6 +38,7 @@ constexpr std::string_view kMagic = "SLK1";
 constexpr size_t kAadSize = 4 + kIdSize;
 constexpr auto kBound = std::chrono::seconds(60);
 // One deadline for a whole key fetch, set where the fetch starts.
+// Every keyring call must run inside KeyToProtect or KeyForId: they set the deadline.
 std::chrono::steady_clock::time_point g_deadline;
 
 bool InitNss() {
@@ -268,14 +269,10 @@ void UnlockKeys() {
 std::mutex g_key_mutex;
 std::string g_cached_key;         // the key to protect with
 std::vector<std::string> g_keys;  // every key of the last successful search
-bool g_searched = false;          // g_keys is from a search
-bool g_created = false;           // this process made a key after that search
 
 void ForgetKeys() {
   Wipe(g_cached_key);
   WipeAll(g_keys);
-  g_searched = false;
-  g_created = false;
 }
 
 // The keys of all items. False (and nothing kept) when the keyring errs, an item is locked or
@@ -340,7 +337,6 @@ std::string KeyToProtect() {
       ok = fresh.size() == kKeySize && crypto_seam::store_key(text, ToHex(KeyId(fresh)));
       Wipe(text);
       Wipe(fresh);
-      g_created = true;
       ok = ok && CollectKeys(&keys) && keys.size() == 1;
     }
     crypto_seam::unlock_keys();
@@ -354,22 +350,19 @@ std::string KeyToProtect() {
   return g_cached_key;
 }
 
-// The key with this id, if the keyring has it. Never makes one. The keyring is searched once per
-// process, and again only after this process made a key.
+// The key with this id, if the keyring has it. Never makes one. A known id is served from memory;
+// an unknown one searches again (the keyring may have been unlocked since).
 std::string KeyForId(std::string_view id) {
   std::lock_guard guard(g_key_mutex);
   if (!g_cached_key.empty() && KeyId(g_cached_key) == id) return g_cached_key;
   for (const auto& key : g_keys) {
     if (KeyId(key) == id) return key;
   }
-  if (g_searched && !g_created) return {};
   g_deadline = std::chrono::steady_clock::now() + kBound;
   std::vector<std::string> keys;
   if (!CollectKeys(&keys)) return {};
   WipeAll(g_keys);
   g_keys = keys;
-  g_searched = true;
-  g_created = false;
   std::string found;
   for (const auto& key : keys) {
     if (KeyId(key) == id) found = key;

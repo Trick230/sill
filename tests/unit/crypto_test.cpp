@@ -346,6 +346,33 @@ TEST(HiddenKeySurvivesStore) {
   CHECK(fresh && Unprotect(*fresh) == "new");
 }
 
+TEST(UnprotectCachesKnownKeysOnly) {
+  std::string blob_a;
+  std::string blob_b;
+  {
+    RingScope scope;
+    Add(KeyB64('a'), false);
+    blob_a = Protect("from a").value_or("");
+  }
+  {
+    RingScope scope;
+    Add(KeyB64('b'), false);
+    blob_b = Protect("from b").value_or("");
+  }
+  RingScope scope;
+  Add(KeyB64('a'), false);
+  CHECK(Unprotect(blob_a) == "from a");
+  CHECK(Unprotect(blob_a) == "from a");
+  CHECK(g_ring.searches == 1);
+  CHECK(!Unprotect(blob_b));  // not there yet: searched again
+  CHECK(g_ring.searches == 2);
+  Add(KeyB64('b'), false);  // unlocked later
+  CHECK(Unprotect(blob_b) == "from b");
+  CHECK(g_ring.searches == 3);
+  CHECK(Unprotect(blob_b) == "from b");
+  CHECK(g_ring.searches == 3);
+}
+
 TEST(TwoProcessesEndWithOneKey) {
   RingScope scope;
   const auto first = Protect("one");
