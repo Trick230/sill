@@ -84,13 +84,10 @@ Fetched FetchPackage(const StoreItem& item, const std::wstring& dir) {
   static std::atomic<int> next = 0;  // so that two at once do not share it
   const std::wstring folder =
       JoinPath(base, std::to_wstring(UnixNow()) + std::to_wstring(1'000 + next++ % 1'000));
-  const std::wstring file = folder + L".zip";
-  if (!EnsureDirectory(dir) || !EnsureDirectory(base) || !EnsureDirectory(folder) ||
-      !WriteFileAtomic(file, zip)) {
+  if (!EnsureDirectory(dir) || !EnsureDirectory(base) || !EnsureDirectory(folder)) {
     return {std::nullopt, L"The extension could not be written."};
   }
-  const bool unpacked = Unzip(file, folder);
-  EraseFile(file);
+  const bool unpacked = Unzip(zip, folder);
   // The engine refuses names of its own, which the store adds.
   EraseFolder(JoinPath(folder, L"_metadata"));
   const auto manifest = unpacked ? ReadWholeFile(JoinPath(folder, L"manifest.json")) : std::nullopt;

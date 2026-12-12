@@ -10,6 +10,7 @@ set(_cxx "${_deps}/libcxx-linux-x86_64-23.1.6")
 
 set(CMAKE_SYSROOT "${_sysroot}")
 set(CMAKE_CXX_COMPILER_TARGET x86_64-linux-gnu)
+set(CMAKE_C_COMPILER_TARGET x86_64-linux-gnu)
 set(CMAKE_AR "${_deps}/llvm-20261117/bin/llvm-ar.exe")
 set(CMAKE_RANLIB "${_deps}/llvm-20261117/bin/llvm-ranlib.exe")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)

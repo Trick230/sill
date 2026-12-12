@@ -70,6 +70,15 @@ bool WriteCacheFile(const std::wstring& path, std::string_view data) {
          written == data.size();
 }
 
+bool WriteNewFile(const std::wstring& path, std::string_view data) {
+  const UniqueHandle file(CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr));
+  DWORD written = 0;
+  return file &&
+         WriteFile(file.get(), data.data(), static_cast<DWORD>(data.size()), &written, nullptr) &&
+         written == data.size();
+}
+
 bool AppendFile(const std::wstring& path, std::string_view data) {
   const UniqueHandle file(CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
                                       OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -143,30 +152,6 @@ void EraseFolder(const std::wstring& path) {
     for (const std::wstring& name : FoldersIn(path)) EraseFolder(path + L"\\" + name);
   }
   RemoveDirectoryW(path.c_str());
-}
-
-bool Unzip(const std::wstring& file, const std::wstring& folder) {
-  wchar_t system[MAX_PATH]{};
-  if (GetSystemDirectoryW(system, MAX_PATH) == 0) return false;
-  const std::wstring tool = std::wstring(system) + L"\\tar.exe";
-  std::wstring line = L"\"" + tool + L"\" -xf \"" + file + L"\" -C \"" + folder + L"\"";
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  PROCESS_INFORMATION process{};
-  if (!CreateProcessW(tool.c_str(), line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
-                      nullptr, &startup, &process)) {
-    return false;
-  }
-  constexpr DWORD kMostMs = 60'000;
-  DWORD code = 1;
-  if (WaitForSingleObject(process.hProcess, kMostMs) == WAIT_OBJECT_0) {
-    GetExitCodeProcess(process.hProcess, &code);
-  } else {
-    TerminateProcess(process.hProcess, 1);
-  }
-  CloseHandle(process.hThread);
-  CloseHandle(process.hProcess);
-  return code == 0;
 }
 
 bool EnsureDirectory(const std::wstring& path) {

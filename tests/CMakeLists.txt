@@ -33,7 +33,8 @@ add_executable(unit_tests
   unit/update_test.cpp
   unit/url_input_test.cpp
   unit/url_skip_test.cpp
-  unit/user_language_test.cpp)
+  unit/user_language_test.cpp
+  unit/zip_reader_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
 if(NOT WIN32)

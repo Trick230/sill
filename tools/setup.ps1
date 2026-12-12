@@ -21,6 +21,10 @@ $packages = @(
   @{ name='webview2'; ver='1.0.4370.26'; strip=0
      url='https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4370.26'
      sha='1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4' }
+  # Source of the zip reader's inflate; built by CMake, never installed.
+  @{ name='zlib'; ver='1.3.1'; strip=1
+     url='https://github.com/madler/zlib/releases/download/v1.3.1/zlib-1.3.1.tar.gz'
+     sha='9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23' }
   # Linux cross build: sysroot (glibc 2.31) and LLVM libc++, only the pieces needed from the 1 GB release.
   @{ name='sysroot-linux-x86_64'; ver='bullseye'; strip=0
      url='https://commondatastorage.googleapis.com/chrome-linux-sysroot/f851add76bdae472fb6c94b4f920bc4a132d85ac607951391297f636af7e934e'

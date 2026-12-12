@@ -183,6 +183,10 @@ bool WriteCacheFile(const std::wstring& path, std::string_view data) {
   return WriteWith(path, data, O_TRUNC);
 }
 
+bool WriteNewFile(const std::wstring& path, std::string_view data) {
+  return WriteWith(path, data, O_EXCL | O_NOFOLLOW);
+}
+
 bool AppendFile(const std::wstring& path, std::string_view data) {
   return WriteWith(path, data, O_APPEND);
 }
@@ -243,10 +247,6 @@ std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring
 }
 
 std::vector<std::wstring> FoldersIn(const std::wstring& folder) { return Names(folder, L"", true); }
-
-// Waits for the user's choice of unzip tool. Whatever is used must keep every entry inside
-// `folder` (no "..", no absolute names, no links out): a zip-slip guard.
-bool Unzip(const std::wstring&, const std::wstring&) { return false; }
 
 std::wstring ExecutablePath() {
   std::string path(4'096, '\0');

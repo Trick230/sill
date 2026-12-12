@@ -32,9 +32,23 @@ add_library(sill_core STATIC
   core/url_input.cpp
   core/url_skip.cpp
   core/user_language.cpp
-  core/utf.cpp)
+  core/utf.cpp
+  core/zip_reader.cpp)
 target_include_directories(sill_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(sill_core PUBLIC sill_options)
+
+# zlib's inflate, from the pinned source in deps/. Its own flags: no warnings of ours, optimized
+# on its own (sill_options flags are for C++ only).
+set(SILL_ZLIB_DIR "${CMAKE_SOURCE_DIR}/deps/zlib-1.3.1")
+add_library(sill_zlib STATIC
+  "${SILL_ZLIB_DIR}/adler32.c"
+  "${SILL_ZLIB_DIR}/crc32.c"
+  "${SILL_ZLIB_DIR}/inffast.c"
+  "${SILL_ZLIB_DIR}/inflate.c"
+  "${SILL_ZLIB_DIR}/inftrees.c"
+  "${SILL_ZLIB_DIR}/zutil.c")
+target_include_directories(sill_zlib SYSTEM PUBLIC "${SILL_ZLIB_DIR}")
+target_compile_options(sill_zlib PRIVATE -w -O2 -march=x86-64-v2 -ffunction-sections -fdata-sections)
+target_link_libraries(sill_core PUBLIC sill_options PRIVATE sill_zlib)
 
 if(WIN32)
   add_library(sill_platform STATIC
@@ -46,6 +60,7 @@ if(WIN32)
     platform/win/http.cpp
     platform/win/mapped_file.cpp
     platform/win/shell.cpp
+    platform/unzip.cpp
     platform/win/ui_thread.cpp)
 else()
   # consent and audio_label are left out: their headers still include windows.h.
@@ -56,11 +71,12 @@ else()
     platform/linux/http.cpp
     platform/linux/mapped_file.cpp
     platform/linux/shell.cpp
+    platform/unzip.cpp
     platform/linux/ui_thread.cpp)
 endif()
 target_include_directories(sill_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 if(WIN32)
-  target_link_libraries(sill_platform PUBLIC sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
+  target_link_libraries(sill_platform PUBLIC sill_core sill_options PRIVATE bcrypt crypt32 ole32 runtimeobject shell32 shlwapi uuid winhttp)
 else()
   # glib and NSS come from the sysroot in deps/, never from the host.
   set(SILL_SYSROOT "${CMAKE_SYSROOT}")

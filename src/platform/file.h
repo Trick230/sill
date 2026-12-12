@@ -17,6 +17,10 @@ bool WriteFileAtomic(const std::wstring& path, std::string_view data);
 // For files that can be rebuilt: not flushed, no backup.
 bool WriteCacheFile(const std::wstring& path, std::string_view data);
 
+// Makes a new file that must not exist yet (no link followed, no flush, no backup). False when it
+// is there already.
+bool WriteNewFile(const std::wstring& path, std::string_view data);
+
 // Adds to the end of a file, which is made when it is not there.
 bool AppendFile(const std::wstring& path, std::string_view data);
 
@@ -37,8 +41,10 @@ bool RemoveEmptyFolder(const std::wstring& path);
 // Names only. `pattern` as in "*.txt".
 std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring& pattern);
 std::vector<std::wstring> FoldersIn(const std::wstring& folder);
-// With the tool of Windows, which keeps everything inside the folder. Waits for it.
-bool Unzip(const std::wstring& file, const std::wstring& folder);
+// Unpacks a zip held in memory into a folder that is new and empty, through ReadZip: names stay
+// inside the folder, nothing is overwritten. Paths past the limits of the system fail, and the
+// caller then erases the folder (nothing is kept half way).
+bool Unzip(std::string_view zip, const std::wstring& folder);
 
 std::wstring ExecutablePath();
 
