@@ -40,7 +40,7 @@ def scale(value):
 PAGES = {
     "/one": "<!doctype html><title>One</title><style>html,body{margin:0;height:100%}"
     "input{width:100%;height:100%;box-sizing:border-box;font-size:40px}</style>"
-    '<input autofocus oninput="document.title=this.value">',
+    '<input autofocus oninput="document.title=this.value" onfocus="fetch(\'/focused\')">',
     "/two": "<!doctype html><title>Two</title><style>html,body{margin:0;height:100%}"
     "input{width:100%;height:100%;box-sizing:border-box;font-size:40px}</style>"
     '<input autofocus oninput="document.title=this.value">',
@@ -334,6 +334,8 @@ class Test:
         self.wait_title("One - Sill", r"One - Sill")
 
     def step_page_focus(self):
+        # The title comes before the input is there to take a key.
+        self.wait_request("/focused")
         self.type("abc")
         self.wait_title("abc - Sill", r"abc - Sill")
         self.shot("3-typed")
