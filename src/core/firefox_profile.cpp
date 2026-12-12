@@ -91,8 +91,11 @@ std::vector<FirefoxProfile> FirefoxProfiles(std::string_view ini) {
   std::vector<FirefoxProfile> out;
   const auto add = [&out](std::string path, bool relative) {
     if (path.empty()) return;
-    if (LooksAbsolute(path)) relative = false;
-    if (relative && HasDotDot(path)) return;
+    if (LooksAbsolute(path)) {
+      relative = false;
+    } else if (!relative || HasDotDot(path)) {
+      return;  // never looked for in the working folder, nor outside the one of Firefox
+    }
     const auto same = [&](const FirefoxProfile& other) {
       return other.path == path && other.is_relative == relative;
     };

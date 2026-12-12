@@ -926,8 +926,14 @@ void BrowserWindow::ImportBrowser(size_t index) {
   const std::vector<OtherBrowser> browsers = OtherBrowsers();
   if (index >= browsers.size()) return;
   constexpr int kImportDays = 90;
-  const size_t count = pages_.ImportBookmarks(BookmarksOf(browsers[index]));
-  pages_.ImportHistory(HistoryOf(browsers[index], kImportDays));
+  const std::vector<ImportedBookmark> bookmarks = BookmarksOf(browsers[index]);
+  std::vector<Visit> history = HistoryOf(browsers[index], kImportDays);
+  if (bookmarks.empty() && history.empty()) {
+    pages_.Say(L"Nothing could be read. If that browser is open, close it and try again.");
+    return;
+  }
+  const size_t count = pages_.ImportBookmarks(bookmarks);
+  pages_.ImportHistory(std::move(history));
   pages_.Say(std::to_wstring(count) + L" bookmarks were added, and the history.");
 }
 

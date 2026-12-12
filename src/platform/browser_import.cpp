@@ -216,6 +216,7 @@ std::vector<Visit> HistoryOf(const OtherBrowser& browser, int days) {
         *sqlite, copy,
         "SELECT v.visit_date, p.url, p.title FROM moz_historyvisits v JOIN moz_places p ON "
         "p.id = v.place_id WHERE p.hidden = 0 AND v.visit_type NOT IN (4, 7, 8) AND "
+        "length(p.url) <= 2048 AND "  // longer ones are not kept, and would fill the memory
         "v.visit_date > " +
             std::to_string(since * kMicroseconds) + " ORDER BY v.visit_date DESC LIMIT " +
             std::to_string(kMaxVisits),

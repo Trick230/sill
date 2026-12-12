@@ -104,6 +104,13 @@ TEST(FirefoxProfilesDropsParentFolders) {
   CHECK(Is(out[1], "/x/../y", false));  // an absolute path is the user's own choice
 }
 
+TEST(FirefoxProfilesDropsAbsoluteThatIsNot) {
+  const auto out = FirefoxProfiles(
+      "[Profile0]\nIsRelative=0\nPath=../x\n[Profile1]\nIsRelative=0\nPath=foo\n"
+      "[Install1]\nDefault=foo\n");
+  CHECK(out.empty());
+}
+
 TEST(FirefoxProfilesMissingKeys) {
   const auto out =
       FirefoxProfiles("[Profile0]\nName=nopath\n[Profile1]\nPath=\n[Install1]\nLocked=1\n");

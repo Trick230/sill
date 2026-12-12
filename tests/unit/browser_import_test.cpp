@@ -143,6 +143,7 @@ bool FillFirefoxHistory(const Connection& db) {
       "INSERT INTO moz_places VALUES(5, 'https://t4.example/', 'Type 4', 0);"
       "INSERT INTO moz_places VALUES(6, 'https://t7.example/', 'Type 7', 0);"
       "INSERT INTO moz_places VALUES(7, 'https://t8.example/', 'Type 8', 0);"
+      "INSERT INTO moz_places VALUES(8, 'https://long.example/' || hex(zeroblob(1100)), '', 0);"
       "INSERT INTO moz_historyvisits VALUES(1, 0, 2, " +
       Micros1970(now - 3600) + ", 1);" + "INSERT INTO moz_historyvisits VALUES(2, 0, 1, " +
       Micros1970(now - 7200) + ", 2);" + "INSERT INTO moz_historyvisits VALUES(3, 0, 3, " +
@@ -150,7 +151,8 @@ bool FillFirefoxHistory(const Connection& db) {
       Micros1970(now - 30 * 86400) + ", 1);" + "INSERT INTO moz_historyvisits VALUES(5, 0, 5, " +
       Micros1970(now - 100) + ", 4);" + "INSERT INTO moz_historyvisits VALUES(6, 0, 6, " +
       Micros1970(now - 100) + ", 7);" + "INSERT INTO moz_historyvisits VALUES(7, 0, 7, " +
-      Micros1970(now - 100) + ", 8);";
+      Micros1970(now - 100) + ", 8);" + "INSERT INTO moz_historyvisits VALUES(8, 0, 8, " +
+      Micros1970(now - 100) + ", 1);";
   return db.Run(sql.c_str());
 }
 
@@ -258,7 +260,34 @@ TEST(BrowserImportHistoryOfRowsOnlyInWal) {
     CHECK(copy.Run("SELECT count(*) FROM sqlite_master;"));
     CHECK(!copy.Run("SELECT count(*) FROM urls;"));
   }
+  // Read through copies, as the source is open.
+  const auto bytes = [&folder](const std::wstring& file) {
+    const std::wstring copy = JoinPath(folder.path(), L"bytes");
+    CHECK(CopyOneFile(file, copy) == CopyResult::kCopied);
+    return ReadWholeFile(copy).value_or("");
+  };
+  const std::string database = bytes(path);
+  const std::string log = bytes(path + L"-wal");
+  CHECK(!database.empty() && !log.empty());
   CheckHistory(HistoryOf({L"Test", folder.path()}, 7));
+  CHECK(bytes(path) == database);  // the original is not touched
+  CHECK(bytes(path + L"-wal") == log);
+}
+
+TEST(BrowserImportPrivateFolder) {
+  std::wstring path;
+  {
+    const PrivateFolder folder;
+    path = folder.path();
+    CHECK(!path.empty() && FileExists(path));
+    CHECK(WriteFileAtomic(JoinPath(path, L"inside"), "x"));
+#ifndef _WIN32
+    std::error_code error;
+    const auto mode = std::filesystem::status(ToUtf8(path), error).permissions();
+    CHECK(mode == std::filesystem::perms::owner_all);
+#endif
+  }
+  CHECK(!path.empty() && !FileExists(path));
 }
 
 TEST(BrowserImportHistoryOfMissing) {
