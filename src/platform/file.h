@@ -42,8 +42,8 @@ bool RemoveEmptyFolder(const std::wstring& path);
 std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring& pattern);
 std::vector<std::wstring> FoldersIn(const std::wstring& folder);
 // Unpacks a zip held in memory into a folder that is new and empty, through ReadZip: names stay
-// inside the folder, nothing is overwritten. Paths past the limits of the system fail, and the
-// caller then erases the folder (nothing is kept half way).
+// inside the folder, nothing is overwritten. Paths past the limits of the system (MAX_PATH on
+// Windows) fail, and the caller then erases the folder (nothing is kept half way).
 bool Unzip(std::string_view zip, const std::wstring& folder);
 
 std::wstring ExecutablePath();

@@ -16,6 +16,9 @@ constexpr size_t kLocalSize = 30;
 constexpr size_t kMostComment = 65'535;
 // Encrypted (bit 0), strong encryption (bit 6) and masked headers (bit 13).
 constexpr uint32_t kEncryptedFlags = 0x2041;
+// Far past any real package: bounds the work and the path length one hostile name can cost.
+constexpr size_t kMostNameBytes = 1024;
+constexpr size_t kMostComponents = 64;
 
 uint32_t U16(std::string_view data, size_t at) {
   return static_cast<uint8_t>(data[at]) |
@@ -100,9 +103,13 @@ bool SafeComponent(std::string_view component) {
 
 // The single zip-slip guard: a relative path made of safe components. A folder ends with '/'.
 bool SafeName(std::string_view name) {
-  if (name.empty() || name.front() == '/' || !ValidUtf8(name)) return false;
+  if (name.empty() || name.size() > kMostNameBytes || name.front() == '/' || !ValidUtf8(name)) {
+    return false;
+  }
   if (name.back() == '/') name.remove_suffix(1);
+  size_t components = 0;
   while (true) {
+    if (++components > kMostComponents) return false;
     const size_t slash = name.find('/');
     if (!SafeComponent(name.substr(0, slash))) return false;
     if (slash == std::string_view::npos) return true;
@@ -205,6 +212,11 @@ std::optional<std::vector<Entry>> ReadDirectory(std::string_view zip, const ZipL
   return entries;
 }
 
+uint32_t Crc(std::string_view data) {
+  return static_cast<uint32_t>(
+      crc32(0, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())));
+}
+
 bool Inflate(std::string_view packed, std::string& out) {
   z_stream stream{};
   if (inflateInit2(&stream, -15) != Z_OK) return false;
@@ -240,21 +252,16 @@ bool Inflate(std::string_view packed, std::string& out) {
 bool ReadZipEach(std::string_view zip, const ZipVisitor& visit, const ZipLimits& limits) {
   const auto entries = ReadDirectory(zip, limits);
   if (!entries) return false;
-  std::string data;
   for (const Entry& entry : *entries) {
     if (entry.folder) continue;
     const std::string_view packed = zip.substr(entry.packed_at, entry.packed_size);
     if (entry.method == 0) {
-      data.assign(packed);
-    } else {
-      data.assign(entry.size, '\0');
-      if (!Inflate(packed, data)) return false;
+      if (Crc(packed) != entry.crc || !visit(entry.name, packed)) return false;
+      continue;
     }
-    if (crc32(0, reinterpret_cast<const Bytef*>(data.data()), static_cast<uInt>(data.size())) !=
-        entry.crc) {
-      return false;
-    }
-    if (!visit(entry.name, data)) return false;
+    // Freed at the end of the turn, before the next entry allocates.
+    std::string data(entry.size, '\0');
+    if (!Inflate(packed, data) || Crc(data) != entry.crc || !visit(entry.name, data)) return false;
   }
   return true;
 }

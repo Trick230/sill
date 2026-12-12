@@ -8,6 +8,7 @@
 #include "core/utf.h"
 #include "platform/mapped_file.h"
 #include "test.h"
+#include "zip_builder.h"
 
 #ifndef _WIN32
 #include <sys/stat.h>
@@ -186,4 +187,56 @@ TEST(FileEraseFolderOnLink) {
   CHECK(ReadWholeFile(folder / L"outside/keep.txt") == "keep");
 }
 
+#endif
+
+TEST(FileWriteNewFileRefusesAnExistingFile) {
+  const TempFolder folder;
+  const std::wstring path = folder / L"new.txt";
+  CHECK(WriteNewFile(path, "first"));
+  CHECK(!WriteNewFile(path, "second"));
+  CHECK(ReadWholeFile(path) == "first");
+}
+
+TEST(FileUnzipWritesNestedFiles) {
+  const TempFolder folder;
+  const std::string zip = ziptest::Zip({{.name = "top.txt", .data = "one"},
+                                        {.name = "a/b/deep.txt", .data = "two"},
+                                        {.name = "a/side.txt", .data = "three"}});
+  CHECK(Unzip(zip, folder / L""));
+  CHECK(ReadWholeFile(folder / L"top.txt") == "one");
+  CHECK(ReadWholeFile(folder / (std::wstring(L"a") + kSep + L"b" + kSep + L"deep.txt")) == "two");
+  CHECK(ReadWholeFile(folder / (std::wstring(L"a") + kSep + L"side.txt")) == "three");
+}
+
+TEST(FileUnzipFileAndFolderOfTheSameNameFail) {
+  {
+    const TempFolder folder;
+    CHECK(!Unzip(ziptest::Zip({{.name = "a", .data = "1"}, {.name = "a/b", .data = "2"}}),
+                 folder / L""));
+  }
+  {
+    const TempFolder folder;
+    CHECK(!Unzip(ziptest::Zip({{.name = "a/b", .data = "2"}, {.name = "a", .data = "1"}}),
+                 folder / L""));
+  }
+}
+
+#ifdef _WIN32
+TEST(FileUnzipNamesThatDifferInCaseOnlyFail) {
+  const TempFolder folder;
+  // U+00C9 and U+00E9: the reader folds ASCII only, the file system folds more.
+  CHECK(!Unzip(ziptest::Zip({{.name = "\xC3\x89", .data = "1"}, {.name = "\xC3\xA9", .data = "2"}}),
+               folder / L""));
+}
+#else
+TEST(FileWriteNewFileRefusesALink) {
+  const TempFolder folder;
+  CHECK(WriteNewFile(folder / L"target.txt", "keep"));
+  std::error_code error;
+  std::filesystem::create_symlink(ToUtf8(folder / L"target.txt"), ToUtf8(folder / L"link.txt"),
+                                  error);
+  CHECK(!error);
+  CHECK(!WriteNewFile(folder / L"link.txt", "other"));
+  CHECK(ReadWholeFile(folder / L"target.txt") == "keep");
+}
 #endif

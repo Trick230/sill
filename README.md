@@ -137,6 +137,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](docs/ROADMAP.md).
 - [Microsoft Edge WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), the engine
 - [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [CMake](https://cmake.org) and
   [Ninja](https://ninja-build.org), the build tools
+- [zlib](https://zlib.net), the zip reader for extensions, under the zlib License
 - [Nunito](https://github.com/googlefonts/nunito), the interface font, under the SIL Open Font License
 - [Material Symbols](https://github.com/google/material-design-icons), the icons, under the Apache License 2.0
 - [Search](https://github.com/driceroland/Search) by Office Commun, the inspiration for the interface

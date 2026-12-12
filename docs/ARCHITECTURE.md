@@ -4,7 +4,7 @@ Layers, each depending only on the ones before it:
 
 | Folder | Holds | May use |
 |---|---|---|
-| `src/core` | Tabs, spaces, session, history, bookmarks, settings, address input, discard policy, filter rules. Pure logic, unit tested | Standard library |
+| `src/core` | Tabs, spaces, session, history, bookmarks, settings, address input, discard policy, filter rules. Pure logic, unit tested | Standard library, and zlib (zip reader only) |
 | `src/platform` | Files, downloads, handles, work posted to the UI thread, low-memory notice | Win32 |
 | `src/engine` | WebView2: environment, one live page (`TabView`), all live pages of a window (`TabHost`), what every window shares (`Engine`), `Blocker`, `Downloads`, `DevTools` | core, platform |
 | `src/ui` | Window, column, field, pages of Sill, menus, cards, find bar, drawing, theme, what screen readers see | core, engine |
