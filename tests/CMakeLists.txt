@@ -38,11 +38,18 @@ add_executable(unit_tests
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
 if(NOT WIN32)
-  target_sources(unit_tests PRIVATE unit/http_test.cpp unit/shell_test.cpp)
+  target_sources(unit_tests PRIVATE unit/consent_test.cpp unit/http_test.cpp unit/shell_test.cpp)
   # The crypto test emulates Chromium's NSS init after ours.
   target_include_directories(unit_tests SYSTEM PRIVATE
     "${CMAKE_SYSROOT}/usr/include/nss"
     "${CMAKE_SYSROOT}/usr/include/nspr")
+  # The consent test builds GVariants; glib comes from the sysroot.
+  target_include_directories(unit_tests SYSTEM PRIVATE
+    "${CMAKE_SYSROOT}/usr/include/glib-2.0"
+    "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include")
+  target_link_libraries(unit_tests PRIVATE
+    "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/libglib-2.0.so"
+    "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/libgobject-2.0.so")
 endif()
 
 if(WIN32)
