@@ -115,7 +115,8 @@ class Pages {
   const Bookmarks& bookmarks() const { return bookmarks_; }
   void MoveBookmark(size_t from, size_t to);  // indexes into bookmarks().items()
   void RemoveBookmark(const std::wstring& url);
-  void EditBookmark(const std::wstring& url, const std::wstring& title, const std::wstring& folder);
+  void EditBookmark(const std::wstring& url, const std::wstring& address, const std::wstring& title,
+                    const std::wstring& folder);
   void RenameFolder(const std::wstring& from, const std::wstring& to);
   void RemoveFolder(const std::wstring& folder);  // its bookmarks stay
   // Keeps the page, or no longer when it is kept.

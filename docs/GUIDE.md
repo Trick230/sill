@@ -73,9 +73,10 @@ it behind, and dragging puts them in order. Ctrl+Shift+O or the button at the bo
 and all of them when asked again; type there to search. They are in `bookmarks.txt` in
 the profile and stay when the history is cleared.
 
-Edit, in the menu of a bookmark or on the bookmarks page, renames it and puts it in a folder: type the name of one,
-or a new one, or nothing to take it out. Folders stand after the bookmarks over the tabs; a click shows what they
-hold, the middle button opens all of it, and their menu renames or removes them (their bookmarks stay).
+Edit, in the menu of a bookmark or on the bookmarks page, changes its name and address and puts it in a folder: type
+the name of one, or a new one, or nothing to take it out. Folders stand after the bookmarks over the tabs; a click shows
+what they hold right under them, the middle button opens all of it, and their menu renames or removes them (their
+bookmarks stay).
 
 ## Settings
 | Category | What it has |

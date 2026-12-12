@@ -534,10 +534,10 @@ void Pages::RemoveBookmark(const std::wstring& url) {
   if (changed.Remove(url) && !SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
 }
 
-void Pages::EditBookmark(const std::wstring& url, const std::wstring& title,
-                         const std::wstring& folder) {
+void Pages::EditBookmark(const std::wstring& url, const std::wstring& address,
+                         const std::wstring& title, const std::wstring& folder) {
   Bookmarks changed = bookmarks_;
-  if (changed.Edit(url, title, folder) && !SaveBookmarks(std::move(changed))) {
+  if (changed.Edit(url, address, title, folder) && !SaveBookmarks(std::move(changed))) {
     MessageBeep(MB_ICONWARNING);
   }
 }
@@ -758,12 +758,12 @@ PopoverPage Pages::MakePopover(InternalPage which) {
     if (popover_folder_.empty()) {
       items = bookmarks_.items();
       std::ranges::stable_sort(items, std::ranges::greater(), &Visit::time);
-    } else {  // a folder, in its own order
+      if (items.size() > kPopoverItems) items.resize(kPopoverItems);
+    } else {  // a folder, in its own order: as many as there is room for
       page.title = popover_folder_;
       page.empty = L"Nothing is in this folder.";
       for (const size_t i : bookmarks_.In(popover_folder_)) items.push_back(bookmarks_.items()[i]);
     }
-    if (items.size() > kPopoverItems) items.resize(kPopoverItems);
     for (const Visit& mark : items) {
       const std::wstring host = DisplayHost(mark.url);
       add({.text = mark.title.empty() ? host : mark.title,

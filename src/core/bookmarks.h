@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +21,9 @@ class Bookmarks {
   // A name a folder can have: on one line, without spaces at its ends, not too long.
   static std::wstring FolderName(std::wstring_view text);
 
+  // The address that the text typed for one means, or nothing when it is not one of the web.
+  static std::optional<std::wstring> AddressOf(std::wstring_view text);
+
   const std::vector<Visit>& items() const { return items_; }  // every one, in folders or not
   const std::wstring& FolderOf(size_t index) const { return folders_[index]; }
   // Indexes into items() of those outside folders, and the folders in the order of their first.
@@ -32,9 +36,11 @@ class Bookmarks {
   bool Add(Visit page, std::wstring_view folder = {});
   // False when it is not there or has that title already.
   bool Retitle(std::wstring_view url, std::wstring_view title);
-  // A title and a folder ("" for none). One that changes folder goes last in the new one. False
-  // when it is not there or nothing changes.
-  bool Edit(std::wstring_view url, std::wstring_view title, std::wstring_view folder);
+  // Its address, title and folder ("" for none). One that changes folder goes last in the new one.
+  // False when nothing changes: also when it is not there, or the new address is another's or not
+  // one of the web.
+  bool Edit(std::wstring_view url, std::wstring_view address, std::wstring_view title,
+            std::wstring_view folder);
   // Into the one of that name when there is one. False when nothing changes.
   bool RenameFolder(std::wstring_view from, std::wstring_view to);
   // Its bookmarks stay, outside folders. False when there is no such folder.

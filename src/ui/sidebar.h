@@ -97,7 +97,8 @@ class Sidebar {
     tile_to_ = to;
   }
   void EndTileDrag() { tile_from_ = tile_to_ = 0; }
-  size_t NearestTile(POINT point) const;  // of those of a bookmark
+  size_t NearestTile(POINT point) const;              // of those of a bookmark
+  RECT FolderRect(const std::wstring& folder) const;  // its tile, empty when it has none
   // What a screen reader sees: every part that a click does something on, in the order of the
   // column. Their kind is a Kind, and for tabs which is the low bits of the tab id.
   std::vector<AccessibleItem> AccessibleItems() const;

@@ -613,6 +613,13 @@ size_t Sidebar::NearestTile(POINT point) const {
   return nearest;
 }
 
+RECT Sidebar::FolderRect(const std::wstring& folder) const {
+  for (size_t i = LooseTiles(); i < TileCount(); ++i) {
+    if (*TileFolder(i) == folder) return TileRect(i);
+  }
+  return {};
+}
+
 RECT Sidebar::ListRect() const {
   if (is_bar()) {
     // With room at the end for the button of a new tab.

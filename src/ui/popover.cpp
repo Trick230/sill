@@ -163,8 +163,11 @@ void Popover::Arrange(UINT flags) {
   const int height = Height();
   MONITORINFO monitor{};
   monitor.cbSize = sizeof(monitor);
-  GetMonitorInfoW(MonitorFromWindow(owner_, MONITOR_DEFAULTTONEAREST), &monitor);
-  const int left = std::max(static_cast<int>(place_.corner.x) - (place_.at_right ? width : 0),
+  // The one with the button, when the window is on two.
+  const POINT inside{place_.corner.x - (place_.at_right ? 1 : 0), place_.corner.y};
+  GetMonitorInfoW(MonitorFromPoint(inside, MONITOR_DEFAULTTONEAREST), &monitor);
+  const int wanted = static_cast<int>(place_.corner.x) - (place_.at_right ? width : 0);
+  const int left = std::max(std::min(wanted, static_cast<int>(monitor.rcWork.right) - width),
                             static_cast<int>(monitor.rcWork.left));
   const int top = static_cast<int>(place_.corner.y) - (place_.below ? 0 : height);
   SetWindowPos(hwnd_, nullptr, left, top, width, height, SWP_NOACTIVATE | SWP_NOZORDER | flags);

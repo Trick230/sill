@@ -468,15 +468,34 @@ void MainWindow::ShowPopover(InternalPage page, PopoverPage content, bool brief)
 
 void MainWindow::ShowSiteCard(PopoverPage content) {
   if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
-  const RECT button = sidebar_.SiteRect();
+  popover_.Show(std::move(content), PlaceUnder(sidebar_.SiteRect()), theme_, false, HasMotion());
+}
+
+void MainWindow::ShowFolderCard(const std::wstring& folder, PopoverPage content) {
+  if (fullscreen_) OnHostFullscreen(false);
+  if (fullscreen_ || IsIconic(hwnd_) || !IsWindowVisible(hwnd_)) return;
+  const RECT tile = sidebar_.FolderRect(folder);
+  popover_.Show(std::move(content),
+                IsRectEmpty(&tile) ? CardPlace(InternalPage::kBookmarks) : PlaceUnder(tile), theme_,
+                false, HasMotion());
+}
+
+Popover::Place MainWindow::PlaceUnder(const RECT& button) const {
   Popover::Place place;
   place.below = true;
   place.corner = {button.left, button.bottom + Scale(metrics::kGap / 2, dpi_)};
-  place.room =
-      static_cast<int>(ClientRect(hwnd_).bottom - place.corner.y) - Scale(metrics::kGap, dpi_);
-  place.dpi = dpi_;
+  POINT bottom{button.left, ClientRect(hwnd_).bottom};
   ClientToScreen(hwnd_, &place.corner);
-  popover_.Show(std::move(content), place, theme_, false, HasMotion());
+  ClientToScreen(hwnd_, &bottom);
+  // The window can go on below the screen.
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  if (GetMonitorInfoW(MonitorFromPoint(place.corner, MONITOR_DEFAULTTONEAREST), &monitor)) {
+    bottom.y = std::min(bottom.y, monitor.rcWork.bottom);
+  }
+  place.room = static_cast<int>(bottom.y - place.corner.y) - Scale(metrics::kGap, dpi_);
+  place.dpi = dpi_;
+  return place;
 }
 
 bool MainWindow::CreateSidePanel(HINSTANCE instance) {

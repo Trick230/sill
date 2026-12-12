@@ -171,6 +171,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   std::optional<AccessibleItem> AccessibleFocus() const;
   void ShowPopover(InternalPage page, PopoverPage content, bool brief);
   void ShowSiteCard(PopoverPage content);  // under the button of the site
+  void ShowFolderCard(const std::wstring& folder, PopoverPage content);  // under its tile
   void UpdatePopover(PopoverPage content) { popover_.Update(std::move(content)); }
   void HideMenu() { menu_.Hide(); }
   void HideDialog() { dialog_.Hide(); }
@@ -260,6 +261,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
   void InvalidateSidebar();
   void PlacePageButton();
   Popover::Place CardPlace(InternalPage page) const;
+  Popover::Place PlaceUnder(const RECT& button) const;
   RECT PageBesideTools() const;
   RECT PageOnScreen() const;  // the same, of the screen
   void ShowQuestion();

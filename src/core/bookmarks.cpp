@@ -4,7 +4,9 @@
 #include <cwctype>
 #include <utility>
 
+#include "core/lower_case.h"
 #include "core/records.h"
+#include "core/url_input.h"
 
 namespace sill {
 namespace {
@@ -57,6 +59,23 @@ std::wstring Bookmarks::FolderName(std::wstring_view text) {
   return out;
 }
 
+std::optional<std::wstring> Bookmarks::AddressOf(std::wstring_view text) {
+  // With no search, what is not an address comes back without a scheme.
+  std::optional<std::wstring> url = ResolveInput(text, {});
+  if (!url || !IsWorthKeeping(*url) || Host(*url).empty()) return std::nullopt;
+  // As the engine writes it, so that the star knows the page. Not done: a port that is the usual
+  // one, and names outside ASCII.
+  const size_t start = url->find(L"://") + 3;
+  const size_t end = std::min(url->find_first_of(L"/?#", start), url->size());
+  if (end == url->size() || (*url)[end] != L'/') url->insert(end, 1, L'/');
+  const size_t user = std::wstring_view(*url).substr(0, end).rfind(L'@');
+  const size_t host = user == std::wstring_view::npos ? start : user + 1;
+  for (size_t i = 0; i < end; ++i) {
+    if (i < start || i >= host) (*url)[i] = LowerCase((*url)[i]);
+  }
+  return url;
+}
+
 void Bookmarks::Index() {
   loose_.clear();
   folder_names_.clear();
@@ -96,14 +115,18 @@ bool Bookmarks::Retitle(std::wstring_view url, std::wstring_view title) {
   return true;
 }
 
-bool Bookmarks::Edit(std::wstring_view url, std::wstring_view title, std::wstring_view folder) {
+bool Bookmarks::Edit(std::wstring_view url, std::wstring_view address, std::wstring_view title,
+                     std::wstring_view folder) {
   const auto it = std::ranges::find(items_, url, &Visit::url);
   if (it == items_.end()) return false;
+  const bool moved = address != url;
+  if (moved && (!IsWorthKeeping(address) || Contains(address))) return false;
   const size_t index = static_cast<size_t>(it - items_.begin());
   const std::wstring name = FolderName(folder);
-  const bool retitled = it->title != title;
+  const bool changed = moved || it->title != title;
   it->title = title;
-  if (name == folders_[index]) return retitled;
+  if (moved) it->url = address;  // last: url may be a view of it
+  if (name == folders_[index]) return changed;
   folders_[index] = name;
   Move(index, items_.size() - 1);
   return true;

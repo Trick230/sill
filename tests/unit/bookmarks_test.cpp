@@ -82,12 +82,12 @@ TEST(BookmarksAreEditedAndRefiled) {
   Bookmarks marks;
   marks.Add({1, L"https://a.test/", L"A"}, L"Work");
   marks.Add({2, L"https://b.test/", L"B"});
-  CHECK(!marks.Edit(L"https://a.test/", L"A", L"Work"));
-  CHECK(!marks.Edit(L"https://x.test/", L"X", L""));
-  CHECK(marks.Edit(L"https://b.test/", L"Bee", L"Work"));  // goes last in it
+  CHECK(!marks.Edit(L"https://a.test/", L"https://a.test/", L"A", L"Work"));
+  CHECK(!marks.Edit(L"https://x.test/", L"https://x.test/", L"X", L""));
+  CHECK(marks.Edit(L"https://b.test/", L"https://b.test/", L"Bee", L"Work"));  // goes last in it
   CHECK((marks.In(L"Work") == std::vector<size_t>{0, 1}));
   CHECK(marks.items()[1].title == L"Bee");
-  CHECK(marks.Edit(L"https://a.test/", L"A", L""));
+  CHECK(marks.Edit(L"https://a.test/", L"https://a.test/", L"A", L""));
   CHECK(marks.loose() == std::vector<size_t>{1});
   CHECK(marks.RenameFolder(L"Work", L"Jobs"));
   CHECK(!marks.RenameFolder(L"Work", L"Jobs"));
@@ -99,6 +99,40 @@ TEST(BookmarksAreEditedAndRefiled) {
   CHECK(marks.loose().size() == 2);
   CHECK(marks.Remove(L"https://a.test/"));
   CHECK(marks.loose() == std::vector<size_t>{0});
+}
+
+TEST(BookmarksChangeAddress) {
+  Bookmarks marks;
+  marks.Add({1, L"https://a.test/", L"A"}, L"Work");
+  marks.Add({2, L"https://b.test/", L"B"}, L"Work");
+  CHECK(marks.Edit(L"https://a.test/", L"https://c.test/x", L"A", L"Work"));
+  CHECK(marks.items()[0].url == L"https://c.test/x");  // in its place, with what else it had
+  CHECK(marks.items()[0].time == 1);
+  CHECK(marks.FolderOf(0) == L"Work");
+  // Neither one that another has nor one that is not of the web: nothing at all changes.
+  CHECK(!marks.Edit(L"https://b.test/", L"https://c.test/x", L"Bee", L""));
+  CHECK(!marks.Edit(L"https://b.test/", L"file:///b", L"Bee", L""));
+  CHECK(marks.items()[1].title == L"B");
+  CHECK(marks.FolderOf(1) == L"Work");
+  CHECK(marks.Edit(marks.items()[0].url, L"https://d.test/", L"D", L""));  // a view of its own
+  CHECK(marks.items()[1].url == L"https://d.test/");
+  CHECK(marks.FolderOf(1).empty());
+}
+
+TEST(BookmarkAddressesAreReadAsTyped) {
+  CHECK(Bookmarks::AddressOf(L" a.test ") == L"https://a.test/");
+  CHECK(Bookmarks::AddressOf(L"https://a.test") == L"https://a.test/");
+  CHECK(Bookmarks::AddressOf(L"http://a.test/x?y#z") == L"http://a.test/x?y#z");
+  CHECK(Bookmarks::AddressOf(L"localhost:80/x") == L"http://localhost:80/x");
+  CHECK(Bookmarks::AddressOf(L"HTTPS://A.Test/Path?Q") == L"https://a.test/Path?Q");
+  CHECK(Bookmarks::AddressOf(L"https://A.test?X") == L"https://a.test/?X");
+  CHECK(Bookmarks::AddressOf(L"https://a.test#X/y") == L"https://a.test/#X/y");
+  CHECK(Bookmarks::AddressOf(L"https://Me:Pw@A.test/@B") == L"https://Me:Pw@a.test/@B");
+  CHECK(!Bookmarks::AddressOf(L""));
+  CHECK(!Bookmarks::AddressOf(L"two words"));
+  CHECK(!Bookmarks::AddressOf(L"word"));
+  CHECK(!Bookmarks::AddressOf(L"https://"));
+  CHECK(!Bookmarks::AddressOf(L"file:///c:/x"));
 }
 
 TEST(BookmarksOfThreeFieldsAndOfFourAreRead) {

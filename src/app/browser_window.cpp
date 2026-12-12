@@ -1582,8 +1582,7 @@ void BrowserWindow::ShowFolder(const std::wstring& folder) {
   }
   if (same && window_.popover_just_hidden()) return;  // by this very click
   pages_.SetPopoverFolder(folder);
-  window_.ShowPopover(InternalPage::kBookmarks, pages_.MakePopover(InternalPage::kBookmarks),
-                      false);
+  window_.ShowFolderCard(folder, pages_.MakePopover(InternalPage::kBookmarks));
 }
 
 void BrowserWindow::AskEditBookmark(const std::wstring& url) {
@@ -1591,11 +1590,27 @@ void BrowserWindow::AskEditBookmark(const std::wstring& url) {
   const auto it = std::ranges::find(marks.items(), url, &Visit::url);
   if (it == marks.items().end()) return;
   const size_t index = static_cast<size_t>(it - marks.items().begin());
-  Question question = NameQuestion(L"Edit bookmark", DisplayHost(url), it->title);
-  question.fields.push_back({.label = L"Folder", .text = marks.FolderOf(index)});
+  AskBookmark(url, {it->title, url, marks.FolderOf(index)}, DisplayHost(url));
+}
+
+void BrowserWindow::AskBookmark(const std::wstring& url, std::vector<std::wstring> fields,
+                                std::wstring note) {
+  Question question = NameQuestion(L"Edit bookmark", std::move(note), std::move(fields[0]));
+  question.fields.push_back({.label = L"Address", .text = std::move(fields[1])});
+  question.fields.push_back({.label = L"Folder", .text = std::move(fields[2])});
   question.buttons = {L"Save", L"Cancel"};
   window_.Ask(std::move(question), [this, url](const std::optional<Answer>& answer) {
-    if (IsYes(answer)) pages_.EditBookmark(url, answer->fields[0], answer->fields[1]);
+    if (!IsYes(answer)) return;
+    const std::vector<std::wstring>& typed = answer->fields;
+    const std::optional<std::wstring> address =
+        typed[1] == url ? url : Bookmarks::AddressOf(typed[1]);
+    if (!address) {
+      AskBookmark(url, typed, L"That is not the address of a web page.");
+    } else if (*address != url && pages_.bookmarks().Contains(*address)) {
+      AskBookmark(url, typed, L"Another bookmark has that address.");
+    } else {
+      pages_.EditBookmark(url, *address, typed[0], typed[2]);
+    }
   });
 }
 
