@@ -18,6 +18,7 @@ add_executable(unit_tests
   unit/geometry_test.cpp
   unit/json_test.cpp
   unit/json_text_test.cpp
+  unit/line_editor_test.cpp
   unit/menu_item_test.cpp
   unit/motion_test.cpp
   unit/page_problem_test.cpp

@@ -15,6 +15,7 @@ add_library(sill_core STATIC
   core/history.cpp
   core/json.cpp
   core/json_text.cpp
+  core/line_editor.cpp
   core/motion.cpp
   core/page_problem.cpp
   core/path.cpp
