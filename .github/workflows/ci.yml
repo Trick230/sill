@@ -49,3 +49,15 @@ jobs:
         run: tools/build.sh
       - name: Unit tests
         run: build/linux/bin/unit_tests
+      - name: Allow user namespaces for the engine's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # A failure runs again with the engine's own log.
+      - name: Engine smoke, Chrome style
+        run: |
+          smoke="xvfb-run -a timeout 120 build/linux/bin/cef_smoke --style=chrome"
+          $smoke || { $smoke --log; exit 1; }
+      - name: Engine smoke, Alloy style
+        if: ${{ !cancelled() }}
+        run: |
+          smoke="xvfb-run -a timeout 120 build/linux/bin/cef_smoke --style=alloy"
+          $smoke || { $smoke --log; exit 1; }

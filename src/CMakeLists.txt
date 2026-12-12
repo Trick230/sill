@@ -108,6 +108,38 @@ else()
   target_compile_options(sill_cef PRIVATE -w -Wno-unused-command-line-argument -O2 -std=c++20 -stdlib=libc++ -march=x86-64-v2
     -fno-exceptions -fno-rtti -fno-strict-aliasing -ffunction-sections -fdata-sections)
   target_link_libraries(sill_cef PUBLIC "${SILL_CEF_DIR}/Release/libcef.so")
+  target_compile_definitions(sill_cef INTERFACE USING_CEF_SHARED)
+
+  add_library(sill_engine STATIC
+    engine/cef/engine_controller.cpp
+    engine/cef/environment.cpp
+    engine/cef/tab_view.cpp)
+  target_link_libraries(sill_engine PUBLIC sill_core sill_platform
+    PRIVATE sill_cef "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/libX11.so")
+
+  # The files that libcef.so finds by the real path of the library sit beside the executables, as
+  # hard links (symbolic links would send it to deps/). Only a Linux host can make them; the
+  # cross-build from Windows does not run what it builds. The chrome-sandbox helper is not needed:
+  # the sandbox uses user namespaces.
+  if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    file(MAKE_DIRECTORY "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}")
+    file(GLOB SILL_CEF_RELEASE_FILES RELATIVE "${SILL_CEF_DIR}/Release" "${SILL_CEF_DIR}/Release/*")
+    list(REMOVE_ITEM SILL_CEF_RELEASE_FILES chrome-sandbox)
+    foreach(file IN LISTS SILL_CEF_RELEASE_FILES)
+      file(CREATE_LINK "${SILL_CEF_DIR}/Release/${file}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${file}" COPY_ON_ERROR)
+    endforeach()
+    file(GLOB_RECURSE SILL_CEF_RESOURCE_FILES RELATIVE "${SILL_CEF_DIR}/Resources" "${SILL_CEF_DIR}/Resources/*")
+    foreach(file IN LISTS SILL_CEF_RESOURCE_FILES)
+      get_filename_component(folder "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${file}" DIRECTORY)
+      file(MAKE_DIRECTORY "${folder}")
+      file(CREATE_LINK "${SILL_CEF_DIR}/Resources/${file}" "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/${file}" COPY_ON_ERROR)
+    endforeach()
+  endif()
+
+  # For an executable that uses the engine: finds libcef.so beside itself, and nothing in deps/.
+  function(sill_uses_engine target)
+    set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
+  endfunction()
   return()
 endif()
 

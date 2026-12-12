@@ -60,3 +60,12 @@ if(WIN32)
   target_link_libraries(uia_field PRIVATE sill_options ole32 oleaut32 uiautomationcore uuid)
   target_link_options(uia_field PRIVATE -municode)
 endif()
+
+if(NOT WIN32)
+  # Starts the engine in a window of its own; run under Xvfb by CI.
+  add_executable(cef_smoke engine/cef_smoke.cpp)
+  target_include_directories(cef_smoke PRIVATE engine)
+  target_link_libraries(cef_smoke PRIVATE sill_engine
+    "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/libX11.so")
+  sill_uses_engine(cef_smoke)
+endif()

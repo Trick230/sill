@@ -40,6 +40,12 @@ class UiThread {
   void Run();
   void Quit();
 
+  // From the next turn on, Run() lets `run` do the waiting, until it returns: a loop over the same
+  // glib context, as the engine's. `quit` ends it, on the UI thread, when Quit() is called. If
+  // `run` returns by itself, Run() goes on iterating. `run` is called by Run() alone, never from a
+  // task: the sources here are not recursive.
+  void RunWith(std::function<void()> run, std::function<void()> quit);
+
   // Calls `callback` with the poll events of `fd` (POLLIN, POLLOUT, ...). The source is dropped on
   // POLLERR, POLLHUP and POLLNVAL, after one last call that must drain the fd. Returns an id for
   // Unwatch, or 0 for a bad fd.

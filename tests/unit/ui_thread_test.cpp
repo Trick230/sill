@@ -10,6 +10,7 @@
 #include <windows.h>
 #else
 #include <fcntl.h>
+#include <glib.h>
 #include <poll.h>
 #include <unistd.h>
 #endif
@@ -184,6 +185,125 @@ TEST(UiThreadDestroyedByADelayedTaskDropsTheRest) {
   Pump(pump, [&] { return Clock::now() >= until; });
   CHECK(!victim);
   CHECK(!second_ran);
+}
+#endif
+
+#ifndef _WIN32
+// A loop over the glib context, as the engine's: iterates until its quit function is called.
+struct FakeLoop {
+  std::function<void()> Run() {
+    return [this] {
+      ++entered;
+      stopped = false;
+      inside = true;
+      while (!stopped && !leave) g_main_context_iteration(nullptr, TRUE);
+      inside = false;
+    };
+  }
+  std::function<void()> Quit() {
+    return [this] {
+      ++quit_calls;
+      stopped = true;
+    };
+  }
+
+  int entered = 0;
+  int quit_calls = 0;
+  bool inside = false;
+  bool stopped = false;
+  bool leave = false;  // makes the loop return by itself
+};
+
+TEST(UiThreadRunWithRunsTasksInsideTheLoopAndQuitEndsIt) {
+  UiThread ui;
+  CHECK(ui.Create());
+  FakeLoop loop;
+  bool posted_inside = false;
+  bool delayed_inside = false;
+  ui.Post([&] {
+    ui.RunWith(loop.Run(), loop.Quit());
+    ui.Post([&] { posted_inside = loop.inside; });
+    ui.PostDelayed(5, [&] {
+      delayed_inside = loop.inside;
+      ui.Quit();
+    });
+  });
+  ui.PostDelayed(2000, [&] { ui.Quit(); });  // against a hang
+  ui.Run();
+  CHECK(loop.entered == 1);
+  CHECK(posted_inside);
+  CHECK(delayed_inside);
+  CHECK(loop.quit_calls == 1);
+  CHECK(!loop.inside);
+}
+
+TEST(UiThreadRunWithEndsOnQuitFromAnotherThread) {
+  UiThread ui;
+  CHECK(ui.Create());
+  FakeLoop loop;
+  ui.RunWith(loop.Run(), loop.Quit());
+  ui.PostDelayed(2000, [&] { ui.Quit(); });  // against a hang
+  std::thread other([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    ui.Quit();
+  });
+  const auto start = Clock::now();
+  ui.Run();
+  other.join();
+  CHECK(loop.entered == 1);
+  CHECK(loop.quit_calls == 1);
+  CHECK(Clock::now() - start < std::chrono::seconds(1));
+}
+
+TEST(UiThreadRunWithGoesBackToIteratingWhenTheLoopReturns) {
+  UiThread ui;
+  CHECK(ui.Create());
+  FakeLoop loop;
+  bool after = false;
+  ui.RunWith(loop.Run(), loop.Quit());
+  ui.PostDelayed(5, [&] { loop.leave = true; });
+  ui.PostDelayed(30, [&] {
+    after = !loop.inside;
+    ui.Quit();
+  });
+  ui.PostDelayed(2000, [&] { ui.Quit(); });  // against a hang
+  ui.Run();
+  CHECK(loop.entered == 1);
+  CHECK(after);
+  CHECK(loop.quit_calls == 0);
+}
+
+TEST(UiThreadQuitBeforeTheLoopStartsNeverEntersIt) {
+  UiThread ui;
+  CHECK(ui.Create());
+  FakeLoop loop;
+  ui.RunWith(loop.Run(), loop.Quit());
+  ui.Quit();
+  ui.Run();
+  CHECK(loop.entered == 0);
+}
+
+TEST(UiThreadLeftOverQuitDoesNotEndALaterLoop) {
+  UiThread ui;
+  CHECK(ui.Create());
+  ui.Quit();
+  ui.Run();  // ends at once, the task of the Quit is still queued
+  FakeLoop loop;
+  bool delayed_ran = false;
+  bool ended_early = false;
+  ui.RunWith(loop.Run(), [&] {
+    ended_early = ended_early || !delayed_ran;
+    loop.stopped = true;
+  });
+  ui.PostDelayed(30, [&] {
+    delayed_ran = true;
+    ui.Quit();
+  });
+  ui.PostDelayed(2000, [&] { ui.Quit(); });  // against a hang
+  ui.Run();
+  CHECK(loop.entered == 1);
+  CHECK(delayed_ran);
+  CHECK(!ended_early);
 }
 #endif
 

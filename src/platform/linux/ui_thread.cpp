@@ -241,6 +241,11 @@ struct UiThread::Impl {
   // Shared with running callbacks, which must not touch a destroyed UiThread.
   std::shared_ptr<bool> alive = std::make_shared<bool>(true);
   std::shared_ptr<std::atomic<bool>> quit = std::make_shared<std::atomic<bool>>(false);
+  // The loop that waits instead of Run() and how to end it; `in_loop` is for the UI thread only.
+  std::function<void()> loop;
+  std::function<void()> loop_quit;
+  bool in_loop = false;
+  bool loop_quit_called = false;
 };
 
 UiThread::UiThread() = default;
@@ -313,7 +318,21 @@ void UiThread::Run() {
   if (!impl_) return;
   const std::shared_ptr<bool> alive = impl_->alive;
   const std::shared_ptr<std::atomic<bool>> quit = impl_->quit;
-  while (*alive && !quit->load()) g_main_context_iteration(nullptr, TRUE);
+  Impl* const impl = impl_.get();
+  while (*alive && !quit->load()) {
+    if (impl->loop) {
+      const std::function<void()> loop = std::move(impl->loop);
+      impl->loop = nullptr;
+      impl->in_loop = true;
+      impl->loop_quit_called = false;
+      loop();
+      // A task may have destroyed this object.
+      if (!*alive) return;
+      impl->in_loop = false;
+    } else {
+      g_main_context_iteration(nullptr, TRUE);
+    }
+  }
   // A task may have destroyed this object.
   if (*alive) *quit = false;
 }
@@ -322,6 +341,20 @@ void UiThread::Quit() {
   if (!impl_) return;
   *impl_->quit = true;
   g_main_context_wakeup(nullptr);
+  // Covers a Quit after Run() looked at the flag. A task left over from an earlier Run() finds the
+  // flag clear and does nothing.
+  Impl* const impl = impl_.get();
+  Post([impl] {
+    if (!impl->in_loop || impl->loop_quit_called || !impl->quit->load()) return;
+    impl->loop_quit_called = true;
+    if (impl->loop_quit) impl->loop_quit();
+  });
+}
+
+void UiThread::RunWith(std::function<void()> run, std::function<void()> quit) {
+  if (!impl_) return;
+  impl_->loop = std::move(run);
+  impl_->loop_quit = std::move(quit);
 }
 
 uint64_t UiThread::Watch(int fd, short events, std::function<void(short)> callback) {
