@@ -119,6 +119,8 @@ class Pages {
   void RemoveBookmark(const std::wstring& url);
   void EditBookmark(const std::wstring& url, const std::wstring& address, const std::wstring& title,
                     const std::wstring& folder);
+  void FileBookmark(const std::wstring& url, const std::wstring& folder);  // "" for out of it
+  void MoveFolder(const std::wstring& from, const std::wstring& to);  // to the place of that one
   void RenameFolder(const std::wstring& from, const std::wstring& to);
   void RemoveFolder(const std::wstring& folder);  // its bookmarks stay
   // Keeps the page, or no longer when it is kept.

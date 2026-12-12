@@ -599,10 +599,19 @@ RECT Sidebar::TileRect(size_t index) const {
   return {left, top, right, top + Scale(kTileHeight, dpi_)};
 }
 
-size_t Sidebar::NearestTile(POINT point) const {
-  size_t nearest = 0;
+size_t Sidebar::FolderTileAt(POINT point) const {
+  for (size_t i = LooseTiles(); i < TileCount(); ++i) {
+    if (Contains(TileRect(i), point)) return i;
+  }
+  return kNoBookmark;
+}
+
+size_t Sidebar::NearestTile(POINT point, bool folder) const {
+  const size_t first = folder ? LooseTiles() : 0;
+  const size_t end = folder ? TileCount() : LooseTiles();
+  size_t nearest = first;
   int64_t least = -1;
-  for (size_t i = 0; i < LooseTiles(); ++i) {
+  for (size_t i = first; i < end; ++i) {
     const RECT tile = TileRect(i);
     const int64_t x = point.x - (tile.left + tile.right) / 2;
     const int64_t y = point.y - (tile.top + tile.bottom) / 2;
@@ -950,7 +959,18 @@ void Sidebar::PaintAddress(Painter& painter, const Theme& theme) const {
 
 void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
   const size_t count = LooseTiles();
-  const bool dragging = tile_from_ != tile_to_ && tile_from_ < count && tile_to_ < count;
+  // Both bookmarks or both folders, also when there are others than at the start of the drag.
+  const bool moving = tile_from_ != tile_to_ && tile_from_ < TileCount() &&
+                      tile_to_ < TileCount() && (tile_from_ < count) == (tile_to_ < count);
+  const bool dragging = moving || tile_into_ != kNoBookmark;
+  // Which one stands at a place, once the dragged one is let go.
+  const auto standing = [&](size_t i) {
+    if (!moving) return i;
+    if (i == tile_to_) return tile_from_;
+    if (tile_from_ < tile_to_ && i >= tile_from_ && i < tile_to_) return i + 1;
+    if (tile_from_ > tile_to_ && i > tile_to_ && i <= tile_from_) return i - 1;
+    return i;
+  };
   // In a bar the name stands beside the icon, and nothing is behind them.
   const auto icon_in = [this](const RECT& rect) {
     const int size = Scale(metrics::kIcon, dpi_);
@@ -976,23 +996,19 @@ void Sidebar::PaintTiles(Painter& painter, const Theme& theme) const {
     const RECT rect = TileRect(i);
     scaled(rect, i);
     if (!is_bar()) painter.FillRound(rect, Radius(), theme.surface);
-    const float hover = dragging ? 0.0f : TileLit(Kind::kTile, i);
-    if (hover > 0) painter.FillRound(rect, Radius(), Faded(theme.hover, hover));
+    // Folders look the same in the column: the place of a dragged one is lit too.
+    const bool target = i == tile_into_ || (moving && i == tile_to_);
+    const float hover = target ? 1.0f : dragging ? 0.0f : TileLit(Kind::kTile, i);
+    if (hover > 0) {
+      painter.FillRound(rect, Radius(), target ? theme.selected : Faded(theme.hover, hover));
+    }
     painter.Text(kGlyphFolder, is_bar() ? icon_in(rect) : rect, TextStyle::kIcon,
                  hover > 0 ? theme.text : theme.text_muted, TextAlign::kCenter);
-    name_in(rect, TileText(i), hover);
+    name_in(rect, TileText(standing(i)), hover);
     painter.PopScale();
   }
   for (size_t i = 0; i < count; ++i) {
-    // Which bookmark stands here, once the dragged one is let go.
-    size_t which = i;
-    if (dragging && i == tile_to_) {
-      which = tile_from_;
-    } else if (dragging && tile_from_ < tile_to_ && i >= tile_from_ && i < tile_to_) {
-      which = i + 1;
-    } else if (dragging && tile_from_ > tile_to_ && i > tile_to_ && i <= tile_from_) {
-      which = i - 1;
-    }
+    const size_t which = standing(i);
     const std::wstring& url = Marks().items()[TileBookmark(which)].url;
     const RECT rect = TileRect(i);
     scaled(rect, i);

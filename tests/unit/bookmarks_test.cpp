@@ -124,6 +124,44 @@ TEST(BookmarksMoveInsideTheirFolder) {
   CHECK(!marks.MoveIn(L"Other", 0, 1));
 }
 
+TEST(BookmarksAreFiledAndFoldersMoved) {
+  Bookmarks marks;
+  marks.Add({1, L"https://a.test/", L"A"}, L"Work");
+  marks.Add({2, L"https://b.test/", L"B"}, L"News");
+  marks.Add({3, L"https://c.test/", L"C"});
+  marks.Add({4, L"https://d.test/", L"D"}, L"Work");
+  marks.Add({5, L"https://e.test/", L"E"}, L"Fun");
+  const auto titles = [&marks] {
+    std::wstring out;
+    for (const Visit& mark : marks.items()) out += mark.title;
+    return out;
+  };
+  using Names = std::vector<std::wstring>;
+  CHECK(!marks.MoveFolder(L"Work", L"Work"));
+  CHECK(!marks.MoveFolder(L"Work", L"None"));
+  CHECK(marks.MoveFolder(L"Work", L"Fun"));
+  CHECK((marks.folders() == Names{L"News", L"Fun", L"Work"}));
+  CHECK(titles() == L"BECAD");  // the one outside folders where it was
+  CHECK(marks.loose() == std::vector<size_t>{2});
+  CHECK(marks.MoveFolder(marks.folders()[2], marks.folders()[0]));  // views of its own
+  CHECK((marks.folders() == Names{L"Work", L"News", L"Fun"}));
+  CHECK(titles() == L"ADCBE");
+  // After the last one of its folder, and taking the first out of one leaves it in its place.
+  CHECK(marks.File(L"https://c.test/", L"Work"));
+  CHECK(titles() == L"ADCBE");
+  CHECK(marks.File(L"https://e.test/", L"Work"));
+  CHECK(titles() == L"ADCEB");
+  CHECK(marks.File(L"https://a.test/", L"News"));
+  CHECK(titles() == L"DCEBA");
+  CHECK((marks.folders() == Names{L"Work", L"News"}));
+  CHECK(marks.File(L"https://d.test/", L"New"));
+  CHECK((marks.folders() == Names{L"Work", L"News", L"New"}));
+  CHECK(marks.File(L"https://d.test/", L""));
+  CHECK(titles() == L"CEBAD");
+  CHECK(!marks.File(L"https://d.test/", L""));
+  CHECK(!marks.File(L"https://x.test/", L"Work"));
+}
+
 TEST(BookmarksChangeAddress) {
   Bookmarks marks;
   marks.Add({1, L"https://a.test/", L"A"}, L"Work");

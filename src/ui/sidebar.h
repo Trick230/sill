@@ -91,14 +91,17 @@ class Sidebar {
   const SpaceStrip& spaces() const { return spaces_; }
   RECT SpaceRect(size_t index) const;
   RECT ProfileRect() const;
-  // While a bookmark is dragged the grid is drawn as it would be.
-  void SetTileDrag(size_t from, size_t to) {
+  // While a bookmark or a folder is dragged the grid is drawn as it would be. `into` is the folder
+  // that a bookmark is over.
+  void SetTileDrag(size_t from, size_t to, size_t into) {
     tile_from_ = from;
     tile_to_ = to;
+    tile_into_ = into;
   }
-  void EndTileDrag() { tile_from_ = tile_to_ = 0; }
-  size_t NearestTile(POINT point) const;              // of those of a bookmark
-  RECT FolderRect(const std::wstring& folder) const;  // its tile, empty when it has none
+  void EndTileDrag() { SetTileDrag(0, 0, kNoBookmark); }
+  size_t NearestTile(POINT point, bool folder) const;  // of those of a folder, or of a bookmark
+  size_t FolderTileAt(POINT point) const;              // kNoBookmark for none
+  RECT FolderRect(const std::wstring& folder) const;   // its tile, empty when it has none
   // What a screen reader sees: every part that a click does something on, in the order of the
   // column. Their kind is a Kind, and for tabs which is the low bits of the tab id.
   std::vector<AccessibleItem> AccessibleItems() const;
@@ -240,6 +243,7 @@ class Sidebar {
   int bar_ = 0;  // how wide the bar is, 0 for a column
   size_t tile_from_ = 0;
   size_t tile_to_ = 0;
+  size_t tile_into_ = kNoBookmark;
   UINT dpi_ = 96;
   int left_ = 0;
   int width_ = 232;

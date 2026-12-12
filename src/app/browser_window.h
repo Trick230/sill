@@ -134,6 +134,7 @@ class BrowserWindow final : public TabModelObserver {
   void AskEditBookmark(const std::wstring& url);
   // With a name, an address and a folder in the fields, and what was wrong with those before.
   void AskBookmark(const std::wstring& url, std::vector<std::wstring> fields, std::wstring note);
+  void AskNewFolder(const std::wstring& url);  // for that bookmark
   void AskRenameFolder(const std::wstring& folder);
   void ApplySettings();
   void EditUserFilters();  // makes the file when there is none, and opens it

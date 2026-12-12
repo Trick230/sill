@@ -11,6 +11,7 @@
 #include "core/question.h"
 #include "ui/accessible.h"
 #include "ui/hover_fades.h"
+#include "ui/menu.h"
 #include "ui/painter.h"
 #include "ui/theme.h"
 
@@ -36,7 +37,7 @@ class Dialog {
   bool HasFocus() const;
 
  private:
-  enum class Part { kNone, kField, kChoice, kCheck, kButton, kClose };
+  enum class Part { kNone, kField, kChoice, kCheck, kButton, kClose, kList };
   struct Spot {
     Part part = Part::kNone;
     size_t index = 0;
@@ -59,6 +60,7 @@ class Dialog {
   void PaintLabel(HWND edit);
   void MakeFields();
   void DropFields();
+  void OpenList(size_t field);  // of its options
   void SetFocusSpot(Spot spot);
   void StepFocus(int step);
   std::vector<Spot> Stops() const;  // in the order of Tab
@@ -75,6 +77,7 @@ class Dialog {
   int ButtonsTop() const;
   int Height() const;
   RECT FieldRect(size_t index) const;
+  RECT ListRect(size_t index) const;  // the button of its list, at the end of the field
   RECT ChoiceRect(size_t index) const;
   RECT CheckRect() const;
   RECT ButtonRect(size_t index) const;
@@ -91,7 +94,10 @@ class Dialog {
   QuestionDone done_;
   TextLine text_;
   std::vector<HWND> fields_;
-  std::vector<HWND> labels_;  // of the fields, for screen readers
+  std::vector<HWND> labels_;    // of the fields, for screen readers
+  std::unique_ptr<Menu> list_;  // made at the first one, and kept
+  uint64_t list_gone_at_ = 0;
+  bool list_closed_ = false;  // by the press that is on now
   HFONT font_ = nullptr;
   HBRUSH brush_ = nullptr;
   Theme theme_;

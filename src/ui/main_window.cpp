@@ -448,6 +448,7 @@ void MainWindow::SetDownloading(float progress) {
 }
 
 void MainWindow::OnBookmarksChanged() {
+  if (tile_press_.dragging) EndTilePress(false);  // the tiles are others now
   const LONG before = sidebar_.Bounds().bottom;
   sidebar_.SetLayout(static_cast<int>(ClientRect(hwnd_).bottom), dpi_);
   if (sidebar_.Bounds().bottom != before) Layout();  // the bar has their row, or no longer
@@ -1104,8 +1105,16 @@ void MainWindow::EndTilePress(bool released) {
   const size_t to = sidebar_.TileBookmark(press.to);
   if (from == Sidebar::kNoBookmark) {
     const std::wstring* folder = sidebar_.TileFolder(press.from);
+    const std::wstring* place = sidebar_.TileFolder(press.to);
     if (folder && released && !press.dragging) {
       callbacks_.on_folder(*folder);
+    } else if (folder && place && released && press.from != press.to) {
+      callbacks_.on_folder_moved(std::wstring(*folder), std::wstring(*place));
+    }
+  } else if (const std::wstring* into = sidebar_.TileFolder(press.into); into && press.dragging) {
+    if (released) {
+      callbacks_.on_bookmark_filed(std::wstring(callbacks_.bookmarks().items()[from].url),
+                                   std::wstring(*into));
     }
   } else if (released && press.dragging && to != Sidebar::kNoBookmark && from != to) {
     callbacks_.on_bookmark_moved(from, to);
@@ -1230,20 +1239,44 @@ void MainWindow::OnTileMenu(size_t tile, POINT point) {
 }
 
 void MainWindow::ShowBookmarkMenu(const std::wstring& url, POINT point) {
-  enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove };
+  enum { kOpen = 1, kOpenBehind, kCopy, kEdit, kRemove, kFolder, kNewFolder, kNoFolder, kFolders };
   ScreenToClient(hwnd_, &point);
+  const Bookmarks& marks = callbacks_.bookmarks();
+  const auto mark = std::ranges::find(marks.items(), url, &Visit::url);
+  if (mark == marks.items().end()) return;
+  const std::wstring in = marks.FolderOf(static_cast<size_t>(mark - marks.items().begin()));
+  std::vector<std::wstring> folders = marks.folders();
+  std::vector<MenuItem> places;
+  for (size_t i = 0; i < folders.size(); ++i) {
+    places.push_back({.id = kFolders + static_cast<int>(i),
+                      .text = folders[i],
+                      .keys = {},
+                      .checked = folders[i] == in,
+                      .children = {}});
+  }
+  if (!places.empty()) places.push_back(MenuLine());
+  places.push_back({.id = kNewFolder, .text = L"New folder\u2026", .keys = {}, .children = {}});
+  if (!in.empty()) {
+    places.push_back({.id = kNoFolder, .text = L"Take out of folder", .keys = {}, .children = {}});
+  }
   ShowMenu({{.id = kOpen, .text = L"Open", .keys = {}, .children = {}},
             {.id = kOpenBehind, .text = L"Open in a new tab", .keys = {}, .children = {}},
             {.id = kCopy, .text = L"Copy address", .keys = {}, .children = {}},
             {.id = kEdit, .text = L"Edit\u2026", .keys = {}, .children = {}},
+            {.id = kFolder, .text = L"Folder", .keys = {}, .children = std::move(places)},
             MenuLine(),
             {.id = kRemove, .text = L"Remove bookmark", .keys = {}, .children = {}}},
-           point, [this, url](std::optional<int> chosen) {
+           point, [this, url, folders = std::move(folders)](std::optional<int> chosen) {
              if (chosen == kOpen) callbacks_.on_bookmark(url, false);
              if (chosen == kOpenBehind) callbacks_.on_bookmark(url, true);
              if (chosen == kCopy) CopyText(hwnd_, url);
              if (chosen == kEdit) callbacks_.on_bookmark_edit(url);
              if (chosen == kRemove) callbacks_.on_bookmark_removed(url);
+             if (chosen == kNewFolder) callbacks_.on_bookmark_new_folder(url);
+             if (chosen == kNoFolder) callbacks_.on_bookmark_filed(url, {});
+             if (chosen && *chosen >= kFolders) {
+               callbacks_.on_bookmark_filed(url, folders[static_cast<size_t>(*chosen - kFolders)]);
+             }
            });
 }
 
@@ -1447,8 +1480,12 @@ void MainWindow::OnMouseMove(POINT point) {
     if (std::max(x, y) >= Scale(kDragThreshold, dpi_)) tile_press_.dragging = true;
     if (tile_press_.dragging) {
       sidebar_.Release();
-      tile_press_.to = sidebar_.NearestTile(point);
-      sidebar_.SetTileDrag(tile_press_.from, tile_press_.to);
+      const bool folder = sidebar_.TileFolder(tile_press_.from) != nullptr;
+      tile_press_.into = folder ? Sidebar::kNoBookmark : sidebar_.FolderTileAt(point);
+      tile_press_.to = tile_press_.into != Sidebar::kNoBookmark
+                           ? tile_press_.from
+                           : sidebar_.NearestTile(point, folder);
+      sidebar_.SetTileDrag(tile_press_.from, tile_press_.to, tile_press_.into);
       InvalidateSidebar();
     }
     return;

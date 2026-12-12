@@ -90,7 +90,12 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     std::function<const Bookmarks&()> bookmarks;
     std::function<void(const std::wstring& url, bool background)> on_bookmark;
     std::function<void(const std::wstring& url)> on_bookmark_edit;
+    // Into a folder, or out of its own with "".
+    std::function<void(const std::wstring& url, const std::wstring& folder)> on_bookmark_filed;
+    std::function<void(const std::wstring& url)> on_bookmark_new_folder;
     std::function<void(const std::wstring& folder)> on_folder;  // its tile was clicked
+    // To the place of another one.
+    std::function<void(const std::wstring& from, const std::wstring& to)> on_folder_moved;
     std::function<void()> on_site_card;  // the button of the site, in the address
     std::function<void(const std::wstring& folder)> on_folder_open_all;
     std::function<void(const std::wstring& folder)> on_folder_rename;
@@ -350,6 +355,7 @@ class MainWindow : public TabModelObserver, public TabHostDelegate {
     bool on = false;
     size_t from = 0;
     size_t to = 0;
+    size_t into = Sidebar::kNoBookmark;  // the folder that a bookmark is over
     POINT start{};
     bool dragging = false;
   };

@@ -47,6 +47,8 @@ constexpr float kMotionSeconds = 0.16f;
 
 constexpr wchar_t kGlyphCheck[] = L"\uE73E";
 constexpr wchar_t kGlyphClose[] = L"\uE711";
+constexpr wchar_t kGlyphDown[] = L"\uE70D";
+constexpr uint64_t kJustMs = 250;
 
 WNDPROC edit_proc = nullptr;  // that of Windows
 
@@ -67,6 +69,7 @@ std::wstring TextOf(HWND edit) {
 
 Dialog::~Dialog() {
   accessible_.reset();
+  list_.reset();
   if (hwnd_) DestroyWindow(hwnd_);
   if (font_) DeleteObject(font_);
   if (brush_) DeleteObject(brush_);
@@ -126,6 +129,14 @@ std::vector<AccessibleItem> Dialog::AccessibleItems() const {
                    .role = Role::kText,
                    .name = question_.text,
                    .rect = {S(kPad), S(kPad + kTitle), width - S(kPad), FieldsTop()}});
+  }
+  for (size_t i = 0; i < question_.fields.size(); ++i) {
+    if (question_.fields[i].options.empty()) continue;
+    out.push_back({.kind = static_cast<int>(Part::kList),
+                   .which = static_cast<int>(i),
+                   .role = Role::kButton,
+                   .name = L"Choose: " + question_.fields[i].label,
+                   .rect = ListRect(i)});
   }
   for (size_t i = 0; i < question_.choices.size(); ++i) {
     out.push_back({.kind = static_cast<int>(Part::kChoice),
@@ -209,6 +220,7 @@ bool Dialog::HasFocus() const {
 
 void Dialog::MoveTo(const RECT& page, UINT dpi) {
   if (!visible_) return;
+  if (list_) list_->Hide();
   page_ = page;
   if (dpi_ != dpi) {
     dpi_ = dpi;
@@ -305,8 +317,47 @@ void Dialog::PlaceFields() {
     const int height = S(kEdit);
     const int top = static_cast<int>(rect.top + rect.bottom - height) / 2;
     MoveWindow(fields_[i], static_cast<int>(rect.left) + S(kFieldLead), top,
-               static_cast<int>(rect.right - rect.left) - 2 * S(kFieldLead), height, TRUE);
+               static_cast<int>((question_.fields[i].options.empty() ? rect.right - S(kFieldLead)
+                                                                     : ListRect(i).left) -
+                                rect.left) -
+                   S(kFieldLead),
+               height, TRUE);
   }
+}
+
+void Dialog::OpenList(size_t field) {
+  if (field >= fields_.size() || question_.fields[field].options.empty()) return;
+  if (!list_) {
+    list_ = std::make_unique<Menu>(painter_);
+    if (!list_->Create(hwnd_, instance_)) {
+      list_.reset();
+      return;
+    }
+  }
+  SetFocusSpot({Part::kField, field});
+  const std::wstring now = TextOf(fields_[field]);
+  const std::vector<std::wstring>& options = question_.fields[field].options;
+  std::vector<MenuItem> items{
+      {.id = 1, .text = L"None", .keys = {}, .checked = now.empty(), .children = {}}};
+  for (size_t i = 0; i < options.size(); ++i) {
+    items.push_back({.id = static_cast<int>(i) + 2,
+                     .text = options[i],
+                     .keys = {},
+                     .checked = options[i] == now,
+                     .children = {}});
+  }
+  RECT control = FieldRect(field);
+  MapWindowPoints(hwnd_, nullptr, reinterpret_cast<POINT*>(&control), 2);
+  list_->ShowList(std::move(items), control, dpi_, theme_, motion_,
+                  [this, field](std::optional<int> chosen) {
+                    list_gone_at_ = GetTickCount64();
+                    if (!chosen || field >= fields_.size()) return;
+                    const std::vector<std::wstring>& all = question_.fields[field].options;
+                    const std::wstring text =
+                        *chosen == 1 ? std::wstring() : all[static_cast<size_t>(*chosen) - 2];
+                    SetWindowTextW(fields_[field], text.c_str());
+                    SendMessageW(fields_[field], EM_SETSEL, 0, -1);
+                  });
 }
 
 void Dialog::DropFields() {
@@ -321,6 +372,7 @@ void Dialog::DropFields() {
 
 void Dialog::Hide() {
   if (!visible_) return;
+  if (list_) list_->Hide();
   visible_ = false;
   FrameClock::Stop(hwnd_, kMotionTimer);
   FrameClock::Stop(hwnd_, kHoverTimer);
@@ -373,6 +425,13 @@ RECT Dialog::FieldRect(size_t index) const {
   return {S(kPad), top, S(kWidth - kPad), top + S(kField)};
 }
 
+RECT Dialog::ListRect(size_t index) const {
+  const RECT field = FieldRect(index);
+  const int edge = S(4);
+  return {field.right - S(kField) + edge, field.top + edge, field.right - edge,
+          field.bottom - edge};
+}
+
 RECT Dialog::ChoiceRect(size_t index) const {
   const int top = ChoicesTop() + static_cast<int>(index) * S(kChoice);
   return {S(kPad), top, S(kWidth - kPad), top + S(kChoice)};
@@ -414,6 +473,7 @@ Dialog::Spot Dialog::HitTest(POINT point) const {
   }
   if (!question_.check.empty() && in(CheckRect())) return {Part::kCheck, 0};
   for (size_t i = 0; i < fields_.size(); ++i) {
+    if (!question_.fields[i].options.empty() && in(ListRect(i))) return {Part::kList, i};
     if (in(FieldRect(i))) return {Part::kField, i};
   }
   return {};
@@ -455,6 +515,9 @@ void Dialog::Click(Spot spot) {
     case Part::kClose:
       Finish(std::nullopt);
       return;
+    case Part::kList:
+      if (!std::exchange(list_closed_, false)) OpenList(spot.index);
+      return;
     case Part::kChoice:
       choice_ = spot.index;
       focus_ = spot;
@@ -480,6 +543,7 @@ void Dialog::Click(Spot spot) {
 bool Dialog::IsFresh() const { return GetTickCount64() - shown_at_ < kFreshMs; }
 
 bool Dialog::OnKey(UINT key, bool repeated) {
+  if (list_ && list_->OnOwnerKey(key)) return true;
   if ((key == VK_RETURN || (key == VK_SPACE && focus_.part != Part::kField)) &&
       (repeated || IsFresh())) {
     return true;
@@ -501,6 +565,11 @@ bool Dialog::OnKey(UINT key, bool repeated) {
       return true;
     case VK_UP:
     case VK_DOWN:
+      if (key == VK_DOWN && focus_.part == Part::kField &&
+          !question_.fields[focus_.index].options.empty()) {
+        OpenList(focus_.index);
+        return true;
+      }
       if (focus_.part != Part::kChoice) return false;
       if (key == VK_UP && choice_ > 0) --choice_;
       if (key == VK_DOWN && choice_ + 1 < question_.choices.size()) ++choice_;
@@ -525,6 +594,10 @@ LRESULT CALLBACK Dialog::EditProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM
   }
   // They would beep.
   if (message == WM_CHAR && (wparam == VK_TAB || wparam == VK_RETURN || wparam == VK_ESCAPE)) {
+    return 0;
+  }
+  // The key of it was for the list.
+  if (self && message == WM_CHAR && wparam == VK_SPACE && self->list_ && self->list_->visible()) {
     return 0;
   }
   if (self && message == WM_SETFOCUS) {
@@ -621,6 +694,13 @@ void Dialog::Paint() {
         const bool focused = focus_ == Spot{Part::kField, i};
         painter_.StrokeRound(FieldRect(i), radius,
                              focused ? theme_.text_muted : Color(theme_.field_border));
+        if (question_.fields[i].options.empty()) continue;
+        const Spot list{Part::kList, i};
+        if (const float shown = fades_.Of(KeyOf(list)); shown > 0) {
+          painter_.FillRound(ListRect(i), radius, Faded(theme_.hover, shown));
+        }
+        painter_.Text(kGlyphDown, ListRect(i), TextStyle::kIcon,
+                      hover_ == list ? theme_.text : theme_.text_muted, TextAlign::kCenter);
       }
       for (size_t i = 0; i < question_.choices.size(); ++i) {
         const RECT row = ChoiceRect(i);
@@ -688,6 +768,9 @@ LRESULT Dialog::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_CTLCOLOREDIT:
       return OnEditColor(reinterpret_cast<HDC>(wparam));
     case WM_ACTIVATE:
+      if (LOWORD(wparam) == WA_INACTIVE && list_) {
+        list_->OnOwnerInactive(reinterpret_cast<HWND>(lparam));
+      }
       // Back from another program.
       if (LOWORD(wparam) == WA_ACTIVE && visible_ && focus_.part == Part::kField) {
         SetFocusSpot(focus_);
@@ -717,6 +800,7 @@ LRESULT Dialog::OnMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     case WM_LBUTTONDOWN:
       pressed_ = IsFresh() ? Spot{} : HitTest(point);
+      list_closed_ = GetTickCount64() - list_gone_at_ < kJustMs;
       if (pressed_.part == Part::kField) {
         SetFocusSpot(pressed_);
       } else if (pressed_.part == Part::kNone || !HasFocus()) {

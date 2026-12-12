@@ -414,6 +414,13 @@ bool BrowserWindow::Create(HINSTANCE instance) {
   callbacks.on_suggest = [this](const std::wstring& text) { return pages_.Suggest(text); };
   callbacks.bookmarks = [this]() -> const Bookmarks& { return pages_.bookmarks(); };
   callbacks.on_bookmark_edit = [this](const std::wstring& address) { AskEditBookmark(address); };
+  callbacks.on_bookmark_filed = [this](const std::wstring& address, const std::wstring& folder) {
+    pages_.FileBookmark(address, folder);
+  };
+  callbacks.on_bookmark_new_folder = [this](const std::wstring& address) { AskNewFolder(address); };
+  callbacks.on_folder_moved = [this](const std::wstring& from, const std::wstring& to) {
+    pages_.MoveFolder(from, to);
+  };
   callbacks.on_folder = [this](const std::wstring& folder) { ShowFolder(folder); };
   callbacks.on_site_card = [this] { ShowSiteCard(); };
   callbacks.on_folder_open_all = [this](const std::wstring& folder) {
@@ -1609,7 +1616,8 @@ void BrowserWindow::AskBookmark(const std::wstring& url, std::vector<std::wstrin
                                 std::wstring note) {
   Question question = NameQuestion(L"Edit bookmark", std::move(note), std::move(fields[0]));
   question.fields.push_back({.label = L"Address", .text = std::move(fields[1])});
-  question.fields.push_back({.label = L"Folder", .text = std::move(fields[2])});
+  question.fields.push_back(
+      {.label = L"Folder", .text = std::move(fields[2]), .options = pages_.bookmarks().folders()});
   question.buttons = {L"Save", L"Cancel"};
   window_.Ask(std::move(question), [this, url](const std::optional<Answer>& answer) {
     if (!IsYes(answer)) return;
@@ -1623,6 +1631,16 @@ void BrowserWindow::AskBookmark(const std::wstring& url, std::vector<std::wstrin
     } else {
       pages_.EditBookmark(url, *address, typed[0], typed[2]);
     }
+  });
+}
+
+void BrowserWindow::AskNewFolder(const std::wstring& url) {
+  Question question = NameQuestion(L"New folder", L"The bookmark goes into it.", {});
+  question.buttons = {L"Create", L"Cancel"};
+  window_.Ask(std::move(question), [this, url](const std::optional<Answer>& answer) {
+    if (!IsYes(answer)) return;
+    const std::wstring name = Bookmarks::FolderName(answer->fields[0]);
+    if (!name.empty()) pages_.FileBookmark(url, name);
   });
 }
 

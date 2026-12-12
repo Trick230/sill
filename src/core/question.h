@@ -13,6 +13,7 @@ struct QuestionField {
   std::wstring label;  // what stands in it while it is empty
   std::wstring text;
   bool secret = false;
+  std::vector<std::wstring> options{};  // that a list beside it offers, with one for nothing
 };
 
 struct Question {

@@ -554,6 +554,18 @@ void Pages::RenameFolder(const std::wstring& from, const std::wstring& to) {
   }
 }
 
+void Pages::FileBookmark(const std::wstring& url, const std::wstring& folder) {
+  Bookmarks changed = bookmarks_;
+  if (changed.File(url, folder) && !SaveBookmarks(std::move(changed))) MessageBeep(MB_ICONWARNING);
+}
+
+void Pages::MoveFolder(const std::wstring& from, const std::wstring& to) {
+  Bookmarks changed = bookmarks_;
+  if (changed.MoveFolder(from, to) && !SaveBookmarks(std::move(changed))) {
+    MessageBeep(MB_ICONWARNING);
+  }
+}
+
 void Pages::RemoveFolder(const std::wstring& folder) {
   Bookmarks changed = bookmarks_;
   if (changed.RemoveFolder(folder) && !SaveBookmarks(std::move(changed))) {

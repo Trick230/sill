@@ -41,6 +41,10 @@ class Bookmarks {
   // one of the web.
   bool Edit(std::wstring_view url, std::wstring_view address, std::wstring_view title,
             std::wstring_view folder);
+  // Into a folder, which is new when there is none of that name, or out of its own with "".
+  bool File(std::wstring_view url, std::wstring_view folder);
+  // To the place of another one. False when nothing changes.
+  bool MoveFolder(std::wstring_view from, std::wstring_view to);
   // Into the one of that name when there is one. False when nothing changes.
   bool RenameFolder(std::wstring_view from, std::wstring_view to);
   // Its bookmarks stay, outside folders. False when there is no such folder.

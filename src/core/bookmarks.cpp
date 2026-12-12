@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cwctype>
+#include <iterator>
 #include <utility>
 
 #include "core/lower_case.h"
@@ -128,7 +129,43 @@ bool Bookmarks::Edit(std::wstring_view url, std::wstring_view address, std::wstr
   if (moved) it->url = address;  // last: url may be a view of it
   if (name == folders_[index]) return changed;
   folders_[index] = name;
-  Move(index, items_.size() - 1);
+  // After the last one of a folder and not after all, so that a folder stays together.
+  size_t to = items_.size() - 1;
+  if (const std::vector<size_t> in = In(name); !name.empty() && in.size() > 1) {
+    const size_t last = in.back() == index ? in[in.size() - 2] : in.back();
+    to = last > index ? last : last + 1;
+  }
+  Move(index, to);
+  return true;
+}
+
+bool Bookmarks::File(std::wstring_view url, std::wstring_view folder) {
+  const auto it = std::ranges::find(items_, url, &Visit::url);
+  return it != items_.end() && Edit(url, url, std::wstring(it->title), folder);
+}
+
+bool Bookmarks::MoveFolder(std::wstring_view from, std::wstring_view to) {
+  const auto a = std::ranges::find(folder_names_, from);
+  const auto b = std::ranges::find(folder_names_, to);
+  if (a == folder_names_.end() || b == folder_names_.end() || a == b) return false;
+  if (a < b) std::rotate(a, a + 1, b + 1);
+  if (b < a) std::rotate(b, a, a + 1);
+  // The places that folders have are filled again, one folder after another. Those outside stay.
+  std::vector<size_t> order;
+  for (const std::wstring& name : folder_names_)
+    std::ranges::copy(In(name), std::back_inserter(order));
+  std::vector<Visit> items = items_;
+  std::vector<std::wstring> folders = folders_;
+  size_t next = 0;
+  for (size_t i = 0; i < items.size(); ++i) {
+    if (folders_[i].empty()) continue;
+    items[i] = items_[order[next]];
+    folders[i] = folders_[order[next]];
+    ++next;
+  }
+  items_ = std::move(items);
+  folders_ = std::move(folders);
+  Index();
   return true;
 }
 
