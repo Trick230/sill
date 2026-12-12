@@ -23,6 +23,8 @@ import time
 LIMIT = 20  # seconds, for every wait
 STEP = 0.1
 CLICK_GAP = 0.5  # clicks closer than 400 ms select a word
+PASTE_SETTLE = 0.5  # a paste into the field arrives as text, which only the next key can follow
+PASTE_LIMIT = 3  # seconds for the page to get what the field copied
 
 # Sizes of the interface, as src/ui/metrics.h and the window: dpi 96 * 108 %.
 DPI = 104
@@ -162,6 +164,7 @@ class Test:
         self.last_click = 0.0
         self.starts = 0
         self.number = 0
+        self.xclip = None
 
     # Processes
 
@@ -189,7 +192,7 @@ class Test:
             skip = {self.wm.pid, *below(table, self.wm.pid)}
         mine = [p for p in below(table, os.getpid()) if p not in skip]
         # Orphans that ended come to this process: reap them, the others are reaped by their own.
-        tracked = {p.pid for p in (self.sill, self.wm) if p is not None}
+        tracked = {p.pid for p in (self.sill, self.wm, self.xclip) if p is not None}
         for pid in mine:
             if table[pid][1] == "Z" and table[pid][0] == os.getpid() and pid not in tracked:
                 try:
@@ -239,6 +242,11 @@ class Test:
     def wait_request(self, path):
         self.wait("request " + path, lambda: (
             any(p.split("?")[0] == path for p in self.server.paths), self.server.paths))
+
+    def wait_requests(self, path, count):
+        """Until the exact path (with its query) was asked for `count` times in all."""
+        self.wait("request %s x%d" % (path, count), lambda: (
+            self.server.paths.count(path) >= count, self.server.paths))
 
     # What the window shows
 
@@ -376,6 +384,94 @@ class Test:
         if seen.group(1) != "1":
             raise Failed("the page got %s keys, expected 1: %s" % (seen.group(1), seen.group(0)))
 
+    def clipboard(self):
+        return run("xclip", "-selection", "clipboard", "-o")
+
+    def wait_copied(self, path):
+        """Until another program reads the address from the clipboard: it is taken by a thread."""
+        address = self.server.address(path)
+
+        def check():
+            seen = self.clipboard() or ""
+            return seen.endswith(address), repr(seen)
+
+        self.wait("the clipboard has the address", check)
+
+    def paste_in_field(self):
+        """Ctrl+V in the field, and Return once the text can have come."""
+        self.key("ctrl+v")
+        time.sleep(PASTE_SETTLE)
+        self.key("Return")
+
+    def step_copy_to_page(self):
+        # A fresh query: the request tells this load from the ones before.
+        self.go("/one?c1")
+        self.wait_requests("/one?c1", 1)
+        self.wait_title("One - Sill", r"One - Sill")
+        self.click_field()  # the click that gives the focus selects everything
+        self.key("ctrl+c")
+        self.click_page()
+        # Chromium reads the selection blocking its thread, which is ours: the owner answers from
+        # a thread of its own.
+        self.key("ctrl+v")
+        address = re.escape(self.server.address("/one?c1"))
+        self.wait("title is the address", lambda: (
+            re.fullmatch(r"(.*%s) - Sill" % address, self.title()) is not None, repr(self.title())),
+            PASTE_LIMIT)
+        self.shot("9-copied")
+
+    def step_paste_from_page(self):
+        self.key("ctrl+a")
+        self.type(self.server.address("/two?c2"))
+        self.wait_title("typed address", re.escape(self.server.address("/two?c2") + " - Sill"))
+        self.key("ctrl+a")
+        self.key("ctrl+c")
+        self.wait_copied("/two?c2")
+        self.click_field()
+        self.paste_in_field()
+        self.wait_requests("/two?c2", 1)
+        self.wait_title("Two - Sill", r"Two - Sill")
+
+    def step_cut_and_paste(self):
+        self.click_field()
+        self.type(self.server.address("/one?c3"))  # not what the clipboard has already
+        self.key("ctrl+a")
+        self.key("ctrl+x")
+        self.wait_copied("/one?c3")
+        self.key("End")  # text that was not cut would lose its selection and stay
+        self.paste_in_field()
+        self.wait_requests("/one?c3", 1)
+        self.wait_title("One - Sill", r"One - Sill")
+
+    def step_other_programs(self):
+        # What the field copies is what another program reads.
+        self.click_field()
+        self.type(self.server.address("/two?c5"))
+        self.key("ctrl+a")
+        self.key("ctrl+c")
+        self.wait_copied("/two?c5")
+        # Text with a line break from another program. xclip stays alive as the owner, in the
+        # foreground and kept here to be ended: no process may be left by it.
+        text = self.server.address("/o") + "\nne?c4"
+        self.xclip = subprocess.Popen(["xclip", "-selection", "clipboard", "-i", "-verbose"],
+                                      stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL)
+        self.xclip.stdin.write(text.encode())
+        self.xclip.stdin.close()
+        try:
+            self.wait("xclip owns the clipboard", lambda: (self.clipboard() == text, self.clipboard()))
+            self.paste_in_field()
+            self.wait_requests("/one?c4", 1)
+            self.wait_title("One - Sill", r"One - Sill")
+        finally:
+            self.stop_process(self.xclip)
+        # The window closes next while the clipboard is ours: its thread must end with it.
+        self.click_field()
+        self.type(self.server.address("/two?c6"))
+        self.key("ctrl+a")
+        self.key("ctrl+c")
+        self.wait_copied("/two?c6")
+
     def step_close(self):
         if self.use_wm:
             self.key("alt+F4")
@@ -411,6 +507,10 @@ class Test:
         ("keys while a page loads stay in the field", step_slow),
         ("resize", step_resize),
         ("escape in the field", step_escape),
+        ("copy in the field, paste in the page", step_copy_to_page),
+        ("copy in the page, paste in the field", step_paste_from_page),
+        ("cut and paste in the field", step_cut_and_paste),
+        ("clipboard with other programs", step_other_programs),
         ("close", step_close),
         ("close while the engine starts", step_close_starting),
     ]
@@ -458,6 +558,7 @@ class Test:
 
     def cleanup(self):
         """Ends only what this run started."""
+        self.stop_process(self.xclip)
         self.stop_process(self.sill)
         table, left = self.leftover()
         for pid in left:

@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "core/utf.h"
+#include "ui/linux/clipboard.h"
 #include "ui/linux/theme.h"
 
 // Last: the X11 headers define macros with common names.
@@ -54,6 +55,9 @@ struct MainWindow::Impl {
   void SetTitle(const std::wstring& title);
   void FocusSelf();
   void Hide();
+  void SetClipboard(const std::wstring& text);
+  void AskClipboard();
+  void OnSelection(const XSelectionEvent& selection);
   void DrainLater();
   void OnReadable(short events);
   void Lost();
@@ -75,6 +79,11 @@ struct MainWindow::Impl {
   Atom wm_delete = 0;
   Atom net_wm_name = 0;
   Atom utf8_string = 0;
+  Atom clipboard_atom = 0;
+  Atom paste_property = 0;
+  Atom incr = 0;
+  unsigned long key_time = CurrentTime;  // of the last key event: what a paste is asked at
+  std::unique_ptr<ClipboardOwner> clipboard;
   int width = 0;
   int height = 0;
   int dpi = 96;
@@ -130,6 +139,9 @@ bool MainWindow::Impl::Create(UiThread& thread, const std::wstring& title, Point
   wm_delete = XInternAtom(display, "WM_DELETE_WINDOW", False);
   net_wm_name = XInternAtom(display, "_NET_WM_NAME", False);
   utf8_string = XInternAtom(display, "UTF8_STRING", False);
+  clipboard_atom = XInternAtom(display, "CLIPBOARD", False);
+  paste_property = XInternAtom(display, "SILL_PASTE", False);
+  incr = XInternAtom(display, "INCR", False);
   XSetWMProtocols(display, window, &wm_delete, 1);
   char name[] = "sill";
   char class_name[] = "Sill";
@@ -199,6 +211,7 @@ void MainWindow::Impl::Destroy() {
   token.reset();
   if (watch) ui->Unwatch(watch);
   watch = 0;
+  clipboard.reset();
   // With the server gone, any call would end the process: leave it all to the exit.
   if (lost || !display) return;
   if (xic) XDestroyIC(xic);
@@ -271,6 +284,61 @@ void MainWindow::Impl::Hide() {
   DrainLater();
 }
 
+void MainWindow::Impl::SetClipboard(const std::wstring& text) {
+  if (destroyed || lost) return;
+  if (!clipboard) clipboard = std::make_unique<ClipboardOwner>();
+  clipboard->SetText(ToUtf8(text));
+}
+
+void MainWindow::Impl::AskClipboard() {
+  if (destroyed || lost || !display) return;
+  XConvertSelection(display, clipboard_atom, utf8_string, paste_property, window, key_time);
+  XFlush(display);
+  DrainLater();
+}
+
+// The answer to AskClipboard. The owner that cannot give UTF-8 is asked once more for Latin-1.
+void MainWindow::Impl::OnSelection(const XSelectionEvent& selection) {
+  if (selection.selection != clipboard_atom) return;
+  if (selection.property == None) {
+    if (selection.target == utf8_string) {
+      XConvertSelection(display, clipboard_atom, XA_STRING, paste_property, window, key_time);
+      XFlush(display);
+    }
+    return;
+  }
+  if (selection.property != paste_property) return;
+  Atom type = None;
+  int format = 0;
+  unsigned long count = 0;
+  unsigned long after = 0;
+  unsigned char* data = nullptr;
+  // Up to 256 KB, far more than an address.
+  if (XGetWindowProperty(display, window, paste_property, 0, 65536, False, AnyPropertyType, &type,
+                         &format, &count, &after, &data) != Success) {
+    return;
+  }
+  // Deleted here because the read deletes only what it read whole. Not for INCR: deleting it would
+  // ask the owner to start sending in parts, which nobody here reads.
+  if (type != incr) {
+    XDeleteProperty(display, window, paste_property);
+    XFlush(display);
+  }
+  if (data && type != incr && format == 8 && count > 0) {
+    const std::string bytes(reinterpret_cast<const char*>(data), count);
+    std::wstring text;
+    if (selection.target == XA_STRING) {
+      // Latin-1 is the first block of Unicode.
+      for (const char letter : bytes)
+        text += static_cast<wchar_t>(static_cast<unsigned char>(letter));
+    } else {
+      text = FromUtf8(bytes);
+    }
+    if (callbacks.on_paste) callbacks.on_paste(std::move(text));
+  }
+  if (data) XFree(data);
+}
+
 void MainWindow::Impl::OnReadable(short events) {
   if (destroyed) return;
   if (events & (POLLERR | POLLHUP | POLLNVAL)) {
@@ -322,7 +390,11 @@ void MainWindow::Impl::Handle(XEvent& event) {
       if (event.xexpose.count == 0) Invalidate();
       break;
     case KeyPress:
+      key_time = event.xkey.time;
       OnKey(event.xkey);
+      break;
+    case SelectionNotify:
+      OnSelection(event.xselection);
       break;
     case ButtonPress:
       if (event.xbutton.button == Button1 && callbacks.on_mouse_down) {
@@ -442,6 +514,10 @@ void MainWindow::SetTitle(const std::wstring& title) { impl_->SetTitle(title); }
 void MainWindow::FocusSelf() { impl_->FocusSelf(); }
 
 void MainWindow::Hide() { impl_->Hide(); }
+
+void MainWindow::SetClipboard(const std::wstring& text) { impl_->SetClipboard(text); }
+
+void MainWindow::AskClipboard() { impl_->AskClipboard(); }
 
 void MainWindow::Destroy() { impl_->Destroy(); }
 

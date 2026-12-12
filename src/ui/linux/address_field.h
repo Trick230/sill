@@ -18,7 +18,9 @@ class AddressField {
   struct Callbacks {
     std::function<void(std::wstring)> on_submit;
     std::function<void()> on_cancel;
-    std::function<void()> on_changed;  // something to repaint, and the caret to restart
+    std::function<void()> on_changed;           // something to repaint, and the caret to restart
+    std::function<void(std::wstring)> on_copy;  // the selected text
+    std::function<void()> on_paste;             // asks for the clipboard, which comes to OnText
   };
 
   explicit AddressField(Painter& painter);
@@ -60,6 +62,10 @@ class AddressField {
   // After the text or the selection changed: lays the line out again, scrolls, restarts the blink.
   void Refresh();
   void Changed();
+  // Keys of the clipboard: true, the key is used.
+  bool Copy();
+  bool Cut();
+  bool Paste();
 
   Painter* painter_;
   Callbacks callbacks_;

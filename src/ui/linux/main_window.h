@@ -25,6 +25,8 @@ class MainWindow {
     // when the one in use has none, so shortcuts work in any layout.
     std::function<bool(unsigned long keysym, bool ctrl, bool shift)> on_key;
     std::function<void(std::wstring)> on_text;
+    // What AskClipboard asked for, when there is some.
+    std::function<void(std::wstring)> on_paste;
     std::function<void(bool)> on_focus;
     // The user closed the window, or the X server is gone.
     std::function<void()> on_close;
@@ -49,6 +51,10 @@ class MainWindow {
   // Takes the keyboard, when the window is on the screen.
   void FocusSelf();
   void Hide();
+  // Makes this the text of the CLIPBOARD, served for as long as no other program takes it.
+  void SetClipboard(const std::wstring& text);
+  // Asks for the CLIPBOARD, to come through on_paste. Use it while handling a key.
+  void AskClipboard();
   // Closes the X connection. Nothing of the window may be used after it.
   void Destroy();
 

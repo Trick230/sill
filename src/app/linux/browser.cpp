@@ -51,6 +51,9 @@ bool Browser::Start() {
   callbacks.on_text = [this](std::wstring text) {
     if (!page_wants_) field_.OnText(text);
   };
+  callbacks.on_paste = [this](std::wstring text) {
+    if (!page_wants_) field_.OnText(text);
+  };
   callbacks.on_focus = [this](bool focused) { OnFocus(focused); };
   callbacks.on_close = [this] { Close(); };
   if (!window_.Create(ui_, L"Sill", Point{1100, 760}, std::move(callbacks))) return false;
@@ -60,6 +63,8 @@ bool Browser::Start() {
   field.on_cancel = [this] {
     if (view_) FocusPage();
   };
+  field.on_copy = [this](std::wstring text) { window_.SetClipboard(text); };
+  field.on_paste = [this] { window_.AskClipboard(); };
   field.on_changed = [this] {
     RestartBlink();
     window_.Invalidate();

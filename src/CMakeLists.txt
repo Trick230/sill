@@ -147,6 +147,7 @@ else()
   set(SILL_SYSROOT_LIB "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu")
   add_library(sill_ui STATIC
     ui/linux/address_field.cpp
+    ui/linux/clipboard.cpp
     ui/linux/main_window.cpp
     ui/linux/painter.cpp)
   target_include_directories(sill_ui SYSTEM PRIVATE

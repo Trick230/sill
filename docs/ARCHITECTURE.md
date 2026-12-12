@@ -18,6 +18,8 @@ Layers, each depending only on the ones before it:
   posts one message for each frame, sharing nothing. The other downloads and converts filter lists. It
   shares no state: it gets copies, writes files and posts its result. Engine callbacks must not destroy the view that called them:
   post the work with `UiThread::Post`.
+  On Linux, `ClipboardOwner` adds a thread from a copy in the field until another program copies: it gets a copy of
+  the text and has an X11 connection of its own.
 - Asynchronous results hold a tab id or a weak reference, never a bare view pointer.
 - The engine starts with the first page, never with the window.
 - Pages leave the map before they are destroyed: closing a view moves the focus, which calls back.

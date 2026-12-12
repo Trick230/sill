@@ -232,12 +232,30 @@ bool AddressField::OnKey(unsigned long keysym, bool ctrl, bool shift) {
       break;
     case XK_Delete:
     case XK_KP_Delete:
+      if (shift && !ctrl) return Cut();
       if (ctrl) {
         editor_.DeleteWord();
       } else {
         editor_.Delete();
       }
       break;
+    case XK_Insert:
+    case XK_KP_Insert:
+      if (ctrl && !shift) return Copy();
+      if (shift && !ctrl) return Paste();
+      return false;
+    case XK_c:
+    case XK_C:
+      if (!ctrl) return false;
+      return Copy();
+    case XK_x:
+    case XK_X:
+      if (!ctrl) return false;
+      return Cut();
+    case XK_v:
+    case XK_V:
+      if (!ctrl) return false;
+      return Paste();
     case XK_a:
     case XK_A:
       if (!ctrl) return false;
@@ -272,6 +290,27 @@ bool AddressField::OnKey(unsigned long keysym, bool ctrl, bool shift) {
   }
   Refresh();
   Changed();
+  return true;
+}
+
+// Copying leaves the text and the selection as they are, and with no selection it does nothing.
+bool AddressField::Copy() {
+  if (editor_.HasSelection() && callbacks_.on_copy) callbacks_.on_copy(editor_.Selected());
+  return true;
+}
+
+// Copy and delete, a single undo step.
+bool AddressField::Cut() {
+  if (!editor_.HasSelection()) return true;
+  if (callbacks_.on_copy) callbacks_.on_copy(editor_.Selected());
+  editor_.Delete();
+  Refresh();
+  Changed();
+  return true;
+}
+
+bool AddressField::Paste() {
+  if (callbacks_.on_paste) callbacks_.on_paste();
   return true;
 }
 
