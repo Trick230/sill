@@ -111,6 +111,11 @@ void Client::OnGotFocus(CefRefPtr<CefBrowser> browser) {
   if (EngineEvents* const target = events(browser)) target->OnFocus();
 }
 
+// Without this, loading a page would take the keys from the address field when the page starts.
+bool Client::OnSetFocus(CefRefPtr<CefBrowser>, FocusSource source) {
+  return source == FOCUS_SOURCE_NAVIGATION;
+}
+
 struct EngineController::Impl {
   CefRefPtr<Client> client;
 };

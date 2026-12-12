@@ -26,9 +26,9 @@
 #include "core/utf.h"
 #include "engine/cef/engine_controller.h"
 #include "engine/cef/environment.h"
+#include "engine/cef/quiet_delegate.h"
 #include "engine/cef/tab_view.h"
 #include "platform/ui_thread.h"
-#include "quiet_delegate.h"
 
 // Last: Xlib defines macros with common names.
 #include <X11/Xlib.h>

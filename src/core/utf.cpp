@@ -62,6 +62,20 @@ char32_t DecodeUtf8(std::string_view text, size_t& i) {
   return valid ? c : kReplacement;
 }
 
+// The UTF-8 size of the code point at `i`, and how many units it takes. A lone surrogate is the
+// replacement character, as in ToUtf8.
+size_t CodePointSize(std::wstring_view text, size_t i, size_t& units) {
+  const auto c = static_cast<char32_t>(text[i]);
+  units = 1;
+  if (IsHighSurrogate(c) && i + 1 < text.size() &&
+      IsLowSurrogate(static_cast<char32_t>(text[i + 1]))) {
+    units = 2;
+    return 4;
+  }
+  if (IsHighSurrogate(c) || IsLowSurrogate(c)) return 3;
+  return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+}
+
 }  // namespace
 
 std::string ToUtf8(std::wstring_view text) {
@@ -85,6 +99,29 @@ std::wstring FromUtf8(std::string_view text) {
   out.reserve(text.size());
   for (size_t i = 0; i < text.size();) AppendUtf16(DecodeUtf8(text, i), out);
   return out;
+}
+
+size_t Utf8Size(std::wstring_view text) {
+  size_t bytes = 0;
+  for (size_t i = 0; i < text.size();) {
+    size_t units = 0;
+    bytes += CodePointSize(text, i, units);
+    i += units;
+  }
+  return bytes;
+}
+
+size_t UnitsIn(std::wstring_view text, size_t utf8_bytes) {
+  size_t bytes = 0;
+  size_t i = 0;
+  while (i < text.size()) {
+    size_t units = 0;
+    const size_t size = CodePointSize(text, i, units);
+    if (bytes + size > utf8_bytes) break;
+    bytes += size;
+    i += units;
+  }
+  return i;
 }
 
 }  // namespace sill

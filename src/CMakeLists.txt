@@ -141,6 +141,36 @@ else()
   function(sill_uses_engine target)
     set_target_properties(${target} PROPERTIES BUILD_WITH_INSTALL_RPATH ON INSTALL_RPATH "$ORIGIN")
   endfunction()
+
+  # The window, its painter and the address field: X11 for the window, Cairo and Pango for what is
+  # seen. All from the sysroot, by full path as glib is.
+  set(SILL_SYSROOT_LIB "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu")
+  add_library(sill_ui STATIC
+    ui/linux/address_field.cpp
+    ui/linux/main_window.cpp
+    ui/linux/painter.cpp)
+  target_include_directories(sill_ui SYSTEM PRIVATE
+    "${SILL_SYSROOT}/usr/include/glib-2.0"
+    "${SILL_SYSROOT}/usr/lib/x86_64-linux-gnu/glib-2.0/include"
+    "${SILL_SYSROOT}/usr/include/cairo"
+    "${SILL_SYSROOT}/usr/include/pango-1.0"
+    "${SILL_SYSROOT}/usr/include/harfbuzz")
+  target_link_libraries(sill_ui PUBLIC sill_core sill_platform
+    PRIVATE "${SILL_SYSROOT_LIB}/libX11.so"
+            "${SILL_SYSROOT_LIB}/libcairo.so"
+            "${SILL_SYSROOT_LIB}/libpango-1.0.so"
+            "${SILL_SYSROOT_LIB}/libpangocairo-1.0.so"
+            "${SILL_SYSROOT_LIB}/libfontconfig.so"
+            "${SILL_SYSROOT_LIB}/libgobject-2.0.so"
+            "${SILL_SYSROOT_LIB}/libglib-2.0.so")
+
+  add_executable(sill
+    app/linux/browser.cpp
+    app/linux/main.cpp)
+  target_link_libraries(sill PRIVATE sill_ui sill_engine)
+  sill_uses_engine(sill)
+  add_custom_command(TARGET sill POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
+    "${CMAKE_SOURCE_DIR}/resources/fonts/Nunito.ttf" "$<TARGET_FILE_DIR:sill>")
   return()
 endif()
 

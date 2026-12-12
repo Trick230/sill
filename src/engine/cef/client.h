@@ -71,6 +71,8 @@ class Client final : public CefClient,
   void OnStatusMessage(CefRefPtr<CefBrowser> browser, const CefString& value) override;
 
   void OnGotFocus(CefRefPtr<CefBrowser> browser) override;
+  // A navigation never takes the focus: whoever wants it there calls TabView::Focus.
+  bool OnSetFocus(CefRefPtr<CefBrowser> browser, FocusSource source) override;
 
  private:
   // Null unless the controller is there and the browser is ours: a popup inherits the client.

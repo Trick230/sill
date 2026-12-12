@@ -37,6 +37,7 @@ add_executable(unit_tests
   unit/url_input_test.cpp
   unit/url_skip_test.cpp
   unit/user_language_test.cpp
+  unit/utf_test.cpp
   unit/zip_reader_test.cpp)
 target_include_directories(unit_tests PRIVATE unit)
 target_link_libraries(unit_tests PRIVATE sill_core sill_platform)
@@ -65,7 +66,6 @@ endif()
 if(NOT WIN32)
   # Starts the engine in a window of its own; run under Xvfb by CI.
   add_executable(cef_smoke engine/cef_smoke.cpp)
-  target_include_directories(cef_smoke PRIVATE engine)
   target_link_libraries(cef_smoke PRIVATE sill_engine
     "${CMAKE_SYSROOT}/usr/lib/x86_64-linux-gnu/libX11.so")
   sill_uses_engine(cef_smoke)
