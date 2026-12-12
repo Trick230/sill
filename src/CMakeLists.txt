@@ -101,6 +101,7 @@ endif()
 add_library(sill_engine STATIC
   engine/blocker.cpp
   engine/webview2/dev_tools.cpp
+  engine/webview2/download_operation.cpp
   engine/downloads.cpp
   engine/engine.cpp
   engine/webview2/engine_store.cpp

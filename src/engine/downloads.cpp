@@ -18,56 +18,14 @@ constexpr size_t kMaxUrl = 2'048;
 constexpr UINT kAskMs = 1'500;     // that a file is checked before the user is asked about it
 constexpr uint64_t kTellMs = 250;  // how often progress is told
 
-DownloadFailure FailureOf(COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason) {
-  switch (reason) {
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_MALICIOUS:
-      return DownloadFailure::kHarmful;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_BLOCKED_BY_POLICY:
-      return DownloadFailure::kPolicy;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_SECURITY_CHECK_FAILED:
-      return DownloadFailure::kUnchecked;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE:
-      return DownloadFailure::kSpace;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED:
-      return DownloadFailure::kAccess;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NAME_TOO_LONG:
-      return DownloadFailure::kName;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_LARGE:
-      return DownloadFailure::kTooLarge;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_FAILED:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TRANSIENT_ERROR:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_SHORT:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_HASH_MISMATCH:
-      return DownloadFailure::kFile;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN:
-      return DownloadFailure::kNetwork;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FAILED:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_NO_RANGE:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_BAD_CONTENT:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNEXPECTED_RESPONSE:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH:
-      return DownloadFailure::kServer;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_UNAUTHORIZED:
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_FORBIDDEN:
-      return DownloadFailure::kRights;
-    case COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CERTIFICATE_PROBLEM:
-      return DownloadFailure::kCertificate;
-    default:
-      return DownloadFailure::kUnknown;
-  }
-}
-
 }  // namespace
 
 struct Downloads::Backend {
-  std::map<uint32_t, ComPtr<ICoreWebView2DownloadOperation>> operations;
+  std::map<uint32_t, DownloadOperation> operations;
 
-  ICoreWebView2DownloadOperation* Of(uint32_t id) const {
+  const DownloadOperation* Of(uint32_t id) const {
     const auto it = operations.find(id);
-    return it == operations.end() ? nullptr : it->second.get();
+    return it == operations.end() ? nullptr : &it->second;
   }
 };
 
@@ -142,37 +100,24 @@ void Downloads::RemovePrivate() {
 }
 
 void Downloads::Follow(TabId tab, DownloadStart& start, const std::wstring& path, bool is_private) {
-  const ComPtr<ICoreWebView2DownloadOperation> operation = start.Operation();
+  const std::optional<DownloadOperation> operation = start.Operation();
   if (!operation) return;
-  CoString url;
-  operation->get_Uri(url.Out());
+  const std::wstring url = operation->Url();
   Download download;
   download.time = UnixNow();
   // Not those that hold the data themselves.
-  if (IsWebUrl(url.c_str()) && wcslen(url.c_str()) <= kMaxUrl) download.url = url.c_str();
+  if (IsWebUrl(url) && url.size() <= kMaxUrl) download.url = url;
   download.path = path;
   download.transient = is_private;
   const uint32_t id = list_.Add(std::move(download));
-  backend_->operations[id] = operation;
+  backend_->operations.insert_or_assign(id, *operation);
   if (!start.Handled()) {
     tabs_[id] = tab;
   }
   const std::weak_ptr<int> alive = alive_;
-  EventRegistrationToken token;
-  operation->add_BytesReceivedChanged(
-      SILL_CALLBACK(BytesReceivedChangedEventHandler,
-                    [this, alive, id](ICoreWebView2DownloadOperation*, IUnknown*) {
-                      if (!alive.expired()) Update(id);
-                    })
-          .get(),
-      &token);
-  operation->add_StateChanged(
-      SILL_CALLBACK(StateChangedEventHandler,
-                    [this, alive, id](ICoreWebView2DownloadOperation*, IUnknown*) {
-                      if (!alive.expired()) Update(id);
-                    })
-          .get(),
-      &token);
+  operation->OnChanged([this, alive, id] {
+    if (!alive.expired()) Update(id);
+  });
   Update(id);
   Changed(true);
   if (started_) started_();
@@ -180,33 +125,18 @@ void Downloads::Follow(TabId tab, DownloadStart& start, const std::wstring& path
 
 void Downloads::Update(uint32_t id) {
   Download* download = list_.Find(id);
-  ICoreWebView2DownloadOperation* operation = backend_->Of(id);
+  const DownloadOperation* operation = backend_->Of(id);
   if (!download || !operation) return;
-  operation->get_BytesReceived(&download->received);
-  operation->get_TotalBytesToReceive(&download->total);
-  CoString path;
-  if (SUCCEEDED(operation->get_ResultFilePath(path.Out())) && path.c_str()[0] != L'\0') {
-    download->path = path.c_str();
-  }
-  COREWEBVIEW2_DOWNLOAD_STATE state{};
-  const bool gone = FAILED(operation->get_State(&state));
-  COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON reason{};
-  operation->get_InterruptReason(&reason);
+  DownloadProgress seen;
+  seen.received = download->received;
+  seen.total = download->total;
+  const DownloadProgress now = operation->Read(seen);
+  download->received = now.received;
+  download->total = now.total;
+  if (!now.path.empty()) download->path = now.path;
   const DownloadState before = download->state;
-  if (gone) {
-    download->state = DownloadState::kFailed;
-  } else if (state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS) {
-    download->state = DownloadState::kRunning;
-  } else if (state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED) {
-    download->state = DownloadState::kDone;
-  } else if (reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED) {
-    download->state = DownloadState::kPaused;
-  } else if (reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED) {
-    download->state = DownloadState::kCancelled;
-  } else {
-    download->state = DownloadState::kFailed;
-    download->failure = FailureOf(reason);
-  }
+  download->state = now.state;
+  if (now.failure) download->failure = *now.failure;
   bool tell = download->state != before;
   if (download->IsBeingChecked() && tabs_.contains(id) && asked_.insert(id).second) {
     tell = true;  // there is something to press

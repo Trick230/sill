@@ -2,10 +2,12 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "engine/download_start.h"
 #include "engine/webview2/com.h"
+#include "engine/webview2/download_operation.h"
 
 namespace sill {
 
@@ -27,10 +29,10 @@ class DownloadStart {
   }
   void SetHandled(bool handled) { args_->put_Handled(handled ? TRUE : FALSE); }
   void Cancel() { args_->put_Cancel(TRUE); }
-  ComPtr<ICoreWebView2DownloadOperation> Operation() const {
+  std::optional<DownloadOperation> Operation() const {
     ComPtr<ICoreWebView2DownloadOperation> operation;
-    if (FAILED(args_->get_DownloadOperation(operation.Out()))) return {};
-    return operation;
+    if (FAILED(args_->get_DownloadOperation(operation.Out())) || !operation) return std::nullopt;
+    return DownloadOperation(std::move(operation));
   }
 
   // Holds the engine's answer back, for a copy that may outlive the event. Null when it cannot.
