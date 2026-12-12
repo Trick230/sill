@@ -9,6 +9,7 @@ add_library(sill_core STATIC
   core/extension_package.cpp
   core/filter_lists.cpp
   core/filter_rules.cpp
+  core/firefox_profile.cpp
   core/form_data.cpp
   core/free_path.cpp
   core/history.cpp

@@ -55,6 +55,10 @@ enum class CopyResult { kCopied, kMissing, kFailed };
 // Replaces `to` when it is there.
 CopyResult CopyOneFile(const std::wstring& from, const std::wstring& to);
 
+// The profile folder of Firefox found through root\profiles.ini: the first candidate that has a
+// places.sqlite, "" when none. Shared; used by OtherBrowsers.
+std::wstring FirefoxProfileFolder(const std::wstring& root);
+
 // Whether two copies of a "-wal" were taken from the same state: the first 32 bytes (the header,
 // with the salts of the log) are the same, and absent counts as empty.
 bool WalHeadersMatch(std::string_view first, std::string_view second);

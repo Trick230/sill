@@ -10,7 +10,8 @@ namespace sill {
 
 struct OtherBrowser {
   std::wstring name;
-  std::wstring folder;  // of its first profile
+  std::wstring folder;   // of its first profile
+  bool firefox = false;  // else one made on Chromium
 };
 
 std::vector<OtherBrowser> OtherBrowsers();
@@ -20,7 +21,7 @@ struct ImportedBookmark {
   std::wstring folder;  // the one it is in, "" for none; folders in folders become one each
 };
 
-// Of those that are made on Chromium.
+// Of the browser: the file Bookmarks of Chromium, places.sqlite of Firefox.
 std::vector<ImportedBookmark> BookmarksOf(const OtherBrowser& browser);
 // The last visits, the oldest first.
 std::vector<Visit> HistoryOf(const OtherBrowser& browser, int days);

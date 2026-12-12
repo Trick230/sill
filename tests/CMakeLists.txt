@@ -12,6 +12,7 @@ add_executable(unit_tests
   unit/file_test.cpp
   unit/filter_lists_test.cpp
   unit/filter_rules_test.cpp
+  unit/firefox_profile_test.cpp
   unit/form_data_test.cpp
   unit/free_path_test.cpp
   unit/geometry_test.cpp

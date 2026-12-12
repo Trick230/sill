@@ -139,7 +139,7 @@ Windows for its user, and shared by the spaces of a profile; private tabs neithe
 them, remove them, and import them from the CSV file of another browser. A copied one stays out of the history of the
 clipboard and leaves it after half a minute.
 
-The general settings import the bookmarks and the history of other browsers made on Chromium.
+The general settings import the bookmarks and the history of other browsers: those made on Chromium and Firefox.
 
 ## Installing
 The general settings install Sill for the user, with a shortcut in the start menu and an entry in the list of programs

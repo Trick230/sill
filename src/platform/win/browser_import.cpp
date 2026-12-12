@@ -78,15 +78,22 @@ std::vector<OtherBrowser> OtherBrowsers() {
   };
   std::vector<OtherBrowser> out;
   PWSTR local = nullptr;
-  if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) return out;
-  const std::wstring base = local;
-  CoTaskMemFree(local);
-  for (const Known& known : kKnown) {
-    const std::wstring folder = base + known.folder;
-    if (FileExists(folder + L"\\Bookmarks") || FileExists(folder + L"\\History")) {
-      out.push_back({known.name, folder});
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
+    const std::wstring base = local;
+    for (const Known& known : kKnown) {
+      const std::wstring folder = base + known.folder;
+      if (FileExists(folder + L"\\Bookmarks") || FileExists(folder + L"\\History")) {
+        out.push_back({known.name, folder});
+      }
     }
   }
+  CoTaskMemFree(local);
+  PWSTR roaming = nullptr;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) {
+    const std::wstring profile = FirefoxProfileFolder(JoinPath(roaming, L"Mozilla\\Firefox"));
+    if (!profile.empty()) out.push_back({L"Firefox", profile, true});
+  }
+  CoTaskMemFree(roaming);
   return out;
 }
 
