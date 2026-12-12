@@ -18,7 +18,6 @@
 #include "engine/environment.h"
 #include "engine/stand_ins.h"
 #include "engine/store_extensions.h"
-#include "engine/webview2/engine_store.h"
 #include "platform/file.h"
 #include "platform/http.h"
 #include "platform/mapped_file.h"

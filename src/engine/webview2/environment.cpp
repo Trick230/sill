@@ -39,6 +39,13 @@ void Environment::Get(ReadyCallback callback) {
 
 bool IsEngineStarting() { return starting > 0; }
 
+std::wstring EngineVersion() {
+  CoString version;
+  if (FAILED(GetAvailableCoreWebView2BrowserVersionString(nullptr, version.Out()))) return {};
+  const std::wstring text = version.c_str();
+  return text.substr(0, text.find(L' '));
+}
+
 HRESULT CreateController(ICoreWebView2Environment* environment, HWND parent,
                          const std::wstring& store,
                          ICoreWebView2CreateCoreWebView2ControllerCompletedHandler* asked) {

@@ -35,6 +35,7 @@ class TabView {
   ICoreWebView2* core() const { return view_.get(); }
   // Of the profile, which every page of the store shares.
   void SetColorScheme(ThemeChoice choice);
+  void ClearSiteData(const std::wstring& origin);  // all that the origin keeps in this store
 
   void Navigate(const std::wstring& url);
   void Reload();

@@ -1,7 +1,6 @@
 #include "engine/downloads.h"
 
 #include <algorithm>
-#include <cwchar>
 #include <utility>
 
 #include "core/free_path.h"

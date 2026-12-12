@@ -5,7 +5,8 @@
 
 namespace sill {
 
-// WebView2 profile today, CefRequestContext later; made fresh per call, never kept.
+// WebView2 profile today, CefRequestContext later; made fresh per call, and kept no longer than
+// until the answer to it.
 struct EngineStore;
 using StoreHandle = std::shared_ptr<EngineStore>;
 

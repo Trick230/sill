@@ -11,8 +11,8 @@
 #include "core/path.h"
 #include "core/update.h"
 #include "core/utf.h"
+#include "engine/environment.h"
 #include "engine/store_extensions.h"
-#include "engine/webview2/engine_store.h"
 #include "platform/crypto.h"
 #include "platform/file.h"
 #include "platform/http.h"
@@ -25,13 +25,6 @@ constexpr size_t kMaxPackage = 200u << 20;
 constexpr size_t kMaxAnswer = 1u << 20;
 constexpr wchar_t kRefused[] = L"refused.txt";  // the version that asks for more
 constexpr uint64_t kUpdateMs = 24ull * 60 * 60 * 1'000;
-
-std::wstring EngineVersion() {
-  CoString version;
-  if (FAILED(GetAvailableCoreWebView2BrowserVersionString(nullptr, version.Out()))) return {};
-  const std::wstring text = version.c_str();
-  return text.substr(0, text.find(L' '));
-}
 
 Json Messages(const std::wstring& folder, const std::string& locale) {
   if (locale.empty() || locale.find_first_of("/\\:") != std::string::npos || locale == "..") {

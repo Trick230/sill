@@ -993,6 +993,13 @@ std::wstring TabView::Source() const {
   return SUCCEEDED(view_->get_Source(source.Out())) ? source.c_str() : std::wstring();
 }
 
+void TabView::ClearSiteData(const std::wstring& origin) {
+  if (!view_) return;
+  const std::wstring parameters =
+      L"{\"origin\":" + ToJsonString(origin) + L",\"storageTypes\":\"all\"}";
+  view_->CallDevToolsProtocolMethod(L"Storage.clearDataForOrigin", parameters.c_str(), nullptr);
+}
+
 std::wstring TabView::SourceSite() const { return Host(Source()); }
 
 std::wstring TabView::SourceHost() const {

@@ -35,8 +35,8 @@ The WebView2 runtime is the one thing not bundled: Windows ships it and Microsof
 
 ## Linux
 1. Core and unit tests on Linux (done)
-2. Platform layer: files, work posted to the UI thread, low-memory notice
-3. Engine interface, so that ui and app stop depending on WebView2
+2. Platform layer: files, work posted to the UI thread, low-memory notice (done)
+3. Engine interface, so that ui and app stop depending on WebView2 (done)
 4. First window: X11, CEF pinned by hash, one page and the address field, screenshot in CI under Xvfb
 5. The rest of the interface on Cairo
 
