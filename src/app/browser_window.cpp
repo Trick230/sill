@@ -744,7 +744,7 @@ void BrowserWindow::AskUser(const std::wstring& message, std::function<void(Cons
     return;
   }
   // The dialog of Windows cannot be answered in the tests: a file says what it would.
-  const std::string said = ReadWholeFile(options_.data_dir + L"/consent.txt").value_or("");
+  const std::string said = ReadWholeFile(JoinPath(options_.data_dir, L"consent.txt")).value_or("");
   done(said == "given" ? Consent::kGiven : said == "none" ? Consent::kNoWay : Consent::kRefused);
 }
 
