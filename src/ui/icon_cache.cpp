@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/path.h"
 #include "core/url_input.h"
 #include "platform/file.h"
 
@@ -28,7 +29,7 @@ uint64_t HashHost(const std::wstring& host) {
 }  // namespace
 
 std::wstring IconCache::PathFor(const std::wstring& host) const {
-  return dir_ + L"\\" + std::to_wstring(HashHost(host)) + L".png";
+  return JoinPath(dir_, std::to_wstring(HashHost(host)) + L".png");
 }
 
 void IconCache::Put(std::wstring_view url, const std::string& png) {
@@ -133,15 +134,11 @@ IconImage IconCache::Decode(const std::string& png, int size) {
 }
 
 void IconCache::RemoveOldFiles() const {
-  WIN32_FIND_DATAW found;
-  const HANDLE search = FindFirstFileW((dir_ + L"\\*.png").c_str(), &found);
-  if (search == INVALID_HANDLE_VALUE) return;
-  do {
-    const std::wstring path = dir_ + L"\\" + found.cFileName;
+  for (const std::wstring& name : FilesIn(dir_, L"*.png")) {
+    const std::wstring path = JoinPath(dir_, name);
     const auto age = FileAgeMs(path);
-    if (age && *age > kRemoveMs) DeleteFileW(path.c_str());
-  } while (FindNextFileW(search, &found));
-  FindClose(search);
+    if (age && *age > kRemoveMs) DeleteOneFile(path);
+  }
 }
 
 }  // namespace sill

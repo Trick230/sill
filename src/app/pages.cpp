@@ -366,7 +366,7 @@ void Pages::WriteHistory(const std::vector<Visit>& visits) {
   if (history_path_.empty()) return;
   // Without the version before, which has what was taken out.
   if (WriteFileAtomic(history_path_, EncodeHistory(visits))) {
-    DeleteFileW((history_path_ + L".bak").c_str());
+    DeleteOneFile(history_path_ + L".bak");
   }
 }
 

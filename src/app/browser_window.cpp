@@ -9,6 +9,7 @@
 #include "app/install.h"
 #include "core/filter_lists.h"
 #include "core/passwords.h"
+#include "core/path.h"
 #include "core/session_codec.h"
 #include "core/url_input.h"
 #include "core/utf.h"
@@ -577,7 +578,8 @@ std::wstring BrowserWindow::SessionPath(SpaceId space) const {
 }
 
 std::wstring BrowserWindow::StorePath(const wchar_t* name, const std::wstring& store) const {
-  return options_.data_dir + L'\\' + name + (store.empty() ? L"" : L"-") + store + L".txt";
+  return JoinPath(options_.data_dir,
+                  std::wstring(name) + (store.empty() ? L"" : L"-") + store + L".txt");
 }
 
 std::wstring BrowserWindow::StoreOfTab(TabId id) const {
@@ -770,7 +772,7 @@ void BrowserWindow::UseForms() {
 bool BrowserWindow::SaveForms() {
   const auto data = forms_read_ ? Protect(forms_.Encode()) : std::nullopt;
   const bool ok = data && WriteFileAtomic(forms_path_, *data);
-  if (ok) DeleteFileW((forms_path_ + L".bak").c_str());  // it has what was removed
+  if (ok) DeleteOneFile(forms_path_ + L".bak");  // it has what was removed
   // Two that suggest at once would cover each other.
   host_.SetEngineFill(forms_.items().empty());
   pages_.OnPasswordsChanged();
@@ -827,7 +829,7 @@ bool BrowserWindow::SavePasswords() {
   const auto data = passwords_read_ ? Protect(passwords_.Encode()) : std::nullopt;
   const bool ok = data && WriteFileAtomic(passwords_path_, *data);
   // The version before has what was removed.
-  if (ok) DeleteFileW((passwords_path_ + L".bak").c_str());
+  if (ok) DeleteOneFile(passwords_path_ + L".bak");
   pages_.OnPasswordsChanged();
   if (!ok) return false;  // it may be taken back here
   ForOthers([this](BrowserWindow& other) {
@@ -1070,7 +1072,7 @@ PopoverPage BrowserWindow::ExtensionsCard() {
   for (const ExtensionInfo& info : host_.extensions().Of(host_.ActiveStore())) {
     const std::wstring key = ExtensionIconKey(info.item.id);
     if (info.manifest.icon.find("..") == std::string::npos) {
-      if (const auto png = ReadWholeFile(info.folder + L"\\" + FromUtf8(info.manifest.icon))) {
+      if (const auto png = ReadWholeFile(JoinPath(info.folder, FromUtf8(info.manifest.icon)))) {
         window_.SetExtensionIcon(key, *png);
       }
     }

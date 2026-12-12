@@ -263,7 +263,7 @@ List FetchList(const std::wstring& url, const std::wstring& dir) {
   };
   if (text && is_list(*text)) {
     WriteFileAtomic(copy, *text);
-    DeleteFileW((copy + L".bak").c_str());
+    DeleteOneFile(copy + L".bak");
     return {std::move(text), true};
   }
   return {ReadWholeFile(copy), false};
@@ -450,7 +450,7 @@ void Blocker::OnEngineGone() {
 void Blocker::Forget(const std::wstring& store) {
   if (store.empty()) return;
   stores_.erase(store);
-  if (store != kPrivateStore) DeleteFileW(MarkerPath(store).c_str());
+  if (store != kPrivateStore) DeleteOneFile(MarkerPath(store));
 }
 
 void Blocker::Protect(const std::wstring& store) {

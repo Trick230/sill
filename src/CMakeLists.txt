@@ -16,6 +16,7 @@ add_library(sill_core STATIC
   core/json_text.cpp
   core/motion.cpp
   core/page_problem.cpp
+  core/path.cpp
   core/passwords.cpp
   core/pick.cpp
   core/procedural.cpp

@@ -7,6 +7,8 @@
 #include <utility>
 
 #include "core/base64.h"
+#include "core/download_list.h"
+#include "core/path.h"
 #include "core/update.h"
 #include "core/utf.h"
 #include "engine/webview2/engine_store.h"
@@ -77,10 +79,10 @@ Fetched FetchPackage(const StoreItem& item, const std::wstring& dir) {
       !IsSigned(own->key, own->signature, package->signed_header, zip)) {
     return {std::nullopt, L"The extension is not signed as it should be."};
   }
-  const std::wstring base = dir + L"\\" + FromUtf8(item.id);
+  const std::wstring base = JoinPath(dir, FromUtf8(item.id));
   static std::atomic<int> next = 0;  // so that two at once do not share it
   const std::wstring folder =
-      base + L"\\" + std::to_wstring(UnixNow()) + std::to_wstring(1'000 + next++ % 1'000);
+      JoinPath(base, std::to_wstring(UnixNow()) + std::to_wstring(1'000 + next++ % 1'000));
   const std::wstring file = folder + L".zip";
   if (!EnsureDirectory(dir) || !EnsureDirectory(base) || !EnsureDirectory(folder) ||
       !WriteFileAtomic(file, zip)) {
@@ -177,12 +179,14 @@ void Extensions::Load(const std::wstring& store) {
     }
     const StoreItem item{parts[0] == "edge" ? StoreItem::Store::kEdge : StoreItem::Store::kChrome,
                          parts[1]};
-    auto info = Read(item, config_.dir + L"\\" + FromUtf8(item.id) + L"\\" + FromUtf8(parts[3]));
+    const std::wstring version_folder =
+        JoinPath(JoinPath(config_.dir, FromUtf8(item.id)), FromUtf8(parts[3]));
+    auto info = Read(item, version_folder);
     if (!info) {
       // It may be read another time: it stays in the list.
       info.emplace();
       info->item = item;
-      info->folder = config_.dir + L"\\" + FromUtf8(item.id) + L"\\" + FromUtf8(parts[3]);
+      info->folder = version_folder;
       info->manifest.name = FromUtf8(item.id);
     }
     info->enabled = parts[2] == "1";
@@ -194,8 +198,8 @@ void Extensions::Save(const std::wstring& store) {
   std::string out;
   for (const ExtensionInfo& info : lists_[store]) {
     out += std::string(info.item.store == StoreItem::Store::kEdge ? "edge" : "chrome") + '\t' +
-           info.item.id + '\t' + (info.enabled ? '1' : '0') + '\t' +
-           ToUtf8(info.folder.substr(info.folder.rfind(L'\\') + 1)) + '\n';
+           info.item.id + '\t' + (info.enabled ? '1' : '0') + '\t' + ToUtf8(FileName(info.folder)) +
+           '\n';
   }
   EnsureDirectory(config_.dir);
   if (WriteFileAtomic(ListPath(store), out)) RemoveUnused();
@@ -338,7 +342,7 @@ void Extensions::Update(const std::wstring& store) {
     for (const ExtensionInfo& info : list) {
       const auto answer = Download(UpdateUrl(info.item, EngineVersion(), info.version), kMaxAnswer);
       const std::string version = answer ? UpdateVersion(*answer) : std::string();
-      const std::wstring refused = dir + L"\\" + FromUtf8(info.item.id) + L"\\" + kRefused;
+      const std::wstring refused = JoinPath(JoinPath(dir, FromUtf8(info.item.id)), kRefused);
       if (version.empty() || !IsNewerVersion(version, info.version) ||
           ReadWholeFile(refused) == version) {
         continue;
@@ -377,7 +381,7 @@ void Extensions::RemoveUnused() {
   // Lists of stores that were not opened count too.
   std::set<std::wstring> used;
   for (const std::wstring& name : FilesIn(config_.dir, L"list*.txt")) {
-    const auto data = ReadWholeFile(config_.dir + L"\\" + name);
+    const auto data = ReadWholeFile(JoinPath(config_.dir, name));
     if (!data) return;  // nothing may be taken for unused
     std::string_view rest = *data;
     while (!rest.empty()) {
@@ -387,29 +391,30 @@ void Extensions::RemoveUnused() {
       const size_t first = line.find('\t');
       const size_t last = line.rfind('\t');
       if (first == std::string_view::npos || last < first + 33) continue;
-      used.insert(FromUtf8(line.substr(first + 1, 32)) + L"\\" + FromUtf8(line.substr(last + 1)));
+      used.insert(JoinPath(FromUtf8(line.substr(first + 1, 32)), FromUtf8(line.substr(last + 1))));
     }
   }
   for (const std::wstring& id : FoldersIn(config_.dir)) {
     if (!IsExtensionId(ToUtf8(id))) continue;
     size_t left = 0;
-    for (const std::wstring& version : FoldersIn(config_.dir + L"\\" + id)) {
+    const std::wstring id_folder = JoinPath(config_.dir, id);
+    for (const std::wstring& version : FoldersIn(id_folder)) {
       // One that was just fetched may wait for an answer.
       constexpr int64_t kGraceSeconds = 3'600;
       const int64_t made = std::wcstoll(version.substr(0, 10).c_str(), nullptr, 10);
       const bool fresh = UnixNow() - made < kGraceSeconds;
-      if (used.contains(id + L"\\" + version) || fresh) {
+      if (used.contains(JoinPath(id, version)) || fresh) {
         ++left;
       } else {
-        EraseFolder(config_.dir + L"\\" + id + L"\\" + version);
+        EraseFolder(JoinPath(id_folder, version));
       }
     }
     if (left == 0) {
-      for (const std::wstring& file : FilesIn(config_.dir + L"\\" + id, L"*")) {
-        DeleteFileW((config_.dir + L"\\" + id + L"\\" + file).c_str());
+      for (const std::wstring& file : FilesIn(id_folder, L"*")) {
+        DeleteOneFile(JoinPath(id_folder, file));
       }
     }
-    if (left == 0) RemoveDirectoryW((config_.dir + L"\\" + id).c_str());
+    if (left == 0) RemoveEmptyFolder(id_folder);
   }
 }
 

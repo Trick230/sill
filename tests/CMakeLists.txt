@@ -20,6 +20,7 @@ add_executable(unit_tests
   unit/motion_test.cpp
   unit/page_problem_test.cpp
   unit/passwords_test.cpp
+  unit/path_test.cpp
   unit/pick_test.cpp
   unit/scriptlets_test.cpp
   unit/session_codec_test.cpp

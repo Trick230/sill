@@ -206,6 +206,12 @@ void EraseFile(const std::wstring& path) {
   unlink((target + ".bak").c_str());
 }
 
+bool DeleteOneFile(const std::wstring& path) {
+  return unlink(ToUtf8(path).c_str()) == 0 || errno == ENOENT;
+}
+
+bool RemoveEmptyFolder(const std::wstring& path) { return rmdir(ToUtf8(path).c_str()) == 0; }
+
 bool EnsureDirectory(const std::wstring& path) {
   const std::string target = ToUtf8(path);
   if (target.empty()) return false;

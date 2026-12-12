@@ -27,8 +27,13 @@ std::optional<uint64_t> FileAgeMs(const std::wstring& path);
 void EraseFile(const std::wstring& path);
 bool EnsureDirectory(const std::wstring& path);
 
+// True when the file is gone, also when it was not there.
+bool DeleteOneFile(const std::wstring& path);
+
 // With everything in it.
 void EraseFolder(const std::wstring& path);
+// Only when the folder is empty.
+bool RemoveEmptyFolder(const std::wstring& path);
 // Names only. `pattern` as in "*.txt".
 std::vector<std::wstring> FilesIn(const std::wstring& folder, const std::wstring& pattern);
 std::vector<std::wstring> FoldersIn(const std::wstring& folder);

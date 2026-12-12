@@ -97,6 +97,12 @@ void EraseFile(const std::wstring& path) {
   DeleteFileW((path + L".bak").c_str());
 }
 
+bool DeleteOneFile(const std::wstring& path) {
+  return DeleteFileW(path.c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
+}
+
+bool RemoveEmptyFolder(const std::wstring& path) { return RemoveDirectoryW(path.c_str()) != 0; }
+
 namespace {
 
 std::vector<std::wstring> Names(const std::wstring& pattern, bool folders) {
