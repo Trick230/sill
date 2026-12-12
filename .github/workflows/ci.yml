@@ -61,6 +61,16 @@ jobs:
         run: |
           smoke="xvfb-run -a timeout 120 build/linux/bin/cef_smoke --style=alloy"
           $smoke || { $smoke --log; exit 1; }
+      - name: Extension, command line
+        if: ${{ !cancelled() }}
+        run: |
+          smoke="xvfb-run -a timeout 120 build/linux/bin/cef_extension --load=switch"
+          $smoke || { $smoke --log; exit 1; }
+      - name: Extension, DevTools
+        if: ${{ !cancelled() }}
+        run: |
+          smoke="xvfb-run -a timeout 120 build/linux/bin/cef_extension --load=cdp"
+          $smoke || { $smoke --log; exit 1; }
       - name: Install the window test tools
         run: |
           sudo apt-get update
