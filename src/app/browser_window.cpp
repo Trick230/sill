@@ -166,7 +166,7 @@ BrowserWindow::BrowserWindow(Application& app)
       pages_(settings_, downloads_),
       model_(Now, &app.shared().next_tab),
       host_(model_, ui_thread_, engine_, HostConfig()),
-      window_(model_, host_, options_.data_dir + L"\\Icons") {}
+      window_(model_, host_, JoinPath(options_.data_dir, L"Icons")) {}
 
 const Space& BrowserWindow::ActiveSpace() const {
   const Space* space = spaces_.FindSpace(space_);
@@ -475,7 +475,7 @@ bool BrowserWindow::Create(HINSTANCE instance) {
   pages.is_default_browser = [] { return IsDefaultBrowser(); };
   pages.make_default_browser = [this] {
     const InstallPlaces places = Places();
-    const std::wstring installed = places.programs + L"\\sill.exe";
+    const std::wstring installed = JoinPath(places.programs, L"sill.exe");
     // The one that stays, when there is one.
     if (RegisterBrowser(places, IsInstalled(places) ? installed : ExecutablePath()) &&
         !options_.test_hooks) {
@@ -572,9 +572,9 @@ Session BrowserWindow::ReadSession(SpaceId space) const {
 }
 
 std::wstring BrowserWindow::SessionPath(SpaceId space) const {
-  return options_.data_dir + (space == kFirstSpace
-                                  ? std::wstring(L"\\session.txt")
-                                  : L"\\session-" + std::to_wstring(space) + L".txt");
+  return JoinPath(options_.data_dir, space == kFirstSpace
+                                         ? std::wstring(L"session.txt")
+                                         : L"session-" + std::to_wstring(space) + L".txt");
 }
 
 std::wstring BrowserWindow::StorePath(const wchar_t* name, const std::wstring& store) const {
@@ -716,9 +716,10 @@ InstallPlaces BrowserWindow::Places() const {
 
 void BrowserWindow::UsePasswords() {
   const Space& space = ActiveSpace();
-  std::wstring path = options_.data_dir + L"\\passwords";
   const std::wstring store = spaces_.StoreOf(space.profile);
-  path += (store.empty() ? L"" : L"-") + store + L".bin";
+  const std::wstring path =
+      JoinPath(options_.data_dir,
+               std::wstring(L"passwords") + (store.empty() ? L"" : L"-") + store + L".bin");
   if (path == passwords_path_) return;
   passwords_path_ = path;
   passwords_ = {};
@@ -749,8 +750,8 @@ void BrowserWindow::AskUser(const std::wstring& message, std::function<void(Cons
 
 void BrowserWindow::UseForms() {
   const std::wstring store = spaces_.StoreOf(ActiveSpace().profile);
-  const std::wstring path =
-      options_.data_dir + L"\\forms" + (store.empty() ? L"" : L"-") + store + L".bin";
+  const std::wstring path = JoinPath(
+      options_.data_dir, std::wstring(L"forms") + (store.empty() ? L"" : L"-") + store + L".bin");
   if (path == forms_path_) return;
   forms_path_ = path;
   forms_ = {};
@@ -1285,8 +1286,8 @@ void BrowserWindow::AskDeleteProfile(ProfileId profile) {
     }
     EraseStore(spaces_.StoreOf(profile));
     EraseFile(StorePath(L"bookmarks", spaces_.StoreOf(profile)));
-    EraseFile(options_.data_dir + L"\\passwords-" + spaces_.StoreOf(profile) + L".bin");
-    EraseFile(options_.data_dir + L"\\forms-" + spaces_.StoreOf(profile) + L".bin");
+    EraseFile(JoinPath(options_.data_dir, L"passwords-" + spaces_.StoreOf(profile) + L".bin"));
+    EraseFile(JoinPath(options_.data_dir, L"forms-" + spaces_.StoreOf(profile) + L".bin"));
     SaveSpaces();
   });
 }
@@ -1334,7 +1335,7 @@ void BrowserWindow::OnSpaceAction(SpaceAction action, uint32_t id) {
 }
 
 std::wstring UserFiltersPath(const Options& options) {
-  return options.data_dir + L"\\my-filters.txt";
+  return JoinPath(options.data_dir, L"my-filters.txt");
 }
 
 void BrowserWindow::EditUserFilters() {

@@ -7,6 +7,7 @@
 
 #include "app/browser_window.h"
 #include "app/install.h"
+#include "core/path.h"
 #include "core/url_input.h"
 #include "engine/environment.h"
 #include "platform/file.h"
@@ -21,13 +22,13 @@ constexpr UINT kRearmLowMemoryMs = 5'000;
 
 Application::Shared::Shared(Options given, Application& app)
     : options(std::move(given)),
-      settings_path(options.data_dir + L"\\settings.txt"),
+      settings_path(JoinPath(options.data_dir, L"settings.txt")),
       settings(DecodeSettings(ReadWholeFile(settings_path).value_or(""))),
-      spaces_path(options.data_dir + L"\\spaces.txt"),
-      next_path(options.data_dir + L"\\spaces-next.txt"),
-      erase_path(options.data_dir + L"\\spaces-erase.txt"),
+      spaces_path(JoinPath(options.data_dir, L"spaces.txt")),
+      next_path(JoinPath(options.data_dir, L"spaces-next.txt")),
+      erase_path(JoinPath(options.data_dir, L"spaces-erase.txt")),
       instance(options.data_dir),
-      downloads(ui_thread, options.data_dir + L"\\downloads.txt"),
+      downloads(ui_thread, JoinPath(options.data_dir, L"downloads.txt")),
       engine(ui_thread, app.EngineConfig(options, settings)),
       updater(ui_thread) {}
 
@@ -37,9 +38,9 @@ Application::~Application() = default;
 
 Engine::Config Application::EngineConfig(const Options& options, const Settings& settings) {
   Engine::Config config;
-  config.user_data_dir = options.data_dir + L"\\WebView2";
-  config.blocker_dir = options.data_dir + L"\\Blocker";
-  config.extensions_dir = options.data_dir + L"\\Extensions";
+  config.user_data_dir = JoinPath(options.data_dir, L"WebView2");
+  config.blocker_dir = JoinPath(options.data_dir, L"Blocker");
+  config.extensions_dir = JoinPath(options.data_dir, L"Extensions");
   config.on_extensions = [this] {
     // Not inside the engine's own call.
     shared_.ui_thread.Post([this] {
@@ -47,7 +48,7 @@ Engine::Config Application::EngineConfig(const Options& options, const Settings&
     });
   };
   config.on_gone = [this] { shared_.downloads.OnEngineGone(); };
-  const std::wstring zoom_path = options.data_dir + L"\\zoom.txt";
+  const std::wstring zoom_path = JoinPath(options.data_dir, L"zoom.txt");
   config.zoom = SiteZoom::Decode(ReadWholeFile(zoom_path).value_or(""));
   config.on_zoom = [zoom_path](const SiteZoom& zoom) { WriteFileAtomic(zoom_path, zoom.Encode()); };
   if (!options.filter_lists.empty()) {
@@ -88,7 +89,7 @@ void Application::StartUpdater() {
       {.url = url,
        .key = test ? ReadWholeFile(options.update_key).value_or("") : Updater::BuiltInKey(),
        .places = options.test_hooks ? TestPlaces(options.data_dir) : UserPlaces(),
-       .mark = options.data_dir + L"\\update-checked.txt",
+       .mark = JoinPath(options.data_dir, L"update-checked.txt"),
        .delay_ms = test ? kTestDelayMs : kDelayMs,
        .arguments =
            test ? L"--test-hooks \"--data-dir=" + options.data_dir + L"\"" : std::wstring(),

@@ -2,6 +2,7 @@
 
 #include <utility>
 
+#include "core/path.h"
 #include "engine/webview2/environment.h"
 
 namespace sill {
@@ -19,7 +20,7 @@ Engine::Engine(UiThread& ui_thread, Config config)
       environment_(std::make_unique<Environment>(config.user_data_dir)),
       blocker_(ui_thread,
                {.dir = std::move(config.blocker_dir),
-                .marker_path = config.user_data_dir + L"\\sill-blocker.txt",
+                .marker_path = JoinPath(config.user_data_dir, L"sill-blocker.txt"),
                 .lists = std::move(config.filter_lists),
                 .trusted = std::move(config.trusted_lists),
                 .user_filters = std::move(config.user_filters)},

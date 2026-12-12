@@ -37,7 +37,8 @@ Json Messages(const std::wstring& folder, const std::string& locale) {
     return {};
   }
   for (const std::string& name : {std::string("en"), std::string("en_US"), locale}) {
-    const auto data = ReadWholeFile(folder + L"\\_locales\\" + FromUtf8(name) + L"\\messages.json");
+    const auto data = ReadWholeFile(
+        JoinPath(JoinPath(JoinPath(folder, L"_locales"), FromUtf8(name)), L"messages.json"));
     const auto json = data ? Json::Parse(*data) : std::nullopt;
     if (json) return *json;
   }
@@ -45,7 +46,7 @@ Json Messages(const std::wstring& folder, const std::string& locale) {
 }
 
 std::optional<ExtensionInfo> Read(const StoreItem& item, const std::wstring& folder) {
-  const auto data = ReadWholeFile(folder + L"\\manifest.json");
+  const auto data = ReadWholeFile(JoinPath(folder, L"manifest.json"));
   auto plain = data ? ReadManifest(*data, {}) : std::nullopt;
   if (!plain) return std::nullopt;
   auto manifest = ReadManifest(*data, Messages(folder, plain->default_locale));
@@ -91,15 +92,15 @@ Fetched FetchPackage(const StoreItem& item, const std::wstring& dir) {
   const bool unpacked = Unzip(file, folder);
   EraseFile(file);
   // The engine refuses names of its own, which the store adds.
-  EraseFolder(folder + L"\\_metadata");
-  const auto manifest = unpacked ? ReadWholeFile(folder + L"\\manifest.json") : std::nullopt;
+  EraseFolder(JoinPath(folder, L"_metadata"));
+  const auto manifest = unpacked ? ReadWholeFile(JoinPath(folder, L"manifest.json")) : std::nullopt;
   const std::string keyed =
       manifest ? ManifestWithKey(*manifest, ToBase64(own->key)) : std::string();
-  if (keyed.empty() || !WriteFileAtomic(folder + L"\\manifest.json", keyed)) {
+  if (keyed.empty() || !WriteFileAtomic(JoinPath(folder, L"manifest.json"), keyed)) {
     EraseFolder(folder);
     return {std::nullopt, L"The extension could not be unpacked."};
   }
-  EraseFile(folder + L"\\manifest.json.bak");
+  EraseFile(JoinPath(folder, L"manifest.json.bak"));
   auto info = Read(item, folder);
   if (!info || info->manifest.manifest_version != 3) {
     EraseFolder(folder);
@@ -152,7 +153,8 @@ Extensions::Extensions(UiThread& ui_thread, Config config)
     : ui_thread_(ui_thread), config_(std::move(config)) {}
 
 std::wstring Extensions::ListPath(const std::wstring& store) const {
-  return config_.dir + L"\\list" + (store.empty() ? L"" : L"-") + store + L".txt";
+  return JoinPath(config_.dir,
+                  std::wstring(L"list") + (store.empty() ? L"" : L"-") + store + L".txt");
 }
 
 void Extensions::Load(const std::wstring& store) {

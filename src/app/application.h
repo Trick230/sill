@@ -11,6 +11,7 @@
 #include "app/options.h"
 #include "app/single_instance.h"
 #include "app/updater.h"
+#include "core/path.h"
 #include "core/settings.h"
 #include "core/spaces.h"
 #include "core/tab_model.h"
@@ -72,7 +73,7 @@ class Application {
   void StartUpdater();
   void OnLowMemory();
   void RestoreWindows();
-  std::wstring WindowsPath() const { return shared_.options.data_dir + L"\\windows.txt"; }
+  std::wstring WindowsPath() const { return JoinPath(shared_.options.data_dir, L"windows.txt"); }
   BrowserWindow* FrontWindow() const;
   BrowserWindow* WindowAt(HWND hwnd) const;  // that it is in, or belongs to
 

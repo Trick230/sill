@@ -10,6 +10,7 @@
 #include "core/base64.h"
 #include "core/cosmetic_rules.h"
 #include "core/filter_rules.h"
+#include "core/path.h"
 #include "core/scriptlets.h"
 #include "core/url_input.h"
 #include "core/url_skip.h"
@@ -28,22 +29,22 @@ constexpr uint64_t kMaxAgeMs = 4ull * 24 * 60 * 60 * 1000;
 constexpr uint64_t kMinAgeMs = kMaxAgeMs / 2;
 constexpr uint64_t kRetryMs = 60ull * 60 * 1000;
 constexpr size_t kMaxListBytes = 16 << 20;
-constexpr wchar_t kRulesHashFile[] = L"\\rules.txt";
-constexpr wchar_t kListsFile[] = L"\\lists.txt";
+constexpr wchar_t kRulesHashFile[] = L"rules.txt";
+constexpr wchar_t kListsFile[] = L"lists.txt";
 // Global Privacy Control: asks sites not to sell or share what they learn.
 constexpr char kPrivacyRules[] =
     R"([{"id":1,"priority":1,"action":{"type":"modifyHeaders","requestHeaders":[)"
     R"({"header":"sec-gpc","operation":"set","value":"1"}]},"condition":{"resourceTypes":[)"
     R"("main_frame","sub_frame","script","xmlhttprequest"]}}])";
 constexpr char kManifestVersion[] = "5";  // raised when Manifest() writes something else
-constexpr wchar_t kGenericExceptionsFile[] = L"\\generic-exceptions.txt";
-constexpr wchar_t kSiteIndexFile[] = L"\\cosmetic.txt";
-constexpr wchar_t kScriptsFile[] = L"\\scripts.txt";
-constexpr wchar_t kUrlSkipsFile[] = L"\\url-skips.txt";
-constexpr wchar_t kPopupsFile[] = L"\\popups.txt";
-constexpr wchar_t kGenericCssFile[] = L"\\generic.css";
-constexpr wchar_t kRegexesFile[] = L"\\regexes.json";
-constexpr wchar_t kSitesFile[] = L"\\sites.txt";
+constexpr wchar_t kGenericExceptionsFile[] = L"generic-exceptions.txt";
+constexpr wchar_t kSiteIndexFile[] = L"cosmetic.txt";
+constexpr wchar_t kScriptsFile[] = L"scripts.txt";
+constexpr wchar_t kUrlSkipsFile[] = L"url-skips.txt";
+constexpr wchar_t kPopupsFile[] = L"popups.txt";
+constexpr wchar_t kGenericCssFile[] = L"generic.css";
+constexpr wchar_t kRegexesFile[] = L"regexes.json";
+constexpr wchar_t kSitesFile[] = L"sites.txt";
 
 // Left out of the rules: YouTube serves its ads from the same addresses as its videos. The player
 // is asked for without ads, and told that there are none.
@@ -192,23 +193,28 @@ bool WriteStandIns(const std::wstring& dir) {
   }
   const std::string_view gif(reinterpret_cast<const char*>(kGif), sizeof(kGif));
   const std::string video = DecodeBase64(kVideoStandIn).value_or("");
-  return EnsureDirectory(dir) && EnsureFile(dir + L"\\adsbygoogle.js", kAdsByGoogleStandIn) &&
-         EnsureFile(dir + L"\\gpt.js", kGptStandIn) && EnsureFile(dir + L"\\gtm.js", kGtmStandIn) &&
-         EnsureFile(dir + L"\\analytics.js", kAnalyticsStandIn) &&
-         EnsureFile(dir + L"\\apstag.js", kApstagStandIn) &&
-         EnsureFile(dir + L"\\ads.js", kAdsStandIn) && EnsureFile(dir + L"\\noop.json", "{}") &&
-         EnsureFile(dir + L"\\vast2.xml", "<VAST version='2.0'></VAST>") &&
-         EnsureFile(dir + L"\\vast3.xml", "<VAST version='3.0'></VAST>") &&
-         EnsureFile(dir + L"\\vmap.xml",
+  return EnsureDirectory(dir) &&
+         EnsureFile(JoinPath(dir, L"adsbygoogle.js"), kAdsByGoogleStandIn) &&
+         EnsureFile(JoinPath(dir, L"gpt.js"), kGptStandIn) &&
+         EnsureFile(JoinPath(dir, L"gtm.js"), kGtmStandIn) &&
+         EnsureFile(JoinPath(dir, L"analytics.js"), kAnalyticsStandIn) &&
+         EnsureFile(JoinPath(dir, L"apstag.js"), kApstagStandIn) &&
+         EnsureFile(JoinPath(dir, L"ads.js"), kAdsStandIn) &&
+         EnsureFile(JoinPath(dir, L"noop.json"), "{}") &&
+         EnsureFile(JoinPath(dir, L"vast2.xml"), "<VAST version='2.0'></VAST>") &&
+         EnsureFile(JoinPath(dir, L"vast3.xml"), "<VAST version='3.0'></VAST>") &&
+         EnsureFile(JoinPath(dir, L"vmap.xml"),
                     "<vmap:VMAP xmlns:vmap='http://www.iab.net/videosuite/vmap' "
                     "version='1.0'></vmap:VMAP>") &&
-         EnsureFile(dir + L"\\noop.mp4", video) &&
-         EnsureFile(dir + L"\\google-ima.js", kImaStandIn) &&
-         EnsureFile(dir + L"\\fingerprint2.js", kFingerprintStandIn) &&
-         EnsureFile(dir + L"\\noop.js", "(() => {})();\n") &&
-         EnsureFile(dir + L"\\noop.txt", "\n") && EnsureFile(dir + L"\\noop.css", "\n") &&
-         EnsureFile(dir + L"\\noop.html", "<!doctype html><title></title>\n") &&
-         EnsureFile(dir + L"\\1x1.gif", gif) && EnsureFile(dir + L"\\noop.mp3", sound);
+         EnsureFile(JoinPath(dir, L"noop.mp4"), video) &&
+         EnsureFile(JoinPath(dir, L"google-ima.js"), kImaStandIn) &&
+         EnsureFile(JoinPath(dir, L"fingerprint2.js"), kFingerprintStandIn) &&
+         EnsureFile(JoinPath(dir, L"noop.js"), "(() => {})();\n") &&
+         EnsureFile(JoinPath(dir, L"noop.txt"), "\n") &&
+         EnsureFile(JoinPath(dir, L"noop.css"), "\n") &&
+         EnsureFile(JoinPath(dir, L"noop.html"), "<!doctype html><title></title>\n") &&
+         EnsureFile(JoinPath(dir, L"1x1.gif"), gif) &&
+         EnsureFile(JoinPath(dir, L"noop.mp3"), sound);
 }
 
 // One host per line.
@@ -250,7 +256,8 @@ struct List {
 // The list as it is now, or as it was when it last answered.
 List FetchList(const std::wstring& url, const std::wstring& dir) {
   const std::string name = Hash(ToUtf8(url));
-  const std::wstring copy = dir + L"\\list-" + std::wstring(name.begin(), name.end()) + L".txt";
+  const std::wstring copy =
+      JoinPath(dir, L"list-" + std::wstring(name.begin(), name.end()) + L".txt");
   // Read again by an attempt that another list made fail.
   if (const auto age = FileAgeMs(copy); age && *age < kMinAgeMs) {
     if (auto text = ReadWholeFile(copy)) return {std::move(text), true};
@@ -311,17 +318,19 @@ bool UpdateRules(const std::vector<std::wstring>& lists, const std::vector<bool>
   const std::string regexes = rules.RegexJson();
   const std::string css = cosmetic.GenericCss();
   const std::string exceptions = cosmetic.GenericExceptions();
-  return EnsureDirectory(extension_dir) && WriteFileAtomic(extension_dir + L"\\rules.json", json) &&
-         WriteFileAtomic(extension_dir + kRegexesFile, regexes) &&
-         WriteFileAtomic(extension_dir + kGenericCssFile, css) &&
-         WriteFileAtomic(dir + kGenericExceptionsFile, exceptions) &&
-         WriteFileAtomic(dir + kSiteIndexFile, cosmetic.SiteIndex()) &&
-         WriteFileAtomic(dir + kScriptsFile, scripts.Index()) &&
-         WriteFileAtomic(dir + kUrlSkipsFile, rules.UrlSkipIndex()) &&
-         WriteFileAtomic(dir + kPopupsFile, rules.PopupIndex()) &&
-         WriteFileAtomic(dir + kRulesHashFile, Hash(json + regexes + css + exceptions)) &&
+  return EnsureDirectory(extension_dir) &&
+         WriteFileAtomic(JoinPath(extension_dir, L"rules.json"), json) &&
+         WriteFileAtomic(JoinPath(extension_dir, kRegexesFile), regexes) &&
+         WriteFileAtomic(JoinPath(extension_dir, kGenericCssFile), css) &&
+         WriteFileAtomic(JoinPath(dir, kGenericExceptionsFile), exceptions) &&
+         WriteFileAtomic(JoinPath(dir, kSiteIndexFile), cosmetic.SiteIndex()) &&
+         WriteFileAtomic(JoinPath(dir, kScriptsFile), scripts.Index()) &&
+         WriteFileAtomic(JoinPath(dir, kUrlSkipsFile), rules.UrlSkipIndex()) &&
+         WriteFileAtomic(JoinPath(dir, kPopupsFile), rules.PopupIndex()) &&
+         WriteFileAtomic(JoinPath(dir, kRulesHashFile), Hash(json + regexes + css + exceptions)) &&
          // Its age is that of the lists, so it stays as it is when one of them is missing.
-         (!all_fresh || WriteFileAtomic(dir + kListsFile, JoinLists(lists, trusted, user_filters)));
+         (!all_fresh ||
+          WriteFileAtomic(JoinPath(dir, kListsFile), JoinLists(lists, trusted, user_filters)));
 }
 
 }  // namespace
@@ -330,9 +339,9 @@ Blocker::Blocker(UiThread& ui_thread, Config config, StoreProvider store_of)
     : ui_thread_(ui_thread),
       config_(std::move(config)),
       store_of_(std::move(store_of)),
-      extension_dir_(config_.dir + L"\\extension") {
+      extension_dir_(JoinPath(config_.dir, L"extension")) {
   if (!enabled()) return;
-  allowed_sites_ = ReadHosts(config_.dir + kSitesFile);
+  allowed_sites_ = ReadHosts(JoinPath(config_.dir, kSitesFile));
   user_hash_ = Hash(UserFilters());
 }
 
@@ -340,7 +349,7 @@ std::string Blocker::Manifest() const {
   std::string allowed;
   for (const std::string& host : allowed_sites_) allowed += ",\"*://*." + host + "/*\"";
   std::string exceptions = allowed;
-  for (const std::string& host : ReadHosts(config_.dir + kGenericExceptionsFile)) {
+  for (const std::string& host : ReadHosts(JoinPath(config_.dir, kGenericExceptionsFile))) {
     exceptions += ",\"*://*." + host + "/*\"";
   }
   const auto excluded = [](const std::string& list) {
@@ -356,7 +365,7 @@ std::string Blocker::Manifest() const {
       "{\"id\":\"privacy\",\"enabled\":true,\"path\":\"privacy.json\"},"
       "{\"id\":\"sites\",\"enabled\":true,\"path\":\"sites.json\"}" +
       // Made by rules of an older version, there is none until the lists are read again.
-      std::string(FileAgeMs(extension_dir_ + kRegexesFile)
+      std::string(FileAgeMs(JoinPath(extension_dir_, kRegexesFile))
                       ? ",{\"id\":\"regexes\",\"enabled\":true,\"path\":\"regexes.json\"}"
                       : "") +
       "]},\"content_scripts\":["
@@ -365,7 +374,7 @@ std::string Blocker::Manifest() const {
       "\"run_at\":\"document_start\"" +
       excluded(allowed) + "}";
   // The page only: in every frame it made a page with 12 of them 46 ms slower to load.
-  if (!ReadWholeFile(extension_dir_ + kGenericCssFile).value_or("").empty()) {
+  if (!ReadWholeFile(JoinPath(extension_dir_, kGenericCssFile)).value_or("").empty()) {
     out +=
         ",{\"matches\":[\"http://*/*\",\"https://*/*\"],\"css\":[\"generic.css\"],"
         "\"run_at\":\"document_start\"" +
@@ -375,7 +384,7 @@ std::string Blocker::Manifest() const {
 }
 
 std::string Blocker::Generation() const {
-  const auto hash = ReadWholeFile(config_.dir + kRulesHashFile);
+  const auto hash = ReadWholeFile(JoinPath(config_.dir, kRulesHashFile));
   return hash ? *hash + "-" + Hash(kManifestVersion + JoinLines(allowed_sites_) + kYouTubeScript)
               : std::string();
 }
@@ -403,9 +412,9 @@ void Blocker::CheckUserFilters() {
 }
 
 bool Blocker::ListsAreOld() const {
-  const auto age = FileAgeMs(config_.dir + kListsFile);
+  const auto age = FileAgeMs(JoinPath(config_.dir, kListsFile));
   return !age || *age > kMaxAgeMs ||
-         ReadWholeFile(config_.dir + kListsFile) !=
+         ReadWholeFile(JoinPath(config_.dir, kListsFile)) !=
              JoinLists(config_.lists, Trust(), UserFilters());
 }
 
@@ -501,11 +510,11 @@ void Blocker::Install(const std::wstring& store) {
   const auto profile7 = SILL_AS(handle->profile, ICoreWebView2Profile7);
   const std::string generation = Generation();
   if (!profile7 || generation.empty() ||
-      !WriteFileAtomic(extension_dir_ + L"\\manifest.json", Manifest()) ||
-      !WriteStandIns(extension_dir_ + L"\\stand-ins") ||
-      !WriteFileAtomic(extension_dir_ + L"\\privacy.json", kPrivacyRules) ||
-      !WriteFileAtomic(extension_dir_ + L"\\youtube.js", kYouTubeScript) ||
-      !WriteFileAtomic(extension_dir_ + L"\\sites.json", AllowedSitesJson(allowed_sites_))) {
+      !WriteFileAtomic(JoinPath(extension_dir_, L"manifest.json"), Manifest()) ||
+      !WriteStandIns(JoinPath(extension_dir_, L"stand-ins")) ||
+      !WriteFileAtomic(JoinPath(extension_dir_, L"privacy.json"), kPrivacyRules) ||
+      !WriteFileAtomic(JoinPath(extension_dir_, L"youtube.js"), kYouTubeScript) ||
+      !WriteFileAtomic(JoinPath(extension_dir_, L"sites.json"), AllowedSitesJson(allowed_sites_))) {
     return;
   }
   state.installing = true;
@@ -540,7 +549,7 @@ void Blocker::FinishInstall(const std::wstring& store, const std::string& genera
 
 std::wstring Blocker::SkipTarget(const std::wstring& url) const {
   if (!enabled() || url.find(L'?') == std::wstring::npos || IsSiteAllowed(Host(url))) return {};
-  const MappedFile index(config_.dir + kUrlSkipsFile);
+  const MappedFile index(JoinPath(config_.dir, kUrlSkipsFile));
   return FromUtf8(SkipTo(index.view(), ToUtf8(url)));
 }
 
@@ -549,7 +558,7 @@ std::wstring Blocker::PageScript(std::wstring_view host) const {
   const std::string name = SiteOf(host);
   const std::string site(SiteOfHost(name));
   if (site != script_site_) {
-    const MappedFile index(config_.dir + kScriptsFile);
+    const MappedFile index(JoinPath(config_.dir, kScriptsFile));
     script_ = FromUtf8(ScriptFor(index.view(), name, allowed_sites_));
     script_site_ = site;
   }
@@ -567,7 +576,7 @@ void Blocker::ForgetScript() {
 
 std::wstring Blocker::HideScript(std::wstring_view host) const {
   if (!enabled() || host.empty() || IsSiteAllowed(host)) return {};
-  const MappedFile index(config_.dir + kSiteIndexFile);
+  const MappedFile index(JoinPath(config_.dir, kSiteIndexFile));
   const std::string site = SiteOf(host);
   const std::string css = SiteCss(index.view(), site);
   std::string script = css.empty() ? std::string() : StyleScript(css) + ';';
@@ -577,7 +586,7 @@ std::wstring Blocker::HideScript(std::wstring_view host) const {
 
 bool Blocker::IsPopupBlocked(std::wstring_view opener_host, std::wstring_view host) const {
   if (!enabled() || host.empty() || IsSiteAllowed(opener_host)) return false;
-  const MappedFile index(config_.dir + kPopupsFile);
+  const MappedFile index(JoinPath(config_.dir, kPopupsFile));
   std::string opener = SiteOf(opener_host);
   if (opener.starts_with("www.")) opener.erase(0, 4);
   const std::string name = SiteOf(host);
@@ -621,7 +630,7 @@ void Blocker::ToggleSite(std::wstring_view host, std::function<void()> done) {
     allowed_sites_.insert(name);
   }
   EnsureDirectory(config_.dir);
-  WriteFileAtomic(config_.dir + kSitesFile, JoinLines(allowed_sites_));
+  WriteFileAtomic(JoinPath(config_.dir, kSitesFile), JoinLines(allowed_sites_));
   waiting_.push_back(std::move(done));
   for (const auto& [store, state] : stores_) Install(store);
 }
