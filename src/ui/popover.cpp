@@ -4,6 +4,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cwctype>
 #include <utility>
@@ -25,17 +26,24 @@ constexpr int kWidth = 320;
 constexpr int kPad = 6;
 constexpr int kHeader = 34;
 constexpr int kItem = 46;
+// Of a page where the items are movable, which is as wide as its names need.
+constexpr int kSlimItem = 32;
+constexpr int kSlimHeader = 30;
+constexpr int kSlimLeast = 170;
+constexpr int kSlimMost = 280;
 constexpr int kFooter = 34;
 constexpr int kSide = 34;
 constexpr int kDragThreshold = 6;
 
-void MoveItem(std::vector<PopoverItem>& items, size_t from, size_t to) {
-  const auto at = [&](size_t i) { return items.begin() + static_cast<std::ptrdiff_t>(i); };
+template <typename T>
+void MoveOne(std::vector<T>& list, size_t from, size_t to) {
+  const auto at = [&](size_t i) { return list.begin() + static_cast<std::ptrdiff_t>(i); };
   if (from < to) std::rotate(at(from), at(from + 1), at(to + 1));
   if (to < from) std::rotate(at(to), at(from), at(from + 1));
 }
 
-enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer, kHoverTimer };
+enum Timer : UINT_PTR { kFadeTimer = 1, kLeaveTimer, kHoverTimer, kSlideTimer };
+constexpr float kSlideSeconds = 0.035f;  // in which a third of the way is left
 constexpr float kFadeSeconds = 0.1f;
 constexpr UINT kBriefMs = 5'000;
 constexpr UINT kAgainMs = 1'000;
@@ -139,6 +147,9 @@ void Popover::Show(PopoverPage page, const Place& place, const Theme& theme, boo
   brief_ = brief;
   motion_ = motion;
   hover_ = pressed_ = {};
+  offsets_.clear();
+  raised_ = kNone;
+  MeasureWidth();
   FrameClock::Stop(hwnd_, kHoverTimer);
   fades_.Clear();
   DwmSetWindowAttribute(hwnd_, kBorderColor, &theme_.field_border, sizeof(theme_.field_border));
@@ -163,13 +174,19 @@ void Popover::Update(PopoverPage page) {
   if (!visible_) return;
   EndDrag(false);
   page_ = std::move(page);
+  // The same ones after a drag: the last of them still slides into its place.
+  if (!page_.movable || offsets_.size() != page_.items.size()) {
+    offsets_.clear();
+    raised_ = kNone;
+  }
+  MeasureWidth();
   if (hover_.index >= ItemCount()) SetHover({});
   if (accessible_) accessible_->Changed();
   Arrange(0);
 }
 
 void Popover::Arrange(UINT flags) {
-  const int width = S(kWidth);
+  const int width = width_;
   const int height = Height();
   MONITORINFO monitor{};
   monitor.cbSize = sizeof(monitor);
@@ -192,6 +209,9 @@ void Popover::Hide(bool focus_owner) {
   FrameClock::Stop(hwnd_, kFadeTimer);
   KillTimer(hwnd_, kLeaveTimer);
   FrameClock::Stop(hwnd_, kHoverTimer);
+  FrameClock::Stop(hwnd_, kSlideTimer);
+  offsets_.clear();
+  raised_ = kNone;
   fades_.Clear();
   // Otherwise Windows may give the focus to another program.
   if (focus_owner && GetActiveWindow() == hwnd_) SetActiveWindow(owner_);
@@ -202,26 +222,45 @@ void Popover::Hide(bool focus_owner) {
 
 bool Popover::JustHidden() const { return !brief_ && GetTickCount64() - hidden_at_ < kJustMs; }
 
+int Popover::Row() const { return S(page_.movable ? kSlimItem : kItem); }
+
+int Popover::Header() const { return page_.movable ? kSlimHeader : kHeader; }
+
+int Popover::Right() const { return page_.movable ? width_ - S(kPad) : S(kWidth - kPad); }
+
+void Popover::MeasureWidth() {
+  width_ = S(kWidth);
+  if (!page_.movable) return;
+  const int lead = 2 * S(kPad + metrics::kRowLead);
+  float widest = painter_.Line(page_.title, TextStyle::kStrong, place_.dpi).width;
+  const auto icon = static_cast<float>(S(metrics::kIcon + metrics::kRowLead));
+  for (size_t i = 0; i < ItemCount(); ++i) {
+    widest = std::max(
+        widest, icon + painter_.Line(page_.items[i].text, TextStyle::kBody, place_.dpi).width);
+  }
+  width_ = std::clamp(static_cast<int>(std::ceil(widest)) + lead + 1, S(kSlimLeast), S(kSlimMost));
+}
+
 bool Popover::HasAll() const {
   if (page_.all.empty() || !page_.movable) return !page_.all.empty();
-  const int room = place_.room - S(2 * kPad + kHeader);
-  return static_cast<int>(page_.items.size()) * S(kItem) > room;
+  const int room = place_.room - S(2 * kPad + Header());
+  return static_cast<int>(page_.items.size()) * Row() > room;
 }
 
 size_t Popover::ItemCount() const {
-  const int room = place_.room - S(2 * kPad + kHeader + (HasAll() ? kFooter : 0));
-  return std::min(page_.items.size(), static_cast<size_t>(std::max(room / S(kItem), 1)));
+  const int room = place_.room - S(2 * kPad + Header() + (HasAll() ? kFooter : 0));
+  return std::min(page_.items.size(), static_cast<size_t>(std::max(room / Row(), 1)));
 }
 
 int Popover::Height() const {
   // With nothing in it there is a row for saying so.
   const int rows = std::max(static_cast<int>(ItemCount()), 1);
-  return S(2 * kPad + kHeader + (HasAll() ? kFooter : 0)) + rows * S(kItem);
+  return S(2 * kPad + Header() + (HasAll() ? kFooter : 0)) + rows * Row();
 }
 
 RECT Popover::ItemRect(size_t index) const {
-  const int top = S(kPad + kHeader) + static_cast<int>(index) * S(kItem);
-  return {S(kPad), top, S(kWidth - kPad), top + S(kItem)};
+  const int top = S(kPad + Header()) + static_cast<int>(index) * Row();
+  return {S(kPad), top, Right(), top + Row()};
 }
 
 RECT Popover::SideRect(size_t index) const {
@@ -231,7 +270,7 @@ RECT Popover::SideRect(size_t index) const {
 
 RECT Popover::AllRect() const {
   const int bottom = Height() - S(kPad);
-  return {S(kPad), bottom - S(kFooter), S(kWidth - kPad), bottom};
+  return {S(kPad), bottom - S(kFooter), Right(), bottom};
 }
 
 Popover::Hit Popover::HitTest(POINT point) const {
@@ -280,35 +319,87 @@ void Popover::Click(Hit hit) {
   clicked_(hit.part, hit.index);
 }
 
+void Popover::MoveItem(size_t from, size_t to) {
+  // Each is drawn where it was, and slides from there.
+  MoveOne(page_.items, from, to);
+  MoveOne(offsets_, from, to);
+  const auto row = static_cast<float>(Row());
+  for (size_t i = std::min(from, to); i <= std::max(from, to); ++i) {
+    if (i != to) offsets_[i] += from < to ? row : -row;
+  }
+  offsets_[to] -= (static_cast<float>(to) - static_cast<float>(from)) * row;
+  Slide();
+}
+
+void Popover::Slide() {
+  if (motion_) {
+    slide_tick_ = 0;
+    SecondsSince(slide_tick_);
+    FrameClock::Start(hwnd_, kSlideTimer);
+  } else {
+    for (size_t i = 0; i < offsets_.size(); ++i) {
+      if (!dragging_ || i != drag_to_) offsets_[i] = 0;
+    }
+    if (!dragging_) raised_ = kNone;
+  }
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
+void Popover::OnSlide() {
+  const float left = std::exp(-SecondsSince(slide_tick_) / kSlideSeconds);
+  bool moving = false;
+  for (size_t i = 0; i < offsets_.size(); ++i) {
+    if (dragging_ && i == drag_to_) continue;  // that one is with the pointer
+    offsets_[i] *= left;
+    if (std::abs(offsets_[i]) < 0.5f) offsets_[i] = 0;
+    moving |= offsets_[i] != 0;
+  }
+  if (!moving) {
+    FrameClock::Stop(hwnd_, kSlideTimer);
+    if (!dragging_) raised_ = kNone;
+  }
+  InvalidateRect(hwnd_, nullptr, FALSE);
+}
+
 bool Popover::DragTo(POINT point) {
   if (!page_.movable || pressed_.part != Part::kItem) return false;
   if (!dragging_) {
     if (std::abs(static_cast<int>(point.y - pressed_at_.y)) < S(kDragThreshold)) return true;
     dragging_ = true;
     drag_to_ = pressed_.index;
+    offsets_.resize(page_.items.size());
   }
-  const int row = (static_cast<int>(point.y) - static_cast<int>(ItemRect(0).top)) / S(kItem);
-  const auto to = static_cast<size_t>(std::clamp(row, 0, static_cast<int>(ItemCount()) - 1));
+  // It goes with the pointer, held where it was pressed, and takes the place it covers most of.
+  const int row = Row();
+  const int last = static_cast<int>(ItemCount()) - 1;
+  const int top =
+      std::clamp(static_cast<int>(pressed_.index) * row + static_cast<int>(point.y - pressed_at_.y),
+                 0, last * row);
+  const auto to = static_cast<size_t>((top + row / 2) / row);
   if (to != drag_to_) {
-    MoveItem(page_.items, drag_to_, to);
-    drag_to_ = to;
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    const size_t from = std::exchange(drag_to_, to);
+    MoveItem(from, to);
   }
+  offsets_[to] = static_cast<float>(top - static_cast<int>(to) * row);
+  raised_ = to;
   SetHover({Part::kItem, to});
+  InvalidateRect(hwnd_, nullptr, FALSE);
   return true;
 }
 
 void Popover::EndDrag(bool keep) {
   if (!page_.movable) return;
   const size_t from = std::exchange(pressed_, {}).index;
-  const bool moved = std::exchange(dragging_, false) && from != drag_to_;
+  const bool dragged = std::exchange(dragging_, false);
   if (GetCapture() == hwnd_) ReleaseCapture();
-  if (!moved) return;
+  if (!dragged) return;
+  raised_ = keep ? drag_to_ : from;
+  Slide();
+  if (from == drag_to_) return;
   if (keep && moved_) {
     moved_(from, drag_to_);
   } else {
-    MoveItem(page_.items, drag_to_, from);
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    MoveItem(drag_to_, from);
   }
 }
 
@@ -368,7 +459,9 @@ void Popover::OnTimer(UINT_PTR timer) {
     if (alpha_ == 255) FrameClock::Stop(hwnd_, kFadeTimer);
   } else if (timer == kHoverTimer) {
     if (!fades_.Step(SecondsSince(tick_))) FrameClock::Stop(hwnd_, kHoverTimer);
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    if (!dragging_) InvalidateRect(hwnd_, nullptr, FALSE);  // not drawn meanwhile
+  } else if (timer == kSlideTimer) {
+    OnSlide();
   } else if (timer == kLeaveTimer) {
     if (pointer_inside_) {
       SetTimer(hwnd_, kLeaveTimer, kAgainMs, nullptr);
@@ -380,10 +473,15 @@ void Popover::OnTimer(UINT_PTR timer) {
 
 void Popover::PaintItem(size_t index) {
   const PopoverItem& item = page_.items[index];
-  const RECT rect = ItemRect(index);
+  RECT rect = ItemRect(index);
+  if (index < offsets_.size()) OffsetRect(&rect, 0, static_cast<int>(std::lround(offsets_[index])));
   const auto radius = static_cast<float>(S(metrics::kButtonRadius));
   const bool lit = hover_.part != Part::kAll && hover_.part != Part::kNone && hover_.index == index;
-  if (const float shown = fades_.Of((uint64_t{1} << 32) + index + 1); shown > 0) {
+  if (index == raised_) {  // above the others, until it is in its place
+    painter_.FillRound(rect, radius, Color(theme_.field));
+    painter_.FillRound(rect, radius, dragging_ ? theme_.selected : theme_.hover);
+  } else if (const float shown = fades_.Of((uint64_t{1} << 32) + index + 1);
+             shown > 0 && !dragging_) {
     painter_.FillRound(rect, radius, Faded(theme_.hover, shown));
   }
   const int size = S(metrics::kIcon);
@@ -458,14 +556,17 @@ void Popover::Paint() {
     if (buffer && painter_.Begin(buffer.dc(), area, place_.dpi)) {
       painter_.Clear(Color(theme_.field));
       const int lead = S(kPad + metrics::kRowLead);
-      painter_.Text(page_.title, {lead, S(kPad), S(kWidth) - lead, S(kPad + kHeader)},
+      painter_.Text(page_.title, {lead, S(kPad), width_ - lead, S(kPad + Header())},
                     TextStyle::kStrong, theme_.text, TextAlign::kLeft);
       if (page_.items.empty()) {
         RECT row = ItemRect(0);
         row.left = lead;
         painter_.Text(page_.empty, row, TextStyle::kBody, theme_.text_muted, TextAlign::kLeft);
       }
-      for (size_t i = 0; i < ItemCount(); ++i) PaintItem(i);
+      for (size_t i = 0; i < ItemCount(); ++i) {
+        if (i != raised_) PaintItem(i);
+      }
+      if (raised_ < ItemCount()) PaintItem(raised_);
       if (HasAll()) {
         const RECT all = AllRect();
         const bool lit = hover_.part == Part::kAll;

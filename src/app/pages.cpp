@@ -779,9 +779,9 @@ PopoverPage Pages::MakePopover(InternalPage which) {
     }
     for (const Visit& mark : items) {
       const std::wstring host = DisplayHost(mark.url);
-      PopoverItem item{
-          .text = mark.title.empty() ? host : mark.title, .detail = host, .icon_url = mark.url};
-      if (!page.movable) {  // in a folder the menu removes it
+      PopoverItem item{.text = mark.title.empty() ? host : mark.title, .icon_url = mark.url};
+      if (!page.movable) {  // a folder shows the names alone, and the menu removes
+        item.detail = host;
         item.side = kGlyphCross;
         item.side_name = L"Remove bookmark";
       }

@@ -34,8 +34,8 @@ struct PopoverPage {
   std::wstring empty;  // said when there are no items
   std::wstring all;    // the row at the end, which leads to the whole list
   std::vector<PopoverItem> items;
-  // The items can be dragged into another order and have a menu. The row at the end is then only
-  // there when they do not all fit.
+  // The items can be dragged into another order and have a menu. The card is then slimmer, and the
+  // row at the end only there when they do not all fit.
   bool movable = false;
 };
 
@@ -75,6 +75,8 @@ class Popover {
   bool JustHidden() const;
 
  private:
+  static constexpr size_t kNone = static_cast<size_t>(-1);
+
   struct Hit {
     Part part = Part::kNone;
     size_t index = 0;
@@ -90,10 +92,17 @@ class Popover {
   void PaintItem(size_t index);
   bool DragTo(POINT point);  // false when no item is held
   void EndDrag(bool keep);
+  void MoveItem(size_t from, size_t to);
+  void Slide();  // the items to their places
+  void OnSlide();
   void OnContextMenu(POINT point);
   bool HasAll() const;       // the row at the end
   size_t ItemCount() const;  // that there is room for
   int Height() const;
+  int Row() const;
+  int Header() const;  // not scaled
+  int Right() const;   // where the items end
+  void MeasureWidth();
   RECT ItemRect(size_t index) const;
   RECT SideRect(size_t index) const;
   RECT AllRect() const;
@@ -119,6 +128,10 @@ class Popover {
   POINT pressed_at_{};
   bool dragging_ = false;  // the pressed item, which stands at drag_to_ meanwhile
   size_t drag_to_ = 0;
+  size_t raised_ = kNone;       // drawn above the others: the dragged one, until it is in its place
+  std::vector<float> offsets_;  // of the items from their places, in pixels; none before a drag
+  LONGLONG slide_tick_ = 0;
+  int width_ = 0;
   bool visible_ = false;
   bool brief_ = false;
   bool pointer_inside_ = false;
