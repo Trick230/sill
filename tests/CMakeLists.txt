@@ -2,6 +2,7 @@ add_executable(unit_tests
   unit/main.cpp
   unit/base64_test.cpp
   unit/bookmarks_test.cpp
+  unit/browser_import_test.cpp
   unit/calendar_test.cpp
   unit/cosmetic_rules_test.cpp
   unit/crypto_test.cpp

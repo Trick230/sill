@@ -53,6 +53,7 @@ target_link_libraries(sill_core PUBLIC sill_options PRIVATE sill_zlib)
 if(WIN32)
   add_library(sill_platform STATIC
     platform/win/audio_label.cpp
+    platform/browser_import.cpp
     platform/win/browser_import.cpp
     platform/win/consent.cpp
     platform/win/crypto.cpp
@@ -65,6 +66,7 @@ if(WIN32)
 else()
   add_library(sill_platform STATIC
     platform/linux/audio_label.cpp
+    platform/browser_import.cpp
     platform/linux/browser_import.cpp
     platform/linux/consent.cpp
     platform/linux/crypto.cpp
